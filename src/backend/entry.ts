@@ -12,7 +12,8 @@ import type {
 
 declare const spindle: import('lumiverse-spindle-types').SpindleAPI
 
-const pendingToolPatches = new Map<string, BioPatch[]>()
+/** Tracks whether a tool call already committed state during the current turn. */
+const toolCommittedChat = new Set<string>()
 
 function emitToasts(settings: BioSettings, events: TickEvent[]): void {
   for (const evt of events) {
@@ -142,16 +143,23 @@ spindle.on('TOOL_INVOCATION', async (payload): Promise<string> => {
   if (!chatId) return 'No active chat. Stop calling tools and write your reply now.'
 
   const patch = normalizePatch(payload.args)
-  if (!patch) return 'No changes needed. Do NOT call bio_patch again — write your narrative reply now.'
-
-  const queue = pendingToolPatches.get(chatId) ?? []
-  const alreadyCalled = queue.length > 0
-  queue.push(patch)
-  pendingToolPatches.set(chatId, queue)
-  if (alreadyCalled) {
-    return 'Patch merged. STOP calling bio_patch — you already updated this turn. Write your narrative reply now.'
+  if (!patch) {
+    spindle.log.warn(`[Bio-Tracker v2] Ignored empty/invalid bio_patch args: ${JSON.stringify(payload.args)}`)
+    return 'No valid changes recognized. Do NOT call bio_patch again — write your narrative reply now.'
   }
-  return 'Bio-Tracker updated for this turn. Do NOT call bio_patch again — write your narrative reply now.'
+
+  const alreadyCalled = toolCommittedChat.has(chatId)
+  await commitTurn(chatId, undefined, [patch])
+  toolCommittedChat.add(chatId)
+
+  const addedSummary = patch.add?.map((a) => `${a.name} (${a.volume}L)`).join(', ')
+  const summary = addedSummary ? `Added: ${addedSummary}.` : 'State updated.'
+  spindle.log.info(`[Bio-Tracker v2] TOOL_INVOCATION committed for ${chatId}: ${summary}`)
+
+  if (alreadyCalled) {
+    return `${summary} STOP calling bio_patch — you already updated this turn. Write your narrative reply now.`
+  }
+  return `${summary} Do NOT call bio_patch again this turn — write your narrative reply now.`
 })
 
 // ── Pre-generation prompt interceptor ───────────────────────────────────────
@@ -160,6 +168,7 @@ spindle.registerInterceptor(async (messages, context) => {
   const chatId = ctx?.chatId
   if (!chatId) return messages
 
+  toolCommittedChat.delete(chatId)
   bioStore.setActiveChatId(chatId)
   const settings = await bioStore.loadSettings()
   const state = await bioStore.getState(chatId)
@@ -180,37 +189,46 @@ spindle.registerInterceptor(async (messages, context) => {
 
 // ── Content processor: strip JSON fallback + execute queued actions/ticks ───
 spindle.registerMessageContentProcessor(async (ctx) => {
-  if (ctx.origin === 'render' || ctx.origin === 'update') return
+  if (ctx.origin === 'render') return
 
   const hasJsonBlock = ctx.content.includes('<bio_patch>')
-  const queuedTools = pendingToolPatches.get(ctx.chatId) ?? []
+  if (ctx.origin === 'update' && !hasJsonBlock) return
+
   const currentState = await bioStore.getState(ctx.chatId)
   const hasQueuedUiActions = currentState.pendingActions.length > 0
+  const alreadyCommitted = toolCommittedChat.has(ctx.chatId)
 
-  if (!hasJsonBlock && queuedTools.length === 0 && !hasQueuedUiActions) return
+  if (!hasJsonBlock && !hasQueuedUiActions) {
+    if (alreadyCommitted) {
+      // Snapshot the already-committed state under this messageId for clean rollback
+      await bioStore.commitState(ctx.chatId, currentState, ctx.messageId)
+      toolCommittedChat.delete(ctx.chatId)
+    }
+    return
+  }
 
-  pendingToolPatches.delete(ctx.chatId)
+  toolCommittedChat.delete(ctx.chatId)
 
   const { patches: jsonPatches, cleanedContent } = hasJsonBlock
     ? extractJsonPatches(ctx.content)
     : { patches: [], cleanedContent: ctx.content }
 
-  const allPatches = [...queuedTools, ...jsonPatches]
-  await commitTurn(ctx.chatId, ctx.messageId, allPatches)
+  if (jsonPatches.length > 0 || hasQueuedUiActions) {
+    await commitTurn(ctx.chatId, ctx.messageId, jsonPatches)
+  }
 
   return hasJsonBlock ? { content: cleanedContent } : undefined
 }, 50)
 
-// ── Safety net if tool patches or queued UI actions weren't committed ───────
+// ── Safety net if queued UI actions weren't committed yet ───────────────────
 spindle.on('GENERATION_ENDED', async (raw) => {
   const payload = raw as { chatId?: string; messageId?: string; error?: unknown }
   if (payload?.error || !payload?.chatId) return
-  const queuedTools = pendingToolPatches.get(payload.chatId) ?? []
+  toolCommittedChat.delete(payload.chatId)
   const currentState = await bioStore.getState(payload.chatId)
-  if (queuedTools.length === 0 && currentState.pendingActions.length === 0) return
+  if (currentState.pendingActions.length === 0) return
 
-  pendingToolPatches.delete(payload.chatId)
-  await commitTurn(payload.chatId, payload.messageId, queuedTools)
+  await commitTurn(payload.chatId, payload.messageId, [])
 })
 
 // ── Chat switch ─────────────────────────────────────────────────────────────

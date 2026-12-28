@@ -42,6 +42,37 @@ const VALID_ACTIONS: ReadonlySet<string> = new Set([
 
 const PATCH_TAG_RE = /<bio_patch>([\s\S]*?)<\/bio_patch>/gi
 
+const TYPE_CANON: Record<string, ItemType> = {
+  food: 'Food',
+  drink: 'Drink',
+  prey: 'Prey',
+  fluid: 'Fluid',
+}
+const DEFAULT_VOL: Record<ItemType, number> = {
+  Prey: 55,
+  Food: 0.5,
+  Drink: 0.4,
+  Fluid: 0.5,
+}
+
+function parseNum(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val)) return val
+  if (typeof val === 'string') {
+    const m = /-?\d+(?:\.\d+)?/.exec(val.trim())
+    if (m) {
+      const n = Number(m[0])
+      if (Number.isFinite(n)) return n
+    }
+  }
+  return null
+}
+
+function asArray(val: unknown): unknown[] {
+  if (Array.isArray(val)) return val
+  if (val && typeof val === 'object') return [val]
+  return []
+}
+
 function shortStr(val: unknown, max: number): string | undefined {
   if (typeof val !== 'string') return undefined
   const s = val.trim()
@@ -142,38 +173,41 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     }
   }
 
-  if (Array.isArray(raw.add)) {
+  const rawAdds = asArray(raw.add)
+  if (rawAdds.length > 0) {
     const adds: PatchAddItem[] = []
-    for (const entry of raw.add) {
+    for (const entry of rawAdds) {
       if (!entry || typeof entry !== 'object') continue
       const e = entry as Record<string, unknown>
-      const organ = typeof e.organ === 'string' && VALID_ORGANS.has(e.organ) ? (e.organ as Organ) : 'stomach'
+      const organRaw = typeof e.organ === 'string' ? e.organ.trim().toLowerCase() : 'stomach'
+      const organ: Organ = VALID_ORGANS.has(organRaw) ? (organRaw as Organ) : 'stomach'
       const name = shortStr(e.name, 80) ?? ''
-      // Accept volume (L) OR weightKg (1 kg ≈ 1 L)
-      const rawVol =
-        typeof e.volume === 'number' && Number.isFinite(e.volume)
-          ? e.volume
-          : typeof e.weightKg === 'number' && Number.isFinite(e.weightKg)
-            ? e.weightKg
-            : 0
-      const volume = Math.max(0, rawVol)
-      if (!name || volume <= 0) continue
+      if (!name) continue
+
+      const typeRaw = typeof e.type === 'string' ? e.type.trim().toLowerCase() : ''
+      const itemType: ItemType | undefined = TYPE_CANON[typeRaw]
+      const parsedVol = parseNum(e.volume) ?? parseNum(e.weightKg) ?? parseNum(e.weight)
+      const volume = parsedVol !== null && parsedVol > 0 ? parsedVol : DEFAULT_VOL[itemType ?? 'Food']
 
       const item: PatchAddItem = { organ, name, volume }
-      if (typeof e.type === 'string' && VALID_TYPES.has(e.type)) item.type = e.type as ItemType
-      if (typeof e.effect === 'string' && VALID_EFFECTS.has(e.effect)) item.effect = e.effect as ConsumableEffect
-      if (typeof e.willingness === 'string' && VALID_WILL.has(e.willingness)) item.willingness = e.willingness as Willingness
-      if (typeof e.entry === 'string' && VALID_ENTRY.has(e.entry)) item.entry = e.entry as EntryOrientation
-      if (typeof e.depth === 'string' && VALID_DEPTH.has(e.depth)) item.depth = e.depth as StackDepth
-      if (typeof e.stamina === 'number' && Number.isFinite(e.stamina)) item.stamina = clamp(e.stamina, 0, 100)
-      if (typeof e.gearIntegrity === 'number' && Number.isFinite(e.gearIntegrity)) {
-        item.gearIntegrity = clamp(e.gearIntegrity, 0, 100)
-      }
-      if (typeof e.remainsFraction === 'number' && Number.isFinite(e.remainsFraction)) {
-        item.remainsFraction = clamp(e.remainsFraction, 0, 0.3)
-      }
+      if (itemType) item.type = itemType
+      const effRaw = typeof e.effect === 'string' ? e.effect.trim().toLowerCase() : ''
+      if (VALID_EFFECTS.has(effRaw)) item.effect = effRaw as ConsumableEffect
+      const willRaw = typeof e.willingness === 'string' ? e.willingness.trim().toLowerCase() : ''
+      if (VALID_WILL.has(willRaw)) item.willingness = willRaw as Willingness
+      const entryRaw = typeof e.entry === 'string' ? e.entry.trim().toLowerCase() : ''
+      if (VALID_ENTRY.has(entryRaw)) item.entry = entryRaw as EntryOrientation
+      const depthRaw = typeof e.depth === 'string' ? e.depth.trim().toLowerCase() : ''
+      if (VALID_DEPTH.has(depthRaw)) item.depth = depthRaw as StackDepth
+      const stam = parseNum(e.stamina)
+      if (stam !== null) item.stamina = clamp(stam, 0, 100)
+      const gear = parseNum(e.gearIntegrity)
+      if (gear !== null) item.gearIntegrity = clamp(gear, 0, 100)
+      const rem = parseNum(e.remainsFraction)
+      if (rem !== null) item.remainsFraction = clamp(rem, 0, 0.3)
       if (typeof e.hold === 'boolean') item.hold = e.hold
-      if (typeof e.heightCm === 'number' && Number.isFinite(e.heightCm)) item.heightCm = clamp(e.heightCm, 10, 500)
+      const ht = parseNum(e.heightCm)
+      if (ht !== null) item.heightCm = clamp(ht, 10, 500)
       const build = shortStr(e.build, 60)
       if (build) item.build = build
       const appearance = shortStr(e.appearance, 120)

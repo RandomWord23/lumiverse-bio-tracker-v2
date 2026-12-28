@@ -9,6 +9,7 @@
     "interceptor",
     "tools",
     "chat_mutation",
+    "generation",
     "ui_panels"
   ],
   "entry_backend": "dist/backend.js",

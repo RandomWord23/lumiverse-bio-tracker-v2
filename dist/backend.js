@@ -154,6 +154,34 @@ var VALID_ACTIONS = /* @__PURE__ */ new Set([
   "settle"
 ]);
 var PATCH_TAG_RE = /<bio_patch>([\s\S]*?)<\/bio_patch>/gi;
+var TYPE_CANON = {
+  food: "Food",
+  drink: "Drink",
+  prey: "Prey",
+  fluid: "Fluid"
+};
+var DEFAULT_VOL = {
+  Prey: 55,
+  Food: 0.5,
+  Drink: 0.4,
+  Fluid: 0.5
+};
+function parseNum(val) {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string") {
+    const m = /-?\d+(?:\.\d+)?/.exec(val.trim());
+    if (m) {
+      const n = Number(m[0]);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return null;
+}
+function asArray(val) {
+  if (Array.isArray(val)) return val;
+  if (val && typeof val === "object") return [val];
+  return [];
+}
 function shortStr(val, max) {
   if (typeof val !== "string") return void 0;
   const s = val.trim();
@@ -235,31 +263,39 @@ function normalizePatch(raw) {
       hasAnything = true;
     }
   }
-  if (Array.isArray(raw.add)) {
+  const rawAdds = asArray(raw.add);
+  if (rawAdds.length > 0) {
     const adds = [];
-    for (const entry of raw.add) {
+    for (const entry of rawAdds) {
       if (!entry || typeof entry !== "object") continue;
       const e = entry;
-      const organ = typeof e.organ === "string" && VALID_ORGANS.has(e.organ) ? e.organ : "stomach";
+      const organRaw = typeof e.organ === "string" ? e.organ.trim().toLowerCase() : "stomach";
+      const organ = VALID_ORGANS.has(organRaw) ? organRaw : "stomach";
       const name = shortStr(e.name, 80) ?? "";
-      const rawVol = typeof e.volume === "number" && Number.isFinite(e.volume) ? e.volume : typeof e.weightKg === "number" && Number.isFinite(e.weightKg) ? e.weightKg : 0;
-      const volume = Math.max(0, rawVol);
-      if (!name || volume <= 0) continue;
+      if (!name) continue;
+      const typeRaw = typeof e.type === "string" ? e.type.trim().toLowerCase() : "";
+      const itemType = TYPE_CANON[typeRaw];
+      const parsedVol = parseNum(e.volume) ?? parseNum(e.weightKg) ?? parseNum(e.weight);
+      const volume = parsedVol !== null && parsedVol > 0 ? parsedVol : DEFAULT_VOL[itemType ?? "Food"];
       const item = { organ, name, volume };
-      if (typeof e.type === "string" && VALID_TYPES.has(e.type)) item.type = e.type;
-      if (typeof e.effect === "string" && VALID_EFFECTS.has(e.effect)) item.effect = e.effect;
-      if (typeof e.willingness === "string" && VALID_WILL.has(e.willingness)) item.willingness = e.willingness;
-      if (typeof e.entry === "string" && VALID_ENTRY.has(e.entry)) item.entry = e.entry;
-      if (typeof e.depth === "string" && VALID_DEPTH.has(e.depth)) item.depth = e.depth;
-      if (typeof e.stamina === "number" && Number.isFinite(e.stamina)) item.stamina = clamp(e.stamina, 0, 100);
-      if (typeof e.gearIntegrity === "number" && Number.isFinite(e.gearIntegrity)) {
-        item.gearIntegrity = clamp(e.gearIntegrity, 0, 100);
-      }
-      if (typeof e.remainsFraction === "number" && Number.isFinite(e.remainsFraction)) {
-        item.remainsFraction = clamp(e.remainsFraction, 0, 0.3);
-      }
+      if (itemType) item.type = itemType;
+      const effRaw = typeof e.effect === "string" ? e.effect.trim().toLowerCase() : "";
+      if (VALID_EFFECTS.has(effRaw)) item.effect = effRaw;
+      const willRaw = typeof e.willingness === "string" ? e.willingness.trim().toLowerCase() : "";
+      if (VALID_WILL.has(willRaw)) item.willingness = willRaw;
+      const entryRaw = typeof e.entry === "string" ? e.entry.trim().toLowerCase() : "";
+      if (VALID_ENTRY.has(entryRaw)) item.entry = entryRaw;
+      const depthRaw = typeof e.depth === "string" ? e.depth.trim().toLowerCase() : "";
+      if (VALID_DEPTH.has(depthRaw)) item.depth = depthRaw;
+      const stam = parseNum(e.stamina);
+      if (stam !== null) item.stamina = clamp(stam, 0, 100);
+      const gear = parseNum(e.gearIntegrity);
+      if (gear !== null) item.gearIntegrity = clamp(gear, 0, 100);
+      const rem = parseNum(e.remainsFraction);
+      if (rem !== null) item.remainsFraction = clamp(rem, 0, 0.3);
       if (typeof e.hold === "boolean") item.hold = e.hold;
-      if (typeof e.heightCm === "number" && Number.isFinite(e.heightCm)) item.heightCm = clamp(e.heightCm, 10, 500);
+      const ht = parseNum(e.heightCm);
+      if (ht !== null) item.heightCm = clamp(ht, 10, 500);
       const build = shortStr(e.build, 60);
       if (build) item.build = build;
       const appearance = shortStr(e.appearance, 120);
@@ -1250,7 +1286,7 @@ var BioStore = class {
 var bioStore = new BioStore();
 
 // src/backend/entry.ts
-var pendingToolPatches = /* @__PURE__ */ new Map();
+var toolCommittedChat = /* @__PURE__ */ new Set();
 function emitToasts(settings, events) {
   for (const evt of events) {
     if (evt.category === "digestion" && settings.toasts.digestion) {
@@ -1366,20 +1402,26 @@ spindle.on("TOOL_INVOCATION", async (payload) => {
   const chatId = bioStore.getActiveChatId();
   if (!chatId) return "No active chat. Stop calling tools and write your reply now.";
   const patch = normalizePatch(payload.args);
-  if (!patch) return "No changes needed. Do NOT call bio_patch again \u2014 write your narrative reply now.";
-  const queue = pendingToolPatches.get(chatId) ?? [];
-  const alreadyCalled = queue.length > 0;
-  queue.push(patch);
-  pendingToolPatches.set(chatId, queue);
-  if (alreadyCalled) {
-    return "Patch merged. STOP calling bio_patch \u2014 you already updated this turn. Write your narrative reply now.";
+  if (!patch) {
+    spindle.log.warn(`[Bio-Tracker v2] Ignored empty/invalid bio_patch args: ${JSON.stringify(payload.args)}`);
+    return "No valid changes recognized. Do NOT call bio_patch again \u2014 write your narrative reply now.";
   }
-  return "Bio-Tracker updated for this turn. Do NOT call bio_patch again \u2014 write your narrative reply now.";
+  const alreadyCalled = toolCommittedChat.has(chatId);
+  await commitTurn(chatId, void 0, [patch]);
+  toolCommittedChat.add(chatId);
+  const addedSummary = patch.add?.map((a) => `${a.name} (${a.volume}L)`).join(", ");
+  const summary = addedSummary ? `Added: ${addedSummary}.` : "State updated.";
+  spindle.log.info(`[Bio-Tracker v2] TOOL_INVOCATION committed for ${chatId}: ${summary}`);
+  if (alreadyCalled) {
+    return `${summary} STOP calling bio_patch \u2014 you already updated this turn. Write your narrative reply now.`;
+  }
+  return `${summary} Do NOT call bio_patch again this turn \u2014 write your narrative reply now.`;
 });
 spindle.registerInterceptor(async (messages, context) => {
   const ctx = context;
   const chatId = ctx?.chatId;
   if (!chatId) return messages;
+  toolCommittedChat.delete(chatId);
   bioStore.setActiveChatId(chatId);
   const settings = await bioStore.loadSettings();
   const state = await bioStore.getState(chatId);
@@ -1396,26 +1438,33 @@ spindle.registerInterceptor(async (messages, context) => {
   };
 }, 50);
 spindle.registerMessageContentProcessor(async (ctx) => {
-  if (ctx.origin === "render" || ctx.origin === "update") return;
+  if (ctx.origin === "render") return;
   const hasJsonBlock = ctx.content.includes("<bio_patch>");
-  const queuedTools = pendingToolPatches.get(ctx.chatId) ?? [];
+  if (ctx.origin === "update" && !hasJsonBlock) return;
   const currentState = await bioStore.getState(ctx.chatId);
   const hasQueuedUiActions = currentState.pendingActions.length > 0;
-  if (!hasJsonBlock && queuedTools.length === 0 && !hasQueuedUiActions) return;
-  pendingToolPatches.delete(ctx.chatId);
+  const alreadyCommitted = toolCommittedChat.has(ctx.chatId);
+  if (!hasJsonBlock && !hasQueuedUiActions) {
+    if (alreadyCommitted) {
+      await bioStore.commitState(ctx.chatId, currentState, ctx.messageId);
+      toolCommittedChat.delete(ctx.chatId);
+    }
+    return;
+  }
+  toolCommittedChat.delete(ctx.chatId);
   const { patches: jsonPatches, cleanedContent } = hasJsonBlock ? extractJsonPatches(ctx.content) : { patches: [], cleanedContent: ctx.content };
-  const allPatches = [...queuedTools, ...jsonPatches];
-  await commitTurn(ctx.chatId, ctx.messageId, allPatches);
+  if (jsonPatches.length > 0 || hasQueuedUiActions) {
+    await commitTurn(ctx.chatId, ctx.messageId, jsonPatches);
+  }
   return hasJsonBlock ? { content: cleanedContent } : void 0;
 }, 50);
 spindle.on("GENERATION_ENDED", async (raw) => {
   const payload = raw;
   if (payload?.error || !payload?.chatId) return;
-  const queuedTools = pendingToolPatches.get(payload.chatId) ?? [];
+  toolCommittedChat.delete(payload.chatId);
   const currentState = await bioStore.getState(payload.chatId);
-  if (queuedTools.length === 0 && currentState.pendingActions.length === 0) return;
-  pendingToolPatches.delete(payload.chatId);
-  await commitTurn(payload.chatId, payload.messageId, queuedTools);
+  if (currentState.pendingActions.length === 0) return;
+  await commitTurn(payload.chatId, payload.messageId, []);
 });
 spindle.on("CHAT_SWITCHED", async (raw) => {
   const payload = raw;

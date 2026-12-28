@@ -41,3 +41,19 @@ test('applyPatch adds, updates, and removes items cleanly without mutating base'
   const { state: afterRemove } = applyPatch(afterUpdate, patch3)
   assert.equal(afterRemove.items.length, 0)
 })
+
+test('normalizePatch handles string numbers, lowercase type, missing volume, and single-object add', () => {
+  const patch = normalizePatch({
+    add: { organ: 'Stomach', name: 'Rabbit', type: 'prey', weightKg: '4.5kg' },
+  })
+  assert.ok(patch?.add)
+  assert.equal(patch.add[0].organ, 'stomach')
+  assert.equal(patch.add[0].type, 'Prey')
+  assert.equal(patch.add[0].volume, 4.5)
+
+  const missingVol = normalizePatch({
+    add: [{ organ: 'stomach', name: 'Wanderer', type: 'prey' }],
+  })
+  assert.ok(missingVol?.add)
+  assert.equal(missingVol.add[0].volume, 55)
+})
