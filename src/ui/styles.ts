@@ -687,14 +687,44 @@ export const bioStyles = `
   border-radius: 12px;
   background: var(--bt2-inner, rgba(0,0,0,0.24));
   border: 1px solid var(--bt2-border, rgba(255,255,255,0.08));
-  padding: 4px 2px;
+  padding: 6px 4px;
   overflow: hidden;
 }
-.bt2-svg-stomach {
+.bt2-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 224px;
+  margin: 0 auto;
+}
+.bt2-svg-belly {
   width: 100%;
   height: auto;
   display: block;
+  overflow: visible;
+  transform-origin: center center;
 }
+.bt2-m-still    { animation: bt2-still 4.4s ease-in-out infinite; }
+.bt2-m-twitch   { animation: bt2-twitch 5.4s ease-in-out infinite; }
+.bt2-m-active   { animation: bt2-active 3.8s ease-in-out infinite; }
+.bt2-m-frantic  { animation: bt2-frantic 2.3s ease-in-out infinite; }
+.bt2-m-churn    { animation: bt2-churn 3.6s ease-in-out infinite; }
+.bt2-m-waterbed { animation: bt2-waterbed 4.4s ease-in-out infinite; }
+.bt2-m-walk     { animation: bt2-walk 1.4s ease-in-out infinite; }
+
+@keyframes bt2-still    { 0%,100%{transform:translate(0,0) scale(1,1)} 50%{transform:translate(0,1.5px) scale(1.01,.992)} }
+@keyframes bt2-twitch   { 0%,70%,92%,100%{transform:translate(0,0) scale(1,1)} 78%{transform:translate(2.2px,-1.2px) scale(1.018,.99) skewX(1.3deg)} }
+@keyframes bt2-active   { 0%,38%,86%,100%{transform:translate(0,0) scale(1,1)} 18%{transform:translate(3px,-2px) scale(1.028,.985) skewX(2deg)} 60%{transform:translate(-3px,2.2px) scale(1.026,1.01) skewX(-2deg)} }
+@keyframes bt2-frantic  { 0%,100%{transform:translate(0,0) scale(1,1)} 20%{transform:translate(4.5px,-3px) scale(1.04,.97) skewX(3deg)} 55%{transform:translate(-5px,3px) scale(1.045,.99) skewX(-3.2deg)} 82%{transform:translate(4px,2.5px) scale(1.03,1.02) skewX(2.4deg)} }
+@keyframes bt2-churn    { 0%,100%{transform:scale(1.015,.99)} 45%{transform:translate(0,4px) scale(.955,1.038)} }
+@keyframes bt2-waterbed { 0%,100%{transform:translate(-3px,2.5px) scale(1.026,.98) skewX(-2.2deg)} 50%{transform:translate(3px,2.5px) scale(1.026,.98) skewX(2.2deg)} }
+@keyframes bt2-walk     { 0%,50%,100%{transform:translate(0,-2px) scale(.99,1.012)} 25%,75%{transform:translate(0,4px) scale(1.026,.976)} }
+
+.bt2-sub-a { transform-origin: 150px 80px; animation: bt2-bulge-a 3.8s ease-in-out infinite; }
+.bt2-sub-b { transform-origin: 110px 150px; animation: bt2-bulge-b 4.2s ease-in-out infinite; }
+@keyframes bt2-bulge-a { 0%,38%,100%{transform:translate(-14px,12px) scale(.65);opacity:0} 20%{transform:translate(5px,-4px) scale(1.08,.96);opacity:.92} }
+@keyframes bt2-bulge-b { 0%,44%,86%,100%{transform:translate(12px,-10px) scale(.65);opacity:0} 60%{transform:translate(-5px,5px) scale(1.06,.95);opacity:.88} }
 .bt2-wave {
   animation: bt2-wave-slide 4s linear infinite;
 }

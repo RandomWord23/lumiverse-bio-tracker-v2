@@ -3,9 +3,10 @@ import { createDefaultState, getStomachCapacity, parseClock } from '../../shared
 import { computeBellyTelemetry } from '../../shared/telemetry.ts'
 import type { ActivityLevel, BioSettings, BioState, PredActionKind } from '../../shared/schema'
 import { h, progressBar, rangeRow, segmentedControl, switchRow } from '../components'
-import { renderGiFlowGfx, renderStomachGfx } from '../gfx'
+import { renderGiFlowGfx, renderStomachGfx, type BellyViewMode } from '../gfx'
 
 let sandboxOpen = false
+let bellyView: BellyViewMode = 'front'
 
 function advanceClockOneHour(clock: string): string {
   const cur = parseClock(clock) ?? 12
@@ -60,14 +61,26 @@ export function renderBellyTab(
     wrap.append(tray)
   }
 
-  // Hero Stomach Capacity Card + Live Stomach Cross-Section GFX
+  // Hero Stomach Capacity Card + 3-Mode Belly Viewer (Front | Side | X-Ray)
   wrap.append(
     h('div', { className: 'bt2-card' }, [
       h('div', { className: 'bt2-card-head' }, [
         h('div', { className: 'bt2-card-title', text: '🫃 Stomach Capacity' }),
         h('span', { className: 'bt2-count-badge', text: `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)} L` }),
       ]),
-      renderStomachGfx(state, t),
+      segmentedControl<BellyViewMode>(
+        [
+          { value: 'front', label: 'Front' },
+          { value: 'side', label: 'Side' },
+          { value: 'xray', label: 'X-Ray' },
+        ],
+        bellyView,
+        (next) => {
+          bellyView = next
+          onRerender()
+        },
+      ),
+      renderStomachGfx(state, t, bellyView),
       progressBar(
         t.fillPct > 100 ? `${t.sizeLabel} · ${t.mobilityLabel}` : t.sizeLabel,
         `${Math.round(t.fillPct)}%`,
