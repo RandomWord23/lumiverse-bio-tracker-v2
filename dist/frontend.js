@@ -78,6 +78,44 @@ function gearConditionLabel(item) {
   if (pct >= 25) return "Tattered";
   return "Shreds";
 }
+function cloneState(state) {
+  return {
+    ...state,
+    character: { ...state.character },
+    items: state.items.map((item) => ({
+      ...item,
+      zones: { ...item.zones },
+      gear: item.gear.map((g) => ({ ...g }))
+    })),
+    smallIntestineGear: state.smallIntestineGear.map((t) => ({
+      transitPct: t.transitPct,
+      item: { ...t.item }
+    })),
+    colonRemains: state.colonRemains.map((r) => ({ ...r })),
+    colonGear: state.colonGear.map((g) => ({ ...g })),
+    pendingActions: state.pendingActions.map((a) => ({ ...a })),
+    recentEvents: [...state.recentEvents]
+  };
+}
+function parseClock(clock) {
+  const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(clock);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  return hh + mm / 60;
+}
+function clockDelta(oldClock, newClock) {
+  const a = parseClock(oldClock);
+  const b = parseClock(newClock);
+  if (a === null || b === null) return 0;
+  let diff = b - a;
+  if (diff < -12) diff += 24;
+  if (diff < 0) return 0;
+  return Math.min(diff, 24);
+}
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
@@ -961,6 +999,82 @@ var bioStyles = `
   word-break: break-word;
 }
 
+/* Live SVG GFX */
+.bt2-gfx-box {
+  width: 100%;
+  border-radius: 12px;
+  background: var(--bt2-inner, rgba(0,0,0,0.24));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.08));
+  padding: 4px 2px;
+  overflow: hidden;
+}
+.bt2-svg-stomach {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.bt2-wave {
+  animation: bt2-wave-slide 4s linear infinite;
+}
+@keyframes bt2-wave-slide {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-110px); }
+}
+.bt2-bubble {
+  animation: bt2-bubble-rise 3s ease-in infinite;
+}
+@keyframes bt2-bubble-rise {
+  0%   { transform: translateY(0); opacity: 0; }
+  20%  { opacity: 0.65; }
+  85%  { opacity: 0.45; }
+  100% { transform: translateY(-68px); opacity: 0; }
+}
+.bt2-prey-thrash {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bt2-thrash-jitter 0.55s ease-in-out infinite alternate;
+}
+@keyframes bt2-thrash-jitter {
+  0%   { transform: translate(-1.5px, -1px) rotate(-3deg); }
+  100% { transform: translate(1.5px, 1px) rotate(3deg); }
+}
+.bt2-prey-top-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bt2-prey-gfx {
+  width: 62px;
+  flex-shrink: 0;
+}
+.bt2-svg-prey {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.bt2-prey-zones-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt2-gfx-flow {
+  width: 100%;
+}
+.bt2-svg-flow {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.bt2-flow-dash {
+  animation: bt2-dash-move 1.1s linear infinite;
+}
+@keyframes bt2-dash-move {
+  from { stroke-dashoffset: 22; }
+  to   { stroke-dashoffset: 0; }
+}
+
 @media (max-width: 600px) {
   #bt2-panel {
     top: calc(env(safe-area-inset-top, 0px) + 8px);
@@ -983,7 +1097,840 @@ var bioStyles = `
 }
 `;
 
+// src/backend/sim/actions.ts
+function runSingleAction(state, kind, targetId, volume, events) {
+  if (kind === "rub") {
+    state.indigestion = clamp(state.indigestion - 16, 0, 100);
+    state.gasL = Math.max(0, Number((state.gasL * 0.85).toFixed(2)));
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        if (item.willingness === "willing" || item.willingness === "eager") {
+          item.morale = "Content";
+        }
+      }
+    }
+    events.push({ category: "digestion", message: "Gentle belly rub settled indigestion and gas." });
+    return;
+  }
+  if (kind === "squeeze") {
+    state.acid = clamp(state.acid + 6, 0, 100);
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.stamina = clamp(item.stamina - 14, 0, 100);
+        item.submersion = clamp(item.submersion + 18, 0, 100);
+        if (item.depth === "top") item.depth = "middle";
+      }
+    }
+    events.push({ category: "struggle", message: "Firm belly squeeze compressed prey and drained stamina." });
+    return;
+  }
+  if (kind === "burp") {
+    const ventedGas = Number((state.gasL * 0.75).toFixed(2));
+    const ventedAir = Number((state.airL * 0.35).toFixed(2));
+    state.gasL = Math.max(0, Number((state.gasL - ventedGas).toFixed(2)));
+    state.airL = Math.max(0.2, Number((state.airL - ventedAir).toFixed(2)));
+    state.indigestion = clamp(state.indigestion - 8, 0, 100);
+    events.push({
+      category: "digestion",
+      message: `Relieved ${ventedGas.toFixed(1)}L gas (+${ventedAir.toFixed(1)}L air).`
+    });
+    return;
+  }
+  if (kind === "swallowAir") {
+    const added = clamp(volume ?? 2, 0.5, 10);
+    state.airL = Number((state.airL + added).toFixed(2));
+    state.oxygenPct = clamp(state.oxygenPct + 35, 0, 100);
+    events.push({
+      category: "digestion",
+      message: `Swallowed ${added.toFixed(1)}L fresh air (oxygen ${Math.round(state.oxygenPct)}%).`
+    });
+    return;
+  }
+  if (kind === "expelColon") {
+    const waste = state.colonWasteL;
+    const remCount = state.colonRemains.length;
+    const gearCount = state.colonGear.length;
+    state.colonWasteL = 0;
+    state.colonRemains = [];
+    state.colonGear = [];
+    if (waste > 0.01 || remCount > 0 || gearCount > 0) {
+      const extras = [];
+      if (remCount > 0) extras.push(`${remCount} remains`);
+      if (gearCount > 0) extras.push(`${gearCount} item(s)`);
+      events.push({
+        category: "digestion",
+        message: `Expelled ${waste.toFixed(1)}L waste${extras.length ? ` + ${extras.join(", ")}` : ""}.`
+      });
+    }
+    return;
+  }
+  const prey = state.items.find(
+    (i) => i.id === targetId && i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead"
+  );
+  if (!prey) return;
+  if (kind === "thrash") {
+    const power = clamp(prey.stamina / 100 * (prey.zones.legs / 100), 0.15, 1);
+    const indGain = Math.round(18 * power * (state.suppressing ? 0.45 : 1));
+    state.indigestion = clamp(state.indigestion + indGain, 0, 100);
+    prey.stamina = clamp(prey.stamina - 16, 0, 100);
+    state.oxygenPct = clamp(state.oxygenPct - 10, 0, 100);
+    prey.doing = "thrashing hard";
+    events.push({ category: "struggle", message: `${prey.name} thrashed violently (+${indGain}% indigestion).` });
+    return;
+  }
+  if (kind === "pushUp") {
+    prey.stamina = clamp(prey.stamina - 12, 0, 100);
+    state.oxygenPct = clamp(state.oxygenPct - 6, 0, 100);
+    if (!state.suppressing) {
+      prey.depth = prey.depth === "bottom" ? "middle" : "top";
+      prey.doing = "pushing toward throat";
+      events.push({ category: "struggle", message: `${prey.name} pushed higher (${prey.depth}).` });
+    } else {
+      prey.doing = "pinned down while pushing";
+      events.push({ category: "struggle", message: `${prey.name} tried to push up, held down by suppression.` });
+    }
+    return;
+  }
+  if (kind === "settle") {
+    state.indigestion = clamp(state.indigestion - 6, 0, 100);
+    prey.doing = "settling in calmly";
+    prey.morale = "Content";
+    events.push({ category: "struggle", message: `${prey.name} settled in comfortably.` });
+  }
+}
+function runActions(state, queued, patchActions) {
+  const events = [];
+  for (const q of queued) {
+    runSingleAction(state, q.kind, q.actor === "pred" ? void 0 : q.actor, q.volume, events);
+  }
+  for (const a of patchActions) {
+    runSingleAction(state, a.kind, a.targetId, a.volume, events);
+  }
+  state.pendingActions = [];
+  return events;
+}
+
+// src/backend/sim/digestion.ts
+var MATERIAL_ACID_RATE = {
+  cloth: 1.25,
+  leather: 0.65,
+  magic: 0.1,
+  plastic: 0.02,
+  metal: 0.01,
+  silicone: 0
+};
+function zoneExposureMult(zone, item) {
+  if (zone === "internal") {
+    return item.zones.torso > 40 ? 0 : 1;
+  }
+  if (zone === "head") return item.entry === "head-first" ? 1.35 : 0.65;
+  if (zone === "legs") return item.entry === "feet-first" ? 1.35 : 0.65;
+  return 1;
+}
+var BASE_BREAKDOWN_PER_HOUR = 16;
+var WILL_SPEED = {
+  eager: 1.35,
+  willing: 1.2,
+  reluctant: 1,
+  fighting: 0.78
+};
+var ACTIVITY_DIGEST_MULT = {
+  resting: 1.25,
+  normal: 1,
+  active: 0.85,
+  strenuous: 0.65
+};
+var DEPTH_HEIGHT = {
+  bottom: 0.1,
+  middle: 0.45,
+  top: 0.75
+};
+function computePreyZones(item) {
+  const p = item.progress;
+  if (p <= 0.1) return { head: 100, torso: 100, legs: 100 };
+  const maxBias = 14 + item.submersion / 100 * 14;
+  const bias = maxBias * Math.min(1, p / 25);
+  if (item.entry === "head-first") {
+    return {
+      head: Math.round(clamp(100 - (p + bias), 0, 100)),
+      torso: Math.round(clamp(100 - p, 0, 100)),
+      legs: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100))
+    };
+  }
+  return {
+    head: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100)),
+    torso: Math.round(clamp(100 - p, 0, 100)),
+    legs: Math.round(clamp(100 - (p + bias), 0, 100))
+  };
+}
+function updateSubmersion(state) {
+  const cap = getStomachCapacity(state);
+  const slurryFill = cap > 0 ? clamp(state.slurryL / cap, 0, 1.2) : 0;
+  const fluidHeight = clamp(state.acid / 100 * 0.45 + slurryFill * 0.75, 0.05, 1.15);
+  for (const item of state.items) {
+    if (item.organ !== "stomach") continue;
+    const baseHeight = DEPTH_HEIGHT[item.depth] ?? 0.45;
+    const sub = clamp((fluidHeight - baseHeight * 0.65) / 0.65 * 100, 10, 100);
+    item.submersion = Math.round(sub);
+    item.headSubmerged = item.entry === "head-first" ? item.submersion >= 30 : item.submersion >= 80;
+  }
+}
+function runGiPipeline(state, settings, elapsedHours) {
+  const events = [];
+  const cap = getStomachCapacity(state);
+  const actMult = ACTIVITY_DIGEST_MULT[state.activity] ?? 1;
+  const speedMult = clamp(settings.digestionSpeed || 1, 0.25, 5);
+  const stomachItems = state.items.filter((i) => i.organ === "stomach");
+  let hasAlcohol = false;
+  let hasSpicy = false;
+  let hasSoothing = false;
+  let hasFatty = false;
+  let hasWater = false;
+  for (const item of stomachItems) {
+    if (item.effect === "alcohol") hasAlcohol = true;
+    if (item.effect === "spicy") hasSpicy = true;
+    if (item.effect === "soothing") hasSoothing = true;
+    if (item.effect === "fatty") hasFatty = true;
+    if (item.effect === "water") hasWater = true;
+  }
+  if (hasAlcohol) {
+    state.alcoholBoost = clamp(state.alcoholBoost + 25 * elapsedHours, 0, 100);
+  } else {
+    state.alcoholBoost = clamp(state.alcoholBoost - 15 * elapsedHours, 0, 100);
+  }
+  const solidVol = stomachItems.reduce((acc, i) => acc + i.volume, 0);
+  const fillRatio = cap > 0 ? (solidVol + state.slurryL) / cap : 0;
+  if (stomachItems.length > 0 || state.slurryL > 0.2) {
+    const boost = (hasAlcohol ? 6 : 0) + (hasSpicy ? 8 : 0);
+    state.acid = clamp(state.acid + (8 + fillRatio * 14 + boost) * elapsedHours, 15, 100);
+  } else {
+    state.acid = clamp(state.acid - 10 * elapsedHours, 20, 100);
+  }
+  let targetPotency = 1 + state.alcoholBoost / 100 * 0.35 + (hasSpicy ? 0.15 : 0);
+  if (hasWater) targetPotency -= 0.25;
+  if (hasSoothing) targetPotency -= 0.3;
+  targetPotency = clamp(targetPotency, 0.4, 1.8);
+  state.acidPotency = Number(
+    clamp(state.acidPotency + (targetPotency - state.acidPotency) * Math.min(1, 0.6 * elapsedHours), 0.3, 2).toFixed(2)
+  );
+  if (hasSoothing) {
+    state.indigestion = clamp(state.indigestion - 10 * elapsedHours, 0, 100);
+  }
+  if (hasSpicy && fillRatio > 0.85) {
+    state.indigestion = clamp(state.indigestion + 4 * elapsedHours, 0, 100);
+  }
+  updateSubmersion(state);
+  const alcoholMult = 1 + state.alcoholBoost / 100 * 0.35;
+  const acidMult = (0.5 + state.acid / 100) * state.acidPotency * alcoholMult;
+  const surviving = [];
+  const newlyDetachedGear = [];
+  let newlyLiquefied = 0;
+  for (const item of state.items) {
+    if (item.organ !== "stomach") {
+      surviving.push(item);
+      continue;
+    }
+    if (item.hold) {
+      surviving.push(item);
+      continue;
+    }
+    if (item.type === "Drink") {
+      const rate = 65 * actMult * speedMult * elapsedHours;
+      const prevProg2 = item.progress;
+      const nextProg2 = clamp(prevProg2 + rate, 0, 100);
+      const deltaFrac2 = (nextProg2 - prevProg2) / 100;
+      const movedVol = item.initialVolume * deltaFrac2;
+      item.volume = Math.max(0, Number((item.volume - movedVol).toFixed(3)));
+      item.progress = nextProg2;
+      if (item.effect === "water") {
+        state.slurryL = Number((state.slurryL + movedVol * 0.4).toFixed(3));
+      } else {
+        state.slurryL = Number((state.slurryL + movedVol).toFixed(3));
+      }
+      if (item.effect === "alcohol") {
+        state.gasL = Number((state.gasL + movedVol * 0.15).toFixed(3));
+      }
+      if (nextProg2 >= 100) {
+        events.push({ category: "digestion", message: `${item.name} absorbed into stomach liquid.` });
+        continue;
+      }
+      surviving.push(item);
+      continue;
+    }
+    if (item.type === "Object") {
+      const mat = item.material ?? "plastic";
+      const subMult2 = 0.35 + item.submersion / 100 * 0.9;
+      const wear = 24 * MATERIAL_ACID_RATE[mat] * acidMult * subMult2 * speedMult * elapsedHours;
+      const currentHealth = Math.round(clamp(100 - item.progress - wear, 0, 100));
+      item.progress = Number(clamp(100 - currentHealth, 0, 100).toFixed(1));
+      if (currentHealth <= 0) {
+        events.push({ category: "digestion", message: `${item.name} (${mat}) dissolved in the stomach.` });
+        continue;
+      }
+      const passChance = 28 * actMult * speedMult * elapsedHours;
+      item.stamina = clamp(item.stamina - passChance, 0, 100);
+      if (item.stamina <= 0) {
+        const gearObj = {
+          id: `obj_${item.id}`,
+          name: item.name,
+          material: mat,
+          zone: item.zone ?? "accessory",
+          integrity: currentHealth,
+          volume: item.volume
+        };
+        newlyDetachedGear.push(gearObj);
+        events.push({
+          category: "digestion",
+          message: `${item.name} (${currentHealth}% intact) entered the small intestine.`
+        });
+        continue;
+      }
+      surviving.push(item);
+      continue;
+    }
+    const subMult = 0.25 + item.submersion / 100 * 1;
+    const sizeMult = clamp(Math.pow(Math.max(0.2, cap / Math.max(0.5, item.initialVolume)), 0.18), 0.7, 1.4);
+    const typeMult = item.type === "Prey" ? 0.78 : 1;
+    const willMult = item.type === "Prey" ? item.lifeState === "dead" ? 1.25 : WILL_SPEED[item.willingness] ?? 1 : 1;
+    let gearGate = 1;
+    if (item.type === "Prey" && item.gear.length > 0) {
+      const nextGear = [];
+      let shieldSum = 0;
+      for (const g of item.gear) {
+        const matRate = MATERIAL_ACID_RATE[g.material] ?? 0.5;
+        const zoneMult = zoneExposureMult(g.zone, item);
+        const wear = 24 * matRate * zoneMult * acidMult * subMult * speedMult * elapsedHours;
+        const nextInt = Math.round(clamp(g.integrity - wear, 0, 100));
+        if (nextInt <= 0) {
+          events.push({
+            category: "digestion",
+            message: `${item.name}'s ${g.name} (${g.material}) dissolved in the stomach.`
+          });
+          continue;
+        }
+        nextGear.push({ ...g, integrity: nextInt });
+        if (g.zone !== "internal" && g.zone !== "accessory") {
+          shieldSum += nextInt / 100;
+        }
+      }
+      item.gear = nextGear;
+      if (shieldSum > 0) {
+        gearGate = clamp(1 - Math.min(0.4, shieldSum * 0.14), 0.6, 1);
+      }
+    }
+    const staminaGate = item.type === "Prey" && item.lifeState !== "dead" && item.stamina > 50 && item.willingness !== "eager" ? 0.75 : 1;
+    const deltaProg = BASE_BREAKDOWN_PER_HOUR * acidMult * subMult * sizeMult * typeMult * willMult * gearGate * staminaGate * actMult * speedMult * elapsedHours;
+    const prevProg = item.progress;
+    const nextProg = clamp(prevProg + deltaProg, 0, 100);
+    const deltaFrac = (nextProg - prevProg) / 100;
+    const digestibleTotal = item.initialVolume * (1 - item.remainsFraction);
+    const liquefiedNow = digestibleTotal * deltaFrac;
+    newlyLiquefied += liquefiedNow;
+    item.progress = Number(nextProg.toFixed(1));
+    item.volume = Math.max(0, Number((item.initialVolume * (1 - nextProg / 100 * (1 - item.remainsFraction))).toFixed(2)));
+    state.slurryL = Number((state.slurryL + liquefiedNow).toFixed(2));
+    if (item.type === "Prey") {
+      item.zones = computePreyZones(item);
+    }
+    if (nextProg >= 100) {
+      const detachedCount = item.gear.length;
+      for (const g of item.gear) {
+        if (g.integrity > 0) {
+          newlyDetachedGear.push({ ...g });
+        }
+      }
+      const remainsL = Number((item.initialVolume * item.remainsFraction).toFixed(2));
+      const gearNote = detachedCount > 0 ? `, ${detachedCount} gear item(s) entering intestines` : "";
+      if (remainsL >= 0.1) {
+        state.colonRemains.push({
+          id: `rem_${item.id}`,
+          name: `${item.name} (remains)`,
+          volume: remainsL
+        });
+        events.push({
+          category: "digestion",
+          message: `${item.name} fully liquefied (${remainsL.toFixed(1)}L remains${gearNote}).`
+        });
+      } else {
+        events.push({
+          category: "digestion",
+          message: `${item.name} fully liquefied into slurry${gearNote}.`
+        });
+      }
+      continue;
+    }
+    surviving.push(item);
+  }
+  state.items = surviving;
+  if (newlyLiquefied > 0) {
+    state.gasL = Number(clamp(state.gasL + newlyLiquefied * 0.08, 0, cap * 0.45).toFixed(2));
+  }
+  const passiveVent = (state.activity === "resting" ? 0.8 : 0.3) * elapsedHours;
+  state.gasL = Math.max(0, Number((state.gasL - passiveVent).toFixed(2)));
+  if (state.slurryL > 0) {
+    const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8);
+    const fattyMult = hasFatty ? 0.7 : 1;
+    const drainedFrac = clamp(emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours, 0, 0.85);
+    const drained = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * drainedFrac).toFixed(2));
+    state.slurryL = Math.max(0, Number((state.slurryL - drained).toFixed(2)));
+    state.smallIntestineL = Number((state.smallIntestineL + drained).toFixed(2));
+  }
+  if (state.smallIntestineL > 0) {
+    const absorbMax = cap * 0.1 * speedMult * elapsedHours;
+    const processed = Math.min(state.smallIntestineL, absorbMax);
+    state.smallIntestineL = Math.max(0, Number((state.smallIntestineL - processed).toFixed(2)));
+    state.totalDigestedVol = Number((state.totalDigestedVol + processed).toFixed(2));
+    const wasteAdded = Number((processed * 0.12).toFixed(2));
+    state.colonWasteL = Number((state.colonWasteL + wasteAdded).toFixed(2));
+    if (settings.nutrientAbsorption && processed > 0) {
+      const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1);
+      const weightGain = Number((processed * retention).toFixed(3));
+      if (weightGain > 1e-3) {
+        state.character.weightKg = Number((state.character.weightKg + weightGain).toFixed(2));
+        state.character.hipSize = Number((state.character.hipSize + weightGain * 0.25).toFixed(2));
+        state.character.breastSize = Number((state.character.breastSize + weightGain * 0.08).toFixed(2));
+        if (weightGain >= 0.05) {
+          events.push({
+            category: "absorption",
+            message: `Absorbed ${processed.toFixed(1)}L slurry (+${weightGain.toFixed(2)}kg).`
+          });
+        }
+      }
+    }
+  }
+  if (state.smallIntestineGear.length > 0) {
+    const transitDelta = 14 * actMult * speedMult * elapsedHours;
+    const stillTransiting = [];
+    for (const tg of state.smallIntestineGear) {
+      const nextPct = Math.round(clamp(tg.transitPct + transitDelta, 0, 100));
+      if (nextPct >= 100) {
+        state.colonGear.push({ ...tg.item });
+        events.push({
+          category: "digestion",
+          message: `${tg.item.name} (${tg.item.integrity}%) reached the colon.`
+        });
+      } else {
+        stillTransiting.push({ item: tg.item, transitPct: nextPct });
+      }
+    }
+    state.smallIntestineGear = stillTransiting;
+  }
+  for (const g of newlyDetachedGear) {
+    state.smallIntestineGear.push({ item: g, transitPct: 0 });
+  }
+  updateSubmersion(state);
+  return events;
+}
+
+// src/backend/sim/organs.ts
+function runExtraOrgans(state, settings, elapsedHours) {
+  const events = [];
+  const speedMult = clamp(settings.digestionSpeed || 1, 0.25, 5);
+  const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1);
+  const remaining = [];
+  for (const item of state.items) {
+    if (item.hold) {
+      remaining.push(item);
+      continue;
+    }
+    if (item.organ === "womb" && settings.unbirthEngine) {
+      const prev = item.progress;
+      const next = clamp(prev + 12 * speedMult * elapsedHours, 0, 100);
+      const deltaVol = item.initialVolume * ((next - prev) / 100);
+      item.progress = Number(next.toFixed(1));
+      item.volume = Math.max(0, Number((item.initialVolume * (1 - next / 100)).toFixed(2)));
+      if (settings.nutrientAbsorption && deltaVol > 0) {
+        const gain = Number((deltaVol * retention * 1.2).toFixed(3));
+        state.character.weightKg = Number((state.character.weightKg + gain).toFixed(2));
+        state.character.hipSize = Number((state.character.hipSize + gain * 0.35).toFixed(2));
+        state.character.breastSize = Number((state.character.breastSize + gain * 0.15).toFixed(2));
+        state.totalDigestedVol = Number((state.totalDigestedVol + deltaVol).toFixed(2));
+      }
+      if (next >= 100) {
+        events.push({ category: "organs", message: `${item.name} was peacefully absorbed in the womb.` });
+        continue;
+      }
+      remaining.push(item);
+      continue;
+    }
+    if (item.organ === "balls" && settings.cockVoreEngine) {
+      const prev = item.progress;
+      const next = clamp(prev + 14 * speedMult * elapsedHours, 0, 100);
+      const deltaVol = item.initialVolume * ((next - prev) / 100);
+      item.progress = Number(next.toFixed(1));
+      item.volume = Math.max(0, Number((item.initialVolume * (1 - next / 100)).toFixed(2)));
+      state.ballsFluidL = Number((state.ballsFluidL + deltaVol * 0.7).toFixed(2));
+      if (next >= 100) {
+        events.push({
+          category: "organs",
+          message: `${item.name} fully converted into stored fluid (${state.ballsFluidL.toFixed(1)}L total).`
+        });
+        continue;
+      }
+      remaining.push(item);
+      continue;
+    }
+    remaining.push(item);
+  }
+  state.items = remaining;
+  return events;
+}
+
+// src/backend/sim/struggle.ts
+var WILL_STRUGGLE = {
+  eager: -0.15,
+  // actively helps settle stomach
+  willing: 0.05,
+  reluctant: 0.55,
+  fighting: 1.45
+};
+var WILL_AIR_USE = {
+  eager: 0.45,
+  willing: 0.55,
+  reluctant: 1,
+  fighting: 1.75
+};
+function deriveMorale(item) {
+  if (item.lifeState === "dead") return "Still";
+  if (item.lifeState === "unconscious") return "Unconscious";
+  if (item.willingness === "eager" || item.willingness === "willing") {
+    if (item.stamina < 35 || item.lifeState === "dazed") return "Drowsy / Melting";
+    return "Calm / Content";
+  }
+  if (item.stamina < 25) return "Exhausted";
+  if (item.progress > 35 || item.breath < 40) return "Panicking";
+  return "Defiant";
+}
+function runStruggleAndVitality(state, elapsedHours) {
+  const events = [];
+  const telemetry = computeBellyTelemetry(state);
+  let totalStruggle = 0;
+  let totalOxygenDrain = 0;
+  let hasLivePrey = false;
+  for (const item of state.items) {
+    if (item.organ !== "stomach" || item.type !== "Prey") {
+      item.struggleRate = 0;
+      continue;
+    }
+    if (item.lifeState === "dead") {
+      item.stamina = 0;
+      item.breath = 0;
+      item.struggleRate = 0;
+      item.morale = "Still";
+      item.speech = void 0;
+      item.doing = void 0;
+      continue;
+    }
+    if (item.hold) {
+      item.struggleRate = 0;
+      item.morale = item.willingness === "willing" || item.willingness === "eager" ? "Calm / Held" : "Held";
+      continue;
+    }
+    hasLivePrey = true;
+    const prevLife = item.lifeState;
+    if (item.headSubmerged || state.oxygenPct <= 2 || state.airL <= 0.15) {
+      const drainRate = item.willingness === "fighting" ? 900 : 650;
+      item.breath = clamp(item.breath - drainRate * elapsedHours, 0, 100);
+    } else {
+      const airRate = 14 * (WILL_AIR_USE[item.willingness] ?? 1) / Math.max(0.6, state.airL * 0.5);
+      totalOxygenDrain += airRate * elapsedHours;
+      item.breath = clamp(item.breath + 40 * elapsedHours, 0, 100);
+    }
+    const willFactor = Math.max(0, WILL_STRUGGLE[item.willingness] ?? 0.55);
+    const alcoholRelax = state.alcoholBoost > 10 ? 6 : 0;
+    const staminaLoss = (8 + 14 * willFactor + state.acid * 0.08 + alcoholRelax) * elapsedHours;
+    item.stamina = clamp(item.stamina - staminaLoss, 0, 100);
+    const fatalBreakdown = item.progress >= 75 || item.zones.head < 35 || item.zones.torso < 30;
+    if (fatalBreakdown || item.breath <= 0) {
+      item.lifeState = "dead";
+      item.stamina = 0;
+      item.breath = 0;
+      item.struggleRate = 0;
+      item.speech = void 0;
+      item.doing = void 0;
+      const cause = item.breath <= 0 ? "ran out of air" : "succumbed to breakdown";
+      events.push({ category: "struggle", message: `${item.name} is no longer alive (${cause}).` });
+      item.morale = "Still";
+      continue;
+    }
+    if (item.breath <= 35 || item.stamina <= 10 || item.progress >= 55) {
+      item.lifeState = "unconscious";
+      item.speech = void 0;
+      if (prevLife !== "unconscious") {
+        events.push({ category: "struggle", message: `${item.name} lost consciousness.` });
+      }
+    } else if (item.breath <= 65 || item.stamina <= 35 || item.progress >= 30) {
+      item.lifeState = "dazed";
+    } else {
+      item.lifeState = "alert";
+    }
+    item.morale = deriveMorale(item);
+    if (item.lifeState === "unconscious") {
+      item.struggleRate = 0;
+    } else {
+      const legsMult = clamp(item.zones.legs / 100, 0.2, 1);
+      const stamMult = clamp(item.stamina / 100, 0.1, 1);
+      const sizeMult = clamp(item.volume / Math.max(1, telemetry.capacityL * 0.5), 0.3, 1.8);
+      const alcMult = state.alcoholBoost > 15 ? 0.8 : 1;
+      const rawRate = 12 * (WILL_STRUGGLE[item.willingness] ?? 0.55) * legsMult * stamMult * sizeMult * alcMult;
+      item.struggleRate = Number(rawRate.toFixed(2));
+      totalStruggle += rawRate;
+    }
+  }
+  if (totalOxygenDrain > 0) {
+    state.oxygenPct = Math.round(clamp(state.oxygenPct - totalOxygenDrain, 0, 100));
+  } else if (!hasLivePrey) {
+    state.oxygenPct = Math.round(clamp(state.oxygenPct + 25 * elapsedHours, 0, 100));
+  }
+  const overPct = Math.max(0, telemetry.fillPct - 100);
+  const overPressure = overPct > 0 ? overPct * 0.35 : 0;
+  const actPenalty = state.activity === "strenuous" && telemetry.fillPct > 80 ? 8 : 0;
+  const restBonus = state.activity === "resting" ? 8 : 0;
+  const suppressMult = state.suppressing ? 0.45 : 1;
+  const positiveStruggle = Math.max(0, totalStruggle) * suppressMult;
+  const calmingStruggle = Math.min(0, totalStruggle);
+  const netIndigestion = (positiveStruggle + calmingStruggle + overPressure + actPenalty - (hasLivePrey ? 5 : 14) - restBonus) * elapsedHours;
+  state.indigestion = Math.round(clamp(state.indigestion + netIndigestion, 0, 100));
+  if (state.indigestion >= 100) {
+    const candidates = state.items.filter(
+      (i) => i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead" && i.willingness !== "willing" && i.willingness !== "eager"
+    );
+    candidates.sort((a, b) => {
+      const rank = { top: 0, middle: 1, bottom: 2 };
+      const dr = rank[a.depth] - rank[b.depth];
+      if (dr !== 0) return dr;
+      return a.entry === "feet-first" ? -1 : 1;
+    });
+    if (candidates.length > 0) {
+      const escaped = candidates[0];
+      state.items = state.items.filter((i) => i.id !== escaped.id);
+      events.push({
+        category: "struggle",
+        message: `Indigestion hit 100%! ${escaped.name} was regurgitated and escaped.`
+      });
+    } else {
+      events.push({
+        category: "struggle",
+        message: "Indigestion hit 100% \u2014 severe reflux and dry heaving!"
+      });
+    }
+    state.indigestion = 42;
+  }
+  return events;
+}
+
+// src/backend/sim/tick.ts
+function runTick(inputState, newTime, settings, patchActions = []) {
+  const state = cloneState(inputState);
+  const events = [];
+  const elapsedHours = newTime ? clockDelta(state.time, newTime) : 0;
+  if (newTime) state.time = newTime;
+  state.turn += 1;
+  if (state.pendingActions.length > 0 || patchActions.length > 0) {
+    events.push(...runActions(state, state.pendingActions, patchActions));
+  }
+  if (elapsedHours > 0) {
+    if (settings.digestionEngine) {
+      events.push(...runGiPipeline(state, settings, elapsedHours));
+    }
+    if (settings.unbirthEngine || settings.cockVoreEngine) {
+      events.push(...runExtraOrgans(state, settings, elapsedHours));
+    }
+    if (settings.struggleEngine) {
+      events.push(...runStruggleAndVitality(state, elapsedHours));
+    }
+  } else {
+    updateSubmersion(state);
+  }
+  if (events.length > 0) {
+    state.recentEvents = [
+      ...state.recentEvents,
+      ...events.map((e) => e.message)
+    ].slice(-12);
+  }
+  return { state, elapsedHours, events };
+}
+
+// src/ui/gfx.ts
+function clamp2(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+function zoneColor(pct) {
+  if (pct < 35) return "#ef4444";
+  if (pct < 65) return "#f59e0b";
+  return "#34d399";
+}
+function renderStomachGfx(state, t) {
+  const wrap = document.createElement("div");
+  wrap.className = "bt2-gfx-box";
+  const fillNorm = clamp2(t.fillPct / 100, 0, 1.35);
+  const rx = 64 + fillNorm * 32;
+  const ry = 38 + fillNorm * 22;
+  const cx = 130;
+  const cy = 76;
+  const isOver = t.fillPct > 100;
+  const slurryFill = t.capacityL > 0 ? clamp2(t.slurryL / t.capacityL, 0, 1.1) : 0;
+  const fluidFrac = clamp2(state.acid / 100 * 0.42 + slurryFill * 0.72, 0.08, 0.96);
+  const topY = cy - ry;
+  const botY = cy + ry;
+  const liquidY = botY - fluidFrac * (ry * 2);
+  const sr = clamp2(t.slurryRatio, 0, 1);
+  const liqHue = Math.round(145 - sr * 118);
+  const liqSat = Math.round(68 + sr * 10);
+  const liqLight = Math.round(46 - sr * 4);
+  const liqTopColor = `hsla(${liqHue}, ${liqSat}%, ${liqLight + 10}%, 0.78)`;
+  const liqBotColor = `hsla(${liqHue}, ${liqSat}%, ${liqLight - 8}%, 0.92)`;
+  const o2 = clamp2(state.oxygenPct, 0, 100);
+  const airColor = o2 > 60 ? "rgba(56, 189, 248, 0.14)" : o2 > 25 ? "rgba(245, 158, 11, 0.14)" : "rgba(148, 163, 184, 0.12)";
+  const bubbleCount = Math.min(9, Math.max(2, Math.round(t.loudnessPct / 18 + t.gasL * 0.6)));
+  const bubbleDur = Math.max(1.4, 4.2 - t.loudnessPct / 100 * 2.4).toFixed(2);
+  const bubblesSvg = [];
+  for (let i = 0; i < bubbleCount; i++) {
+    const bx = cx - rx * 0.6 + i * 37 % Math.max(20, Math.round(rx * 1.2));
+    const r = 2 + i % 3 * 1.3;
+    const delay = (i * 0.45 % Number(bubbleDur)).toFixed(2);
+    bubblesSvg.push(
+      `<circle cx="${bx.toFixed(1)}" cy="${(botY - 8).toFixed(1)}" r="${r}" fill="rgba(255,255,255,0.45)" class="bt2-bubble" style="animation-duration:${bubbleDur}s;animation-delay:-${delay}s"/>`
+    );
+  }
+  const stomItems = state.items.filter((i) => i.organ === "stomach");
+  const markersSvg = [];
+  const depthY = {
+    bottom: cy + ry * 0.42,
+    middle: cy + ry * 0.05,
+    top: cy - ry * 0.35
+  };
+  const typeFill = {
+    Prey: "#ec4899",
+    Food: "#f59e0b",
+    Drink: "#06b6d4",
+    Object: "#a855f7",
+    Fluid: "#818cf8"
+  };
+  stomItems.slice(0, 6).forEach((item, idx) => {
+    const spread = stomItems.length > 1 ? (idx - (Math.min(stomItems.length, 6) - 1) / 2) * 32 : 0;
+    const ix = clamp2(cx + spread, cx - rx * 0.65, cx + rx * 0.65);
+    const iy = depthY[item.depth] ?? cy;
+    const mr = clamp2(7 + Math.sqrt(item.volume) * 1.8, 7, 19);
+    const color = typeFill[item.type] ?? "#f59e0b";
+    const pulseClass = item.type === "Prey" && item.lifeState !== "dead" && item.willingness === "fighting" ? " bt2-prey-thrash" : "";
+    const label = item.name.length > 8 ? `${item.name.slice(0, 7)}\u2026` : item.name;
+    markersSvg.push(
+      `<g class="${pulseClass}">
+        <circle cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="${mr.toFixed(1)}" fill="${color}" fill-opacity="${item.lifeState === "dead" && item.type === "Prey" ? "0.45" : "0.82"}" stroke="rgba(255,255,255,0.65)" stroke-width="1.2"/>
+        <text x="${ix.toFixed(1)}" y="${(iy + 3.5).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">${label.replace(/[<>&]/g, "")}</text>
+      </g>`
+    );
+  });
+  const strokeColor = isOver ? "#f43f5e" : "rgba(255,255,255,0.34)";
+  const glowFilter = isOver ? "drop-shadow(0 0 8px rgba(244,63,94,0.65))" : "drop-shadow(0 4px 12px rgba(0,0,0,0.3))";
+  const waveSpeed = Math.max(2.2, 6.5 - t.loudnessPct / 100 * 3.8).toFixed(2);
+  wrap.innerHTML = `
+    <svg viewBox="0 0 260 152" class="bt2-svg-stomach" style="filter:${glowFilter}">
+      <defs>
+        <clipPath id="bt2-stom-clip">
+          <ellipse cx="${cx}" cy="${cy}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}"/>
+        </clipPath>
+        <linearGradient id="bt2-liq-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${liqTopColor}"/>
+          <stop offset="100%" stop-color="${liqBotColor}"/>
+        </linearGradient>
+      </defs>
+      <!-- Esophagus neck & pylorus exit hints -->
+      <path d="M ${cx - 10} 8 L ${cx - 8} ${(topY + 6).toFixed(1)} M ${cx + 10} 8 L ${cx + 8} ${(topY + 6).toFixed(1)}" stroke="rgba(255,255,255,0.22)" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <!-- Stomach shell -->
+      <ellipse cx="${cx}" cy="${cy}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${airColor}" stroke="${strokeColor}" stroke-width="${isOver ? 2.4 : 1.6}"/>
+      <!-- Clipped interior -->
+      <g clip-path="url(#bt2-stom-clip)">
+        <!-- Animated liquid wave -->
+        <g class="bt2-wave" style="animation-duration:${waveSpeed}s">
+          <path d="M -40 ${liquidY.toFixed(1)} Q 15 ${(liquidY - 6).toFixed(1)} 70 ${liquidY.toFixed(1)} T 180 ${liquidY.toFixed(1)} T 290 ${liquidY.toFixed(1)} T 400 ${liquidY.toFixed(1)} L 400 170 L -40 170 Z" fill="url(#bt2-liq-grad)"/>
+        </g>
+        ${bubblesSvg.join("")}
+        ${markersSvg.join("")}
+      </g>
+      <!-- Subtle glass highlight -->
+      <ellipse cx="${(cx - rx * 0.34).toFixed(1)}" cy="${(cy - ry * 0.36).toFixed(1)}" rx="${(rx * 0.22).toFixed(1)}" ry="${(ry * 0.14).toFixed(1)}" fill="rgba(255,255,255,0.12)" transform="rotate(-18 ${(cx - rx * 0.34).toFixed(1)} ${(cy - ry * 0.36).toFixed(1)})"/>
+      <!-- Size badge -->
+      <text x="12" y="18" font-size="10" font-weight="700" fill="currentColor" opacity="0.78">${t.sizeLabel.replace(/[<>&]/g, "")}</text>
+      <text x="248" y="18" text-anchor="end" font-size="10" font-weight="700" fill="currentColor" opacity="0.72">${Math.round(t.fillPct)}%</text>
+    </svg>
+  `;
+  return wrap;
+}
+function renderPreySilhouetteGfx(item) {
+  const wrap = document.createElement("div");
+  wrap.className = "bt2-prey-gfx";
+  const headCol = zoneColor(item.zones.head);
+  const torsoCol = zoneColor(item.zones.torso);
+  const legsCol = zoneColor(item.zones.legs);
+  const flip = item.entry === "head-first" ? 'transform="rotate(180 32 46)"' : "";
+  const waterTop = clamp2(88 - item.submersion / 100 * 80, 6, 88);
+  const waterH = Math.max(0, 92 - waterTop);
+  const deadOpacity = item.lifeState === "dead" ? "0.52" : "0.92";
+  wrap.innerHTML = `
+    <svg viewBox="0 0 64 92" class="bt2-svg-prey">
+      <rect x="2" y="2" width="60" height="88" rx="10" fill="rgba(0,0,0,0.22)" stroke="rgba(255,255,255,0.1)"/>
+      <g ${flip} opacity="${deadOpacity}">
+        <!-- Head -->
+        <circle cx="32" cy="18" r="8.5" fill="${headCol}" fill-opacity="${clamp2(0.25 + item.zones.head / 100 * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
+        <!-- Torso + Arms -->
+        <rect x="21" y="29" width="22" height="26" rx="7" fill="${torsoCol}" fill-opacity="${clamp2(0.25 + item.zones.torso / 100 * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
+        <rect x="13" y="31" width="6" height="20" rx="3" fill="${torsoCol}" fill-opacity="0.7"/>
+        <rect x="45" y="31" width="6" height="20" rx="3" fill="${torsoCol}" fill-opacity="0.7"/>
+        <!-- Legs -->
+        <rect x="22" y="57" width="8.5" height="25" rx="4" fill="${legsCol}" fill-opacity="${clamp2(0.25 + item.zones.legs / 100 * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
+        <rect x="33.5" y="57" width="8.5" height="25" rx="4" fill="${legsCol}" fill-opacity="${clamp2(0.25 + item.zones.legs / 100 * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
+      </g>
+      <!-- Live liquid waterline -->
+      <rect x="3" y="${waterTop.toFixed(1)}" width="58" height="${waterH.toFixed(1)}" rx="6" fill="rgba(52, 211, 153, 0.26)"/>
+      <line x1="3" y1="${waterTop.toFixed(1)}" x2="61" y2="${waterTop.toFixed(1)}" stroke="rgba(110, 231, 183, 0.85)" stroke-width="1.4" stroke-dasharray="3 2"/>
+    </svg>
+  `;
+  return wrap;
+}
+function renderGiFlowGfx(state) {
+  const wrap = document.createElement("div");
+  wrap.className = "bt2-gfx-flow";
+  const stomActive = state.slurryL > 0.05;
+  const smallActive = state.smallIntestineL > 0.05 || state.smallIntestineGear.length > 0;
+  const colonHas = state.colonWasteL > 0.05 || state.colonGear.length > 0 || state.colonRemains.length > 0;
+  wrap.innerHTML = `
+    <svg viewBox="0 0 280 56" class="bt2-svg-flow">
+      <!-- Connecting tubes -->
+      <line x1="78" y1="26" x2="108" y2="26" stroke="rgba(255,255,255,0.18)" stroke-width="4" stroke-linecap="round"/>
+      <line x1="176" y1="26" x2="206" y2="26" stroke="rgba(255,255,255,0.18)" stroke-width="4" stroke-linecap="round"/>
+      ${stomActive ? '<line x1="78" y1="26" x2="108" y2="26" stroke="var(--bt2-accent, #5b8def)" stroke-width="3" stroke-dasharray="5 6" class="bt2-flow-dash"/>' : ""}
+      ${smallActive ? '<line x1="176" y1="26" x2="206" y2="26" stroke="#34d399" stroke-width="3" stroke-dasharray="5 6" class="bt2-flow-dash"/>' : ""}
+
+      <!-- Node 1: Stomach Slurry -->
+      <rect x="6" y="8" width="72" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="${stomActive ? "var(--bt2-accent, #5b8def)" : "rgba(255,255,255,0.14)"}" stroke-width="1.3"/>
+      <text x="42" y="22" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">SLURRY</text>
+      <text x="42" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${state.slurryL.toFixed(1)}L</text>
+
+      <!-- Node 2: Small Intestine -->
+      <rect x="108" y="8" width="68" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="${smallActive ? "#34d399" : "rgba(255,255,255,0.14)"}" stroke-width="1.3"/>
+      <text x="142" y="22" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">SMALL INT</text>
+      <text x="142" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${state.smallIntestineL.toFixed(1)}L${state.smallIntestineGear.length ? `+${state.smallIntestineGear.length}` : ""}</text>
+
+      <!-- Node 3: Colon -->
+      <rect x="206" y="8" width="68" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="${colonHas ? "#f59e0b" : "rgba(255,255,255,0.14)"}" stroke-width="1.3"/>
+      <text x="240" y="22" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">COLON</text>
+      <text x="240" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${state.colonWasteL.toFixed(1)}L${state.colonGear.length + state.colonRemains.length ? `+${state.colonGear.length + state.colonRemains.length}` : ""}</text>
+    </svg>
+  `;
+  return wrap;
+}
+
 // src/ui/tabs/belly-tab.ts
+var sandboxOpen = false;
+function advanceClockOneHour(clock) {
+  const cur = parseClock(clock) ?? 12;
+  const next = (cur + 1) % 24;
+  const hh = Math.floor(next);
+  const mm = Math.round((next - hh) * 60) % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
 function queuePredAction(state, kind, label, onSaveState) {
   const id = `qa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   onSaveState({
@@ -994,7 +1941,7 @@ function queuePredAction(state, kind, label, onSaveState) {
     ]
   });
 }
-function renderBellyTab(state, settings, onSaveState) {
+function renderBellyTab(state, settings, onSaveState, onRerender) {
   const wrap = h("div", { className: "bt2-body" });
   const t = computeBellyTelemetry(state);
   const cap = getStomachCapacity(state);
@@ -1021,6 +1968,7 @@ function renderBellyTab(state, settings, onSaveState) {
         h("div", { className: "bt2-card-title", text: "\u{1FAC3} Stomach Capacity" }),
         h("span", { className: "bt2-count-badge", text: `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)} L` })
       ]),
+      renderStomachGfx(state, t),
       progressBar(
         t.fillPct > 100 ? `${t.sizeLabel} \xB7 ${t.mobilityLabel}` : t.sizeLabel,
         `${Math.round(t.fillPct)}%`,
@@ -1124,6 +2072,7 @@ function renderBellyTab(state, settings, onSaveState) {
       h("div", { className: "bt2-card-title", text: "\u{1F300} Lower GI Pipeline" }),
       expelBtn
     ]),
+    renderGiFlowGfx(state),
     h("div", { className: "bt2-grid-2" }, [
       h("div", { className: "bt2-stat-tile" }, [
         h("div", { className: "bt2-stat-label", text: "Small Intestine" }),
@@ -1164,6 +2113,138 @@ function renderBellyTab(state, settings, onSaveState) {
     lowerCard.append(tags);
   }
   wrap.append(lowerCard);
+  const toggleSandboxBtn = h("button", {
+    className: "bt2-btn",
+    text: sandboxOpen ? "Close" : "Open"
+  });
+  toggleSandboxBtn.addEventListener("click", () => {
+    sandboxOpen = !sandboxOpen;
+    onRerender();
+  });
+  const sandboxCard = h("div", { className: "bt2-card" }, [
+    h("div", { className: "bt2-card-head" }, [
+      h("div", { className: "bt2-card-title", text: "\u{1F9EA} GFX Preview Sandbox (Temp)" }),
+      toggleSandboxBtn
+    ])
+  ]);
+  if (sandboxOpen) {
+    const btnRow = h("div", { className: "bt2-action-row" });
+    const addPreyBtn = h("button", { className: "bt2-btn primary", text: "+ Test Prey" });
+    addPreyBtn.addEventListener("click", () => {
+      const id = `i${state.nextItemId}`;
+      onSaveState({
+        ...state,
+        nextItemId: state.nextItemId + 1,
+        items: [
+          ...state.items,
+          {
+            id,
+            organ: "stomach",
+            name: `Test Prey #${state.nextItemId}`,
+            type: "Prey",
+            initialVolume: 50,
+            volume: 50,
+            remainsFraction: 0.08,
+            progress: 0,
+            effect: "none",
+            hold: false,
+            willingness: "fighting",
+            entry: "head-first",
+            depth: "bottom",
+            submersion: 45,
+            headSubmerged: true,
+            lifeState: "alert",
+            stamina: 90,
+            breath: 85,
+            gear: [
+              { id: `g${state.nextItemId}a`, name: "Shirt", material: "cloth", zone: "torso", integrity: 100, volume: 0.3 },
+              { id: `g${state.nextItemId}b`, name: "Toy", material: "silicone", zone: "internal", integrity: 100, volume: 0.2 }
+            ],
+            zones: { head: 100, torso: 100, legs: 100 },
+            morale: "Defiant",
+            struggleRate: 10,
+            addedAt: 0,
+            pose: "curled tight",
+            doing: "pressing against the stomach wall",
+            speech: "Testing the live GFX!"
+          }
+        ]
+      });
+    });
+    const tickBtn = h("button", { className: "bt2-btn", text: "\u23E9 +1h Tick" });
+    tickBtn.addEventListener("click", () => {
+      const res = runTick(state, advanceClockOneHour(state.time), settings);
+      onSaveState(res.state);
+    });
+    const overstuffBtn = h("button", { className: "bt2-btn", text: "\u{1F4A5} Overstuff" });
+    overstuffBtn.addEventListener("click", () => {
+      onSaveState({ ...state, slurryL: Number((cap * 1.15).toFixed(1)), acid: 85, gasL: 6 });
+    });
+    const flipBtn = h("button", { className: "bt2-btn", text: "\u{1F504} Flip Entry" });
+    flipBtn.addEventListener("click", () => {
+      onSaveState({
+        ...state,
+        items: state.items.map(
+          (i) => i.type === "Prey" ? { ...i, entry: i.entry === "head-first" ? "feet-first" : "head-first" } : i
+        )
+      });
+    });
+    const clearBtn = h("button", { className: "bt2-btn danger", text: "Clear" });
+    clearBtn.addEventListener("click", () => {
+      const fresh = createDefaultState();
+      fresh.character = { ...state.character };
+      onSaveState(fresh);
+    });
+    btnRow.append(addPreyBtn, tickBtn, overstuffBtn, flipBtn, clearBtn);
+    sandboxCard.append(
+      btnRow,
+      rangeRow(
+        "Acid Level",
+        state.acid,
+        0,
+        100,
+        5,
+        (v) => `${Math.round(v)}%`,
+        () => {
+        },
+        (acid) => onSaveState({ ...state, acid })
+      ),
+      rangeRow(
+        "Slurry Volume",
+        state.slurryL,
+        0,
+        Math.round(cap * 1.4),
+        2,
+        (v) => `${v}L`,
+        () => {
+        },
+        (slurryL) => onSaveState({ ...state, slurryL })
+      ),
+      rangeRow(
+        "Gas Volume",
+        state.gasL,
+        0,
+        20,
+        1,
+        (v) => `${v}L`,
+        () => {
+        },
+        (gasL) => onSaveState({ ...state, gasL })
+      ),
+      rangeRow(
+        "Oxygen %",
+        state.oxygenPct,
+        0,
+        100,
+        5,
+        (v) => `${Math.round(v)}%`,
+        () => {
+        },
+        (oxygenPct) => onSaveState({ ...state, oxygenPct })
+      )
+    );
+  }
+  wrap.append(sandboxCard);
   return wrap;
 }
 
@@ -1344,10 +2425,13 @@ function renderPreyDetails(item, state, onSaveState, onRerender) {
     ])
   );
   box.append(
-    h("div", { className: "bt2-zone-grid" }, [
-      progressBar("Head", `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? "crit" : "accent"),
-      progressBar("Torso", `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? "crit" : "accent"),
-      progressBar("Legs", `${item.zones.legs}%`, item.zones.legs, "accent")
+    h("div", { className: "bt2-prey-top-row" }, [
+      renderPreySilhouetteGfx(item),
+      h("div", { className: "bt2-prey-zones-col" }, [
+        progressBar("Head", `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? "crit" : "accent"),
+        progressBar("Torso", `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? "crit" : "accent"),
+        progressBar("Legs", `${item.zones.legs}%`, item.zones.legs, "accent")
+      ])
     ])
   );
   const vitalTags = h("div", { className: "bt2-feel-tags" }, [
@@ -2044,7 +3128,7 @@ function setup(ctx) {
     contentHost.innerHTML = "";
     let nextBody;
     if (activeTab === "belly") {
-      nextBody = renderBellyTab(state, settings, saveState);
+      nextBody = renderBellyTab(state, settings, saveState, render);
     } else if (activeTab === "contents") {
       nextBody = renderContentsTab(state, settings, saveState, render);
     } else if (activeTab === "character") {

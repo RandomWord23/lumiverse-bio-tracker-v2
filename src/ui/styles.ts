@@ -681,6 +681,82 @@ export const bioStyles = `
   word-break: break-word;
 }
 
+/* Live SVG GFX */
+.bt2-gfx-box {
+  width: 100%;
+  border-radius: 12px;
+  background: var(--bt2-inner, rgba(0,0,0,0.24));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.08));
+  padding: 4px 2px;
+  overflow: hidden;
+}
+.bt2-svg-stomach {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.bt2-wave {
+  animation: bt2-wave-slide 4s linear infinite;
+}
+@keyframes bt2-wave-slide {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-110px); }
+}
+.bt2-bubble {
+  animation: bt2-bubble-rise 3s ease-in infinite;
+}
+@keyframes bt2-bubble-rise {
+  0%   { transform: translateY(0); opacity: 0; }
+  20%  { opacity: 0.65; }
+  85%  { opacity: 0.45; }
+  100% { transform: translateY(-68px); opacity: 0; }
+}
+.bt2-prey-thrash {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bt2-thrash-jitter 0.55s ease-in-out infinite alternate;
+}
+@keyframes bt2-thrash-jitter {
+  0%   { transform: translate(-1.5px, -1px) rotate(-3deg); }
+  100% { transform: translate(1.5px, 1px) rotate(3deg); }
+}
+.bt2-prey-top-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bt2-prey-gfx {
+  width: 62px;
+  flex-shrink: 0;
+}
+.bt2-svg-prey {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.bt2-prey-zones-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt2-gfx-flow {
+  width: 100%;
+}
+.bt2-svg-flow {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.bt2-flow-dash {
+  animation: bt2-dash-move 1.1s linear infinite;
+}
+@keyframes bt2-dash-move {
+  from { stroke-dashoffset: 22; }
+  to   { stroke-dashoffset: 0; }
+}
+
 @media (max-width: 600px) {
   #bt2-panel {
     top: calc(env(safe-area-inset-top, 0px) + 8px);

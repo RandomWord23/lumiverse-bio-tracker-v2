@@ -125,7 +125,7 @@ export function setup(ctx: SpindleFrontendContext) {
     contentHost.innerHTML = ''
     let nextBody: HTMLElement
     if (activeTab === 'belly') {
-      nextBody = renderBellyTab(state, settings, saveState)
+      nextBody = renderBellyTab(state, settings, saveState, render)
     } else if (activeTab === 'contents') {
       nextBody = renderContentsTab(state, settings, saveState, render)
     } else if (activeTab === 'character') {

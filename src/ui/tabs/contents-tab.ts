@@ -14,6 +14,7 @@ import type {
   Willingness,
 } from '../../shared/schema'
 import { h, progressBar, segmentedControl, switchRow } from '../components'
+import { renderPreySilhouetteGfx } from '../gfx'
 
 const TYPE_ICON: Record<ItemType, string> = {
   Food: '🍖',
@@ -87,12 +88,15 @@ function renderPreyDetails(
     ]),
   )
 
-  // Roomy 3-zone bars (always visible)
+  // Live Prey 3-Zone Silhouette GFX + Roomy Zone Bars
   box.append(
-    h('div', { className: 'bt2-zone-grid' }, [
-      progressBar('Head', `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? 'crit' : 'accent'),
-      progressBar('Torso', `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? 'crit' : 'accent'),
-      progressBar('Legs', `${item.zones.legs}%`, item.zones.legs, 'accent'),
+    h('div', { className: 'bt2-prey-top-row' }, [
+      renderPreySilhouetteGfx(item),
+      h('div', { className: 'bt2-prey-zones-col' }, [
+        progressBar('Head', `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? 'crit' : 'accent'),
+        progressBar('Torso', `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? 'crit' : 'accent'),
+        progressBar('Legs', `${item.zones.legs}%`, item.zones.legs, 'accent'),
+      ]),
     ]),
   )
 
