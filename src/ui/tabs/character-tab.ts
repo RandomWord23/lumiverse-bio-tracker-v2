@@ -6,6 +6,12 @@ import {
   removeNpcActor,
 } from '../../shared/defaults.ts'
 import { SKIN_TONE_PRESETS } from '../../shared/skin-tones.ts'
+import {
+  applyPresetToState,
+  createPresetFromState,
+  loadCharacterPresets,
+  saveCharacterPresets,
+} from '../presets'
 import { computeBellyTelemetry } from '../../shared/telemetry.ts'
 import type {
   BioSettings,
@@ -384,6 +390,49 @@ export function renderCharacterTab(
       wrap.append(delBtn)
     }
   }
+
+  // Reusable Character Presets (Save / Load OC across chats!)
+  const presets = loadCharacterPresets()
+  const savePresetBtn = h('button', { className: 'bt2-btn primary', text: '💾 Save Current' })
+  savePresetBtn.addEventListener('click', () => {
+    const label = prompt('Preset name:', state.character.name || 'My Character')
+    if (label === null) return
+    const nextList = [...loadCharacterPresets(), createPresetFromState(state, label)]
+    saveCharacterPresets(nextList)
+    onRerender()
+  })
+
+  const presetCard = h('div', { className: 'bt2-card' }, [
+    h('div', { className: 'bt2-card-head' }, [
+      h('div', { className: 'bt2-card-title', text: `⭐ Character Presets (${presets.length})` }),
+      savePresetBtn,
+    ]),
+  ])
+
+  if (presets.length === 0) {
+    presetCard.append(h('div', { className: 'bt2-empty', text: 'Save your OC once to load into any new chat.' }))
+  } else {
+    const list = h('div', { className: 'bt2-gear-list' })
+    for (const p of presets) {
+      const loadBtn = h('button', { className: 'bt2-btn', text: 'Load' })
+      loadBtn.addEventListener('click', () => {
+        onSaveState(applyPresetToState(state, p))
+      })
+      const delBtn = h('button', { className: 'bt2-btn icon danger', text: '×', title: 'Delete preset' })
+      delBtn.addEventListener('click', () => {
+        saveCharacterPresets(loadCharacterPresets().filter((x) => x.id !== p.id))
+        onRerender()
+      })
+      list.append(
+        h('div', { className: 'bt2-row' }, [
+          h('span', { className: 'bt2-row-label', text: `${p.label} (${p.character.weightKg}kg)` }),
+          h('div', { className: 'bt2-item-meta' }, [loadBtn, delBtn]),
+        ]),
+      )
+    }
+    presetCard.append(list)
+  }
+  wrap.append(presetCard)
 
   if (state.recentEvents.length > 0) {
     const list = h('div', { className: 'bt2-event-list' })

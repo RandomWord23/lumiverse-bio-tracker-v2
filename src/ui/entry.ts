@@ -175,8 +175,13 @@ export function setup(ctx: SpindleFrontendContext) {
     } else if (activeTab === 'character') {
       nextBody = renderCharacterTab(state, settings, saveState, render)
     } else {
-      nextBody = renderSettingsTab(settings, saveSettings, previewUi, () =>
-        send({ type: 'RESET_STATE' }),
+      nextBody = renderSettingsTab(
+        state,
+        settings,
+        saveSettings,
+        previewUi,
+        () => send({ type: 'RESET_STATE' }),
+        render,
       )
     }
     nextBody.dataset.tab = activeTab

@@ -236,145 +236,147 @@ export function renderBellyTab(
 
   wrap.append(lowerCard)
 
-  // Temporary GFX Sandbox / Preview Controls
-  const toggleSandboxBtn = h('button', {
-    className: 'bt2-btn',
-    text: sandboxOpen ? 'Close' : 'Open',
-  })
-  toggleSandboxBtn.addEventListener('click', () => {
-    sandboxOpen = !sandboxOpen
-    onRerender()
-  })
+  // Optional GFX Sandbox (hidden behind Settings -> Show GFX Preview Sandbox)
+  if (settings.showGfxSandbox) {
+    const toggleSandboxBtn = h('button', {
+      className: 'bt2-btn',
+      text: sandboxOpen ? 'Close' : 'Open',
+    })
+    toggleSandboxBtn.addEventListener('click', () => {
+      sandboxOpen = !sandboxOpen
+      onRerender()
+    })
 
-  const sandboxCard = h('div', { className: 'bt2-card' }, [
-    h('div', { className: 'bt2-card-head' }, [
-      h('div', { className: 'bt2-card-title', text: '🧪 GFX Preview Sandbox (Temp)' }),
-      toggleSandboxBtn,
-    ]),
-  ])
+    const sandboxCard = h('div', { className: 'bt2-card' }, [
+      h('div', { className: 'bt2-card-head' }, [
+        h('div', { className: 'bt2-card-title', text: '🧪 GFX Preview Sandbox' }),
+        toggleSandboxBtn,
+      ]),
+    ])
 
-  if (sandboxOpen) {
-    const btnRow = h('div', { className: 'bt2-action-row' })
+    if (sandboxOpen) {
+      const btnRow = h('div', { className: 'bt2-action-row' })
 
-    const addPreyBtn = h('button', { className: 'bt2-btn primary', text: '+ Test Prey' })
-    addPreyBtn.addEventListener('click', () => {
-      const id = `i${state.nextItemId}`
-      onSaveState({
-        ...state,
-        nextItemId: state.nextItemId + 1,
-        items: [
-          ...state.items,
-          {
-            id,
-            organ: 'stomach',
-            name: `Test Prey #${state.nextItemId}`,
-            type: 'Prey',
-            initialVolume: 50,
-            volume: 50,
-            remainsFraction: 0.08,
-            progress: 0,
-            effect: 'none',
-            hold: false,
-            willingness: 'fighting',
-            entry: 'head-first',
-            depth: 'bottom',
-            submersion: 45,
-            headSubmerged: true,
-            lifeState: 'alert',
-            stamina: 90,
-            breath: 85,
-            gear: [
-              { id: `g${state.nextItemId}a`, name: 'Shirt', material: 'cloth', zone: 'torso', integrity: 100, volume: 0.3 },
-              { id: `g${state.nextItemId}b`, name: 'Toy', material: 'silicone', zone: 'internal', integrity: 100, volume: 0.2 },
-            ],
-            zones: { head: 100, torso: 100, legs: 100 },
-            morale: 'Defiant',
-            struggleRate: 10,
-            addedAt: 0,
-            pose: 'curled tight',
-            doing: 'pressing against the stomach wall',
-            speech: 'Testing the live GFX!',
-          },
-        ],
+      const addPreyBtn = h('button', { className: 'bt2-btn primary', text: '+ Test Prey' })
+      addPreyBtn.addEventListener('click', () => {
+        const id = `i${state.nextItemId}`
+        onSaveState({
+          ...state,
+          nextItemId: state.nextItemId + 1,
+          items: [
+            ...state.items,
+            {
+              id,
+              organ: 'stomach',
+              name: `Test Prey #${state.nextItemId}`,
+              type: 'Prey',
+              initialVolume: 50,
+              volume: 50,
+              remainsFraction: 0.08,
+              progress: 0,
+              effect: 'none',
+              hold: false,
+              willingness: 'fighting',
+              entry: 'head-first',
+              depth: 'bottom',
+              submersion: 45,
+              headSubmerged: true,
+              lifeState: 'alert',
+              stamina: 90,
+              breath: 85,
+              gear: [
+                { id: `g${state.nextItemId}a`, name: 'Shirt', material: 'cloth', zone: 'torso', integrity: 100, volume: 0.3 },
+                { id: `g${state.nextItemId}b`, name: 'Toy', material: 'silicone', zone: 'internal', integrity: 100, volume: 0.2 },
+              ],
+              zones: { head: 100, torso: 100, legs: 100 },
+              morale: 'Defiant',
+              struggleRate: 10,
+              addedAt: 0,
+              pose: 'curled tight',
+              doing: 'pressing against the stomach wall',
+              speech: 'Testing the live GFX!',
+            },
+          ],
+        })
       })
-    })
 
-    const tickBtn = h('button', { className: 'bt2-btn', text: '⏩ +1h Tick' })
-    tickBtn.addEventListener('click', () => {
-      const res = runTick(state, advanceClockOneHour(state.time), settings)
-      onSaveState(res.state)
-    })
+      const tickBtn = h('button', { className: 'bt2-btn', text: '⏩ +1h Tick' })
+      tickBtn.addEventListener('click', () => {
+        const res = runTick(state, advanceClockOneHour(state.time), settings)
+        onSaveState(res.state)
+      })
 
-    const overstuffBtn = h('button', { className: 'bt2-btn', text: '💥 Overstuff' })
-    overstuffBtn.addEventListener('click', () => {
-      onSaveState({ ...state, slurryL: Number((cap * 1.15).toFixed(1)), acid: 85, gasL: 6 })
-    })
+      const overstuffBtn = h('button', { className: 'bt2-btn', text: '💥 Overstuff' })
+      overstuffBtn.addEventListener('click', () => {
+        onSaveState({ ...state, slurryL: Number((cap * 1.15).toFixed(1)), acid: 85, gasL: 6 })
+      })
 
-    const flipBtn = h('button', { className: 'bt2-btn', text: '🔄 Flip Entry' })
-    flipBtn.addEventListener('click', () => {
-      onSaveState({
-        ...state,
-        items: state.items.map((i) =>
-          i.type === 'Prey'
-            ? { ...i, entry: i.entry === 'head-first' ? 'feet-first' : 'head-first' }
-            : i,
+      const flipBtn = h('button', { className: 'bt2-btn', text: '🔄 Flip Entry' })
+      flipBtn.addEventListener('click', () => {
+        onSaveState({
+          ...state,
+          items: state.items.map((i) =>
+            i.type === 'Prey'
+              ? { ...i, entry: i.entry === 'head-first' ? 'feet-first' : 'head-first' }
+              : i,
+          ),
+        })
+      })
+
+      const clearBtn = h('button', { className: 'bt2-btn danger', text: 'Clear' })
+      clearBtn.addEventListener('click', () => {
+        const fresh = createDefaultState()
+        fresh.character = { ...state.character }
+        onSaveState(fresh)
+      })
+
+      btnRow.append(addPreyBtn, tickBtn, overstuffBtn, flipBtn, clearBtn)
+      sandboxCard.append(
+        btnRow,
+        rangeRow(
+          'Acid Level',
+          state.acid,
+          0,
+          100,
+          5,
+          (v) => `${Math.round(v)}%`,
+          () => {},
+          (acid) => onSaveState({ ...state, acid }),
         ),
-      })
-    })
+        rangeRow(
+          'Slurry Volume',
+          state.slurryL,
+          0,
+          Math.round(cap * 1.4),
+          2,
+          (v) => `${v}L`,
+          () => {},
+          (slurryL) => onSaveState({ ...state, slurryL }),
+        ),
+        rangeRow(
+          'Gas Volume',
+          state.gasL,
+          0,
+          20,
+          1,
+          (v) => `${v}L`,
+          () => {},
+          (gasL) => onSaveState({ ...state, gasL }),
+        ),
+        rangeRow(
+          'Oxygen %',
+          state.oxygenPct,
+          0,
+          100,
+          5,
+          (v) => `${Math.round(v)}%`,
+          () => {},
+          (oxygenPct) => onSaveState({ ...state, oxygenPct }),
+        ),
+      )
+    }
 
-    const clearBtn = h('button', { className: 'bt2-btn danger', text: 'Clear' })
-    clearBtn.addEventListener('click', () => {
-      const fresh = createDefaultState()
-      fresh.character = { ...state.character }
-      onSaveState(fresh)
-    })
-
-    btnRow.append(addPreyBtn, tickBtn, overstuffBtn, flipBtn, clearBtn)
-    sandboxCard.append(
-      btnRow,
-      rangeRow(
-        'Acid Level',
-        state.acid,
-        0,
-        100,
-        5,
-        (v) => `${Math.round(v)}%`,
-        () => {},
-        (acid) => onSaveState({ ...state, acid }),
-      ),
-      rangeRow(
-        'Slurry Volume',
-        state.slurryL,
-        0,
-        Math.round(cap * 1.4),
-        2,
-        (v) => `${v}L`,
-        () => {},
-        (slurryL) => onSaveState({ ...state, slurryL }),
-      ),
-      rangeRow(
-        'Gas Volume',
-        state.gasL,
-        0,
-        20,
-        1,
-        (v) => `${v}L`,
-        () => {},
-        (gasL) => onSaveState({ ...state, gasL }),
-      ),
-      rangeRow(
-        'Oxygen %',
-        state.oxygenPct,
-        0,
-        100,
-        5,
-        (v) => `${Math.round(v)}%`,
-        () => {},
-        (oxygenPct) => onSaveState({ ...state, oxygenPct }),
-      ),
-    )
+    wrap.append(sandboxCard)
   }
-
-  wrap.append(sandboxCard)
   return wrap
 }

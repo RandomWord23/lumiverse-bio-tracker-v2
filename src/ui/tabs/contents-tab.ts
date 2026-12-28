@@ -10,7 +10,6 @@ import type {
   Organ,
   OrganItem,
   PreyActionKind,
-  StackDepth,
   Willingness,
 } from '../../shared/schema'
 import { h, progressBar, segmentedControl, switchRow } from '../components'
@@ -117,7 +116,6 @@ function renderPreyDetails(
     const posTags = h('div', { className: 'bt2-feel-tags' }, [
       h('span', { className: 'bt2-feel-tag', text: item.willingness }),
       h('span', { className: 'bt2-feel-tag', text: item.entry }),
-      h('span', { className: 'bt2-feel-tag', text: `depth: ${item.depth}` }),
     ])
     if (item.hold) {
       posTags.append(h('span', { className: 'bt2-feel-tag', text: '⏸ HELD' }))
@@ -215,9 +213,6 @@ function renderPreyDetails(
           updateItem({ entry: v }),
         ),
       ]),
-      makeSelect<StackDepth>('Depth in Stomach', ['bottom', 'middle', 'top'], item.depth, (v) =>
-        updateItem({ depth: v }),
-      ),
       switchRow('Hold (pause breakdown & air drain)', item.hold, (hold) => updateItem({ hold })),
     )
 

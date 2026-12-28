@@ -196,6 +196,8 @@ export interface BioSettings {
   digestionSpeed: number
   /** Whether to include static prey appearance text in prompt snapshot. */
   includePreyAppearance: boolean
+  /** Whether to show the temporary GFX Preview Sandbox card on the Belly tab. */
+  showGfxSandbox: boolean
   toasts: {
     digestion: boolean
     struggle: boolean
@@ -353,8 +355,10 @@ export interface PatchAction {
  * `<bio_patch>{...}</bio_patch>` inline JSON fallback.
  */
 export interface BioPatch {
-  /** Optional target character id or name (defaults to active character). */
+  /** Optional target character id or name (defaults to active character; auto-creates NPC if new). */
   actor?: string
+  /** Optional: mark targeted NPC as in-scene or off-screen. */
+  inScene?: boolean
   time?: string
   activity?: ActivityLevel
   character?: Partial<CharacterStats>

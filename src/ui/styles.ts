@@ -846,6 +846,22 @@ export const bioStyles = `
   box-shadow: 0 0 0 2px var(--bt2-accent, #5b8def);
   transform: scale(1.12);
 }
+.bt2-prompt-pre {
+  margin: 0;
+  padding: 9px;
+  border-radius: 9px;
+  background: var(--bt2-inner, rgba(0,0,0,0.34));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.09));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.42;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
 
 @media (max-width: 600px) {
   #bt2-panel {

@@ -90,6 +90,7 @@ export function createDefaultSettings(): BioSettings {
     emptyingRatePct: 15,
     digestionSpeed: 1.0,
     includePreyAppearance: false,
+    showGfxSandbox: false,
     toasts: {
       digestion: true,
       struggle: true,

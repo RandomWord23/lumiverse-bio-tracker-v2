@@ -1,19 +1,32 @@
-import { clamp, cloneState, parseClock, switchActiveActor, syncActiveActorToRoster } from '../shared/defaults.ts'
+import {
+  addNpcActor,
+  clamp,
+  cloneState,
+  parseClock,
+  switchActiveActor,
+  syncActiveActorToRoster,
+} from '../shared/defaults.ts'
 import type {
   ActivityLevel,
   BioPatch,
   BioState,
+  BustShape,
   ConsumableEffect,
   EntryOrientation,
   GearItem,
   GearMaterial,
   GearZone,
+  GrowthProfile,
   ItemType,
   Organ,
   PatchAction,
   PatchAddItem,
   PatchGearInput,
   PatchUpdateItem,
+  PenisCut,
+  PenisState,
+  PenisType,
+  SkinTonePreset,
   StackDepth,
   Willingness,
 } from '../shared/schema'
@@ -25,6 +38,12 @@ const VALID_ENTRY: ReadonlySet<string> = new Set(['head-first', 'feet-first'])
 const VALID_DEPTH: ReadonlySet<string> = new Set(['bottom', 'middle', 'top'])
 const VALID_GEAR_MAT: ReadonlySet<string> = new Set(['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'])
 const VALID_GEAR_ZONE: ReadonlySet<string> = new Set(['head', 'torso', 'legs', 'accessory', 'internal'])
+const VALID_SKIN: ReadonlySet<string> = new Set(['fair', 'light', 'warm', 'tan', 'olive', 'brown', 'deep', 'pale', 'custom'])
+const VALID_BUST_SHAPE: ReadonlySet<string> = new Set(['auto', 'perky', 'natural', 'heavy', 'pendulous'])
+const VALID_GROWTH: ReadonlySet<string> = new Set(['balanced', 'pear', 'bust', 'all-around'])
+const VALID_PENIS_TYPE: ReadonlySet<string> = new Set(['human', 'canine', 'equine', 'feline', 'draconic', 'demonic', 'tentacle'])
+const VALID_PENIS_STATE: ReadonlySet<string> = new Set(['soft', 'half-hard', 'hard', 'engorged'])
+const VALID_PENIS_CUT: ReadonlySet<string> = new Set(['uncut', 'cut'])
 const VALID_EFFECTS: ReadonlySet<string> = new Set([
   'none',
   'alcohol',
@@ -160,6 +179,11 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     hasAnything = true
   }
 
+  if (typeof raw.inScene === 'boolean') {
+    patch.inScene = raw.inScene
+    hasAnything = true
+  }
+
   if (typeof raw.time === 'string' && parseClock(raw.time) !== null) {
     patch.time = raw.time.trim()
     hasAnything = true
@@ -202,6 +226,25 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     if (bs !== null) out.breastSize = clamp(bs, 0, 50)
     const hs = parseNum(c.hipSize)
     if (hs !== null) out.hipSize = clamp(hs, 20, 500)
+    const skinRaw = typeof c.skinTone === 'string' ? c.skinTone.trim().toLowerCase() : ''
+    if (VALID_SKIN.has(skinRaw)) out.skinTone = skinRaw as SkinTonePreset
+    const bustRaw = typeof c.bustShape === 'string' ? c.bustShape.trim().toLowerCase() : ''
+    if (VALID_BUST_SHAPE.has(bustRaw)) out.bustShape = bustRaw as BustShape
+    const growRaw = typeof c.growthProfile === 'string' ? c.growthProfile.trim().toLowerCase() : ''
+    if (VALID_GROWTH.has(growRaw)) out.growthProfile = growRaw as GrowthProfile
+    if (typeof c.hasPenis === 'boolean') out.hasPenis = c.hasPenis
+    const ptRaw = typeof c.penisType === 'string' ? c.penisType.trim().toLowerCase() : ''
+    if (VALID_PENIS_TYPE.has(ptRaw)) out.penisType = ptRaw as PenisType
+    const pl = parseNum(c.penisLengthCm)
+    if (pl !== null) out.penisLengthCm = clamp(pl, 1, 100)
+    const pg = parseNum(c.penisGirthCm)
+    if (pg !== null) out.penisGirthCm = clamp(pg, 1, 60)
+    const psRaw = typeof c.penisState === 'string' ? c.penisState.trim().toLowerCase() : ''
+    if (VALID_PENIS_STATE.has(psRaw)) out.penisState = psRaw as PenisState
+    const pcRaw = typeof c.penisCut === 'string' ? c.penisCut.trim().toLowerCase() : ''
+    if (VALID_PENIS_CUT.has(pcRaw)) out.penisCut = pcRaw as PenisCut
+    const bsz = parseNum(c.ballsSize)
+    if (bsz !== null) out.ballsSize = clamp(bsz, 1, 20)
     if (Object.keys(out).length > 0) {
       patch.character = out
       hasAnything = true
@@ -352,11 +395,18 @@ export function applyPatch(
     const match = next.actors.find(
       (a) => a.id.toLowerCase() === needle || a.character.name.toLowerCase() === needle,
     )
-    if (match && match.id !== next.activeActorId) {
-      next = switchActiveActor(next, match.id)
+    if (match) {
+      if (match.id !== next.activeActorId) next = switchActiveActor(next, match.id)
+    } else if (needle !== 'player' && needle !== 'you') {
+      // Auto-create a new NPC when the LLM introduces one via `actor`!
+      next = addNpcActor(next, patch.actor)
     }
   }
   const clockNow = parseClock(patch.time ?? next.time) ?? 12
+
+  if (typeof patch.inScene === 'boolean') {
+    next.actors = next.actors.map((a) => (a.id === next.activeActorId ? { ...a, inScene: patch.inScene! } : a))
+  }
 
   if (patch.character) next.character = { ...next.character, ...patch.character }
   if (patch.activity) next.activity = patch.activity

@@ -86,6 +86,7 @@ function createDefaultSettings() {
     emptyingRatePct: 15,
     digestionSpeed: 1,
     includePreyAppearance: false,
+    showGfxSandbox: false,
     toasts: {
       digestion: true,
       struggle: true,
@@ -1419,6 +1420,22 @@ var bioStyles = `
   box-shadow: 0 0 0 2px var(--bt2-accent, #5b8def);
   transform: scale(1.12);
 }
+.bt2-prompt-pre {
+  margin: 0;
+  padding: 9px;
+  border-radius: 9px;
+  background: var(--bt2-inner, rgba(0,0,0,0.34));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.09));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.42;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
 
 @media (max-width: 600px) {
   #bt2-panel {
@@ -2713,139 +2730,179 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
     lowerCard.append(tags);
   }
   wrap.append(lowerCard);
-  const toggleSandboxBtn = h("button", {
-    className: "bt2-btn",
-    text: sandboxOpen ? "Close" : "Open"
-  });
-  toggleSandboxBtn.addEventListener("click", () => {
-    sandboxOpen = !sandboxOpen;
-    onRerender();
-  });
-  const sandboxCard = h("div", { className: "bt2-card" }, [
-    h("div", { className: "bt2-card-head" }, [
-      h("div", { className: "bt2-card-title", text: "\u{1F9EA} GFX Preview Sandbox (Temp)" }),
-      toggleSandboxBtn
-    ])
-  ]);
-  if (sandboxOpen) {
-    const btnRow = h("div", { className: "bt2-action-row" });
-    const addPreyBtn = h("button", { className: "bt2-btn primary", text: "+ Test Prey" });
-    addPreyBtn.addEventListener("click", () => {
-      const id = `i${state.nextItemId}`;
-      onSaveState({
-        ...state,
-        nextItemId: state.nextItemId + 1,
-        items: [
-          ...state.items,
-          {
-            id,
-            organ: "stomach",
-            name: `Test Prey #${state.nextItemId}`,
-            type: "Prey",
-            initialVolume: 50,
-            volume: 50,
-            remainsFraction: 0.08,
-            progress: 0,
-            effect: "none",
-            hold: false,
-            willingness: "fighting",
-            entry: "head-first",
-            depth: "bottom",
-            submersion: 45,
-            headSubmerged: true,
-            lifeState: "alert",
-            stamina: 90,
-            breath: 85,
-            gear: [
-              { id: `g${state.nextItemId}a`, name: "Shirt", material: "cloth", zone: "torso", integrity: 100, volume: 0.3 },
-              { id: `g${state.nextItemId}b`, name: "Toy", material: "silicone", zone: "internal", integrity: 100, volume: 0.2 }
-            ],
-            zones: { head: 100, torso: 100, legs: 100 },
-            morale: "Defiant",
-            struggleRate: 10,
-            addedAt: 0,
-            pose: "curled tight",
-            doing: "pressing against the stomach wall",
-            speech: "Testing the live GFX!"
-          }
-        ]
+  if (settings.showGfxSandbox) {
+    const toggleSandboxBtn = h("button", {
+      className: "bt2-btn",
+      text: sandboxOpen ? "Close" : "Open"
+    });
+    toggleSandboxBtn.addEventListener("click", () => {
+      sandboxOpen = !sandboxOpen;
+      onRerender();
+    });
+    const sandboxCard = h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-head" }, [
+        h("div", { className: "bt2-card-title", text: "\u{1F9EA} GFX Preview Sandbox" }),
+        toggleSandboxBtn
+      ])
+    ]);
+    if (sandboxOpen) {
+      const btnRow = h("div", { className: "bt2-action-row" });
+      const addPreyBtn = h("button", { className: "bt2-btn primary", text: "+ Test Prey" });
+      addPreyBtn.addEventListener("click", () => {
+        const id = `i${state.nextItemId}`;
+        onSaveState({
+          ...state,
+          nextItemId: state.nextItemId + 1,
+          items: [
+            ...state.items,
+            {
+              id,
+              organ: "stomach",
+              name: `Test Prey #${state.nextItemId}`,
+              type: "Prey",
+              initialVolume: 50,
+              volume: 50,
+              remainsFraction: 0.08,
+              progress: 0,
+              effect: "none",
+              hold: false,
+              willingness: "fighting",
+              entry: "head-first",
+              depth: "bottom",
+              submersion: 45,
+              headSubmerged: true,
+              lifeState: "alert",
+              stamina: 90,
+              breath: 85,
+              gear: [
+                { id: `g${state.nextItemId}a`, name: "Shirt", material: "cloth", zone: "torso", integrity: 100, volume: 0.3 },
+                { id: `g${state.nextItemId}b`, name: "Toy", material: "silicone", zone: "internal", integrity: 100, volume: 0.2 }
+              ],
+              zones: { head: 100, torso: 100, legs: 100 },
+              morale: "Defiant",
+              struggleRate: 10,
+              addedAt: 0,
+              pose: "curled tight",
+              doing: "pressing against the stomach wall",
+              speech: "Testing the live GFX!"
+            }
+          ]
+        });
       });
-    });
-    const tickBtn = h("button", { className: "bt2-btn", text: "\u23E9 +1h Tick" });
-    tickBtn.addEventListener("click", () => {
-      const res = runTick(state, advanceClockOneHour(state.time), settings);
-      onSaveState(res.state);
-    });
-    const overstuffBtn = h("button", { className: "bt2-btn", text: "\u{1F4A5} Overstuff" });
-    overstuffBtn.addEventListener("click", () => {
-      onSaveState({ ...state, slurryL: Number((cap * 1.15).toFixed(1)), acid: 85, gasL: 6 });
-    });
-    const flipBtn = h("button", { className: "bt2-btn", text: "\u{1F504} Flip Entry" });
-    flipBtn.addEventListener("click", () => {
-      onSaveState({
-        ...state,
-        items: state.items.map(
-          (i) => i.type === "Prey" ? { ...i, entry: i.entry === "head-first" ? "feet-first" : "head-first" } : i
+      const tickBtn = h("button", { className: "bt2-btn", text: "\u23E9 +1h Tick" });
+      tickBtn.addEventListener("click", () => {
+        const res = runTick(state, advanceClockOneHour(state.time), settings);
+        onSaveState(res.state);
+      });
+      const overstuffBtn = h("button", { className: "bt2-btn", text: "\u{1F4A5} Overstuff" });
+      overstuffBtn.addEventListener("click", () => {
+        onSaveState({ ...state, slurryL: Number((cap * 1.15).toFixed(1)), acid: 85, gasL: 6 });
+      });
+      const flipBtn = h("button", { className: "bt2-btn", text: "\u{1F504} Flip Entry" });
+      flipBtn.addEventListener("click", () => {
+        onSaveState({
+          ...state,
+          items: state.items.map(
+            (i) => i.type === "Prey" ? { ...i, entry: i.entry === "head-first" ? "feet-first" : "head-first" } : i
+          )
+        });
+      });
+      const clearBtn = h("button", { className: "bt2-btn danger", text: "Clear" });
+      clearBtn.addEventListener("click", () => {
+        const fresh = createDefaultState();
+        fresh.character = { ...state.character };
+        onSaveState(fresh);
+      });
+      btnRow.append(addPreyBtn, tickBtn, overstuffBtn, flipBtn, clearBtn);
+      sandboxCard.append(
+        btnRow,
+        rangeRow(
+          "Acid Level",
+          state.acid,
+          0,
+          100,
+          5,
+          (v) => `${Math.round(v)}%`,
+          () => {
+          },
+          (acid) => onSaveState({ ...state, acid })
+        ),
+        rangeRow(
+          "Slurry Volume",
+          state.slurryL,
+          0,
+          Math.round(cap * 1.4),
+          2,
+          (v) => `${v}L`,
+          () => {
+          },
+          (slurryL) => onSaveState({ ...state, slurryL })
+        ),
+        rangeRow(
+          "Gas Volume",
+          state.gasL,
+          0,
+          20,
+          1,
+          (v) => `${v}L`,
+          () => {
+          },
+          (gasL) => onSaveState({ ...state, gasL })
+        ),
+        rangeRow(
+          "Oxygen %",
+          state.oxygenPct,
+          0,
+          100,
+          5,
+          (v) => `${Math.round(v)}%`,
+          () => {
+          },
+          (oxygenPct) => onSaveState({ ...state, oxygenPct })
         )
-      });
-    });
-    const clearBtn = h("button", { className: "bt2-btn danger", text: "Clear" });
-    clearBtn.addEventListener("click", () => {
-      const fresh = createDefaultState();
-      fresh.character = { ...state.character };
-      onSaveState(fresh);
-    });
-    btnRow.append(addPreyBtn, tickBtn, overstuffBtn, flipBtn, clearBtn);
-    sandboxCard.append(
-      btnRow,
-      rangeRow(
-        "Acid Level",
-        state.acid,
-        0,
-        100,
-        5,
-        (v) => `${Math.round(v)}%`,
-        () => {
-        },
-        (acid) => onSaveState({ ...state, acid })
-      ),
-      rangeRow(
-        "Slurry Volume",
-        state.slurryL,
-        0,
-        Math.round(cap * 1.4),
-        2,
-        (v) => `${v}L`,
-        () => {
-        },
-        (slurryL) => onSaveState({ ...state, slurryL })
-      ),
-      rangeRow(
-        "Gas Volume",
-        state.gasL,
-        0,
-        20,
-        1,
-        (v) => `${v}L`,
-        () => {
-        },
-        (gasL) => onSaveState({ ...state, gasL })
-      ),
-      rangeRow(
-        "Oxygen %",
-        state.oxygenPct,
-        0,
-        100,
-        5,
-        (v) => `${Math.round(v)}%`,
-        () => {
-        },
-        (oxygenPct) => onSaveState({ ...state, oxygenPct })
-      )
-    );
+      );
+    }
+    wrap.append(sandboxCard);
   }
-  wrap.append(sandboxCard);
   return wrap;
+}
+
+// src/ui/presets.ts
+var PRESETS_KEY = "bt2-character-presets-v1";
+function loadCharacterPresets() {
+  try {
+    const raw = localStorage.getItem(PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function saveCharacterPresets(list) {
+  try {
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(list));
+  } catch {
+  }
+}
+function createPresetFromState(state, label) {
+  return {
+    id: `preset_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    label: label.trim() || state.character.name || "Unnamed Preset",
+    character: { ...state.character },
+    capacityRatio: state.capacityRatio,
+    wombCapacity: state.wombCapacity,
+    ballsCapacity: state.ballsCapacity
+  };
+}
+function applyPresetToState(state, preset) {
+  return {
+    ...state,
+    character: { ...state.character, ...preset.character },
+    capacityRatio: preset.capacityRatio ?? state.capacityRatio,
+    wombCapacity: preset.wombCapacity ?? state.wombCapacity,
+    ballsCapacity: preset.ballsCapacity ?? state.ballsCapacity
+  };
 }
 
 // src/ui/tabs/character-tab.ts
@@ -3206,6 +3263,45 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
       wrap.append(delBtn);
     }
   }
+  const presets = loadCharacterPresets();
+  const savePresetBtn = h("button", { className: "bt2-btn primary", text: "\u{1F4BE} Save Current" });
+  savePresetBtn.addEventListener("click", () => {
+    const label = prompt("Preset name:", state.character.name || "My Character");
+    if (label === null) return;
+    const nextList = [...loadCharacterPresets(), createPresetFromState(state, label)];
+    saveCharacterPresets(nextList);
+    onRerender();
+  });
+  const presetCard = h("div", { className: "bt2-card" }, [
+    h("div", { className: "bt2-card-head" }, [
+      h("div", { className: "bt2-card-title", text: `\u2B50 Character Presets (${presets.length})` }),
+      savePresetBtn
+    ])
+  ]);
+  if (presets.length === 0) {
+    presetCard.append(h("div", { className: "bt2-empty", text: "Save your OC once to load into any new chat." }));
+  } else {
+    const list = h("div", { className: "bt2-gear-list" });
+    for (const p of presets) {
+      const loadBtn = h("button", { className: "bt2-btn", text: "Load" });
+      loadBtn.addEventListener("click", () => {
+        onSaveState(applyPresetToState(state, p));
+      });
+      const delBtn = h("button", { className: "bt2-btn icon danger", text: "\xD7", title: "Delete preset" });
+      delBtn.addEventListener("click", () => {
+        saveCharacterPresets(loadCharacterPresets().filter((x) => x.id !== p.id));
+        onRerender();
+      });
+      list.append(
+        h("div", { className: "bt2-row" }, [
+          h("span", { className: "bt2-row-label", text: `${p.label} (${p.character.weightKg}kg)` }),
+          h("div", { className: "bt2-item-meta" }, [loadBtn, delBtn])
+        ])
+      );
+    }
+    presetCard.append(list);
+  }
+  wrap.append(presetCard);
   if (state.recentEvents.length > 0) {
     const list = h("div", { className: "bt2-event-list" });
     for (const evt of state.recentEvents.slice(-6).reverse()) {
@@ -3297,8 +3393,7 @@ function renderPreyDetails(item, state, onSaveState, onRerender) {
   if (!isEditing) {
     const posTags = h("div", { className: "bt2-feel-tags" }, [
       h("span", { className: "bt2-feel-tag", text: item.willingness }),
-      h("span", { className: "bt2-feel-tag", text: item.entry }),
-      h("span", { className: "bt2-feel-tag", text: `depth: ${item.depth}` })
+      h("span", { className: "bt2-feel-tag", text: item.entry })
     ]);
     if (item.hold) {
       posTags.append(h("span", { className: "bt2-feel-tag", text: "\u23F8 HELD" }));
@@ -3392,12 +3487,6 @@ function renderPreyDetails(item, state, onSaveState, onRerender) {
           (v) => updateItem({ entry: v })
         )
       ]),
-      makeSelect(
-        "Depth in Stomach",
-        ["bottom", "middle", "top"],
-        item.depth,
-        (v) => updateItem({ depth: v })
-      ),
       switchRow("Hold (pause breakdown & air drain)", item.hold, (hold) => updateItem({ hold }))
     );
     const shortField = (label, val, placeholder, onCommit) => {
@@ -3736,8 +3825,125 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
   return wrap;
 }
 
+// src/prompts/base.txt
+var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
+
+// src/prompts/protocol-tools.txt
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target an NPC (auto-creates the NPC if new; omit for active character)\n- `inScene`: true/false to mark an NPC present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+
+// src/prompts/protocol-json.txt
+var protocol_json_default = 'If anything changed, end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nInclude only fields that changed this turn. Omit the block entirely if nothing changed.\n';
+
+// src/prompts/organs.txt
+var organs_default = "Extra organs enabled: {{ORGANS}}. Use the matching `organ` name in `add`/`update` when items enter them.\n";
+
+// src/backend/prompt-builder.ts
+function formatItem(item, includeAppearance) {
+  if (item.type === "Object") {
+    const health = Math.round(100 - item.progress);
+    return `[${item.id} "${item.name}" Object(${item.material ?? "plastic"}) ${item.volume.toFixed(1)}L health:${health}%]`;
+  }
+  if (item.type !== "Prey") {
+    const eff = item.effect !== "none" ? ` ${item.effect}` : "";
+    return `[${item.id} "${item.name}" ${item.type} ${item.volume.toFixed(1)}L ${Math.round(item.progress)}%${eff}]`;
+  }
+  const gearStr = item.gear.length > 0 ? ` gear:[${item.gear.map((g) => `${g.name}(${g.material}${g.zone === "internal" ? "/int" : ""} ${g.integrity}%)`).join(", ")}]` : "";
+  if (item.lifeState === "dead") {
+    return `[${item.id} "${item.name}" ${item.volume.toFixed(1)}L dead ${Math.round(item.progress)}%${gearStr}]`;
+  }
+  const headFlag = item.headSubmerged ? " head-under" : "";
+  const holdFlag = item.hold ? " HELD" : "";
+  const parts = [
+    `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState} ${Math.round(item.progress)}%`,
+    `${item.entry}/${item.depth} submersion:${item.submersion}%${headFlag}${holdFlag}`,
+    `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
+    `stamina:${Math.round(item.stamina)}% ${item.willingness}`
+  ];
+  const profileBits = [];
+  if (item.heightCm) profileBits.push(`${item.heightCm}cm`);
+  if (item.build) profileBits.push(item.build);
+  if (includeAppearance && item.appearance) profileBits.push(item.appearance);
+  if (profileBits.length) parts.push(`desc:${profileBits.join(" ")}`);
+  if (item.gear.length > 0) parts.push(gearStr.trim());
+  if (item.pose) parts.push(`pose:"${item.pose}"`);
+  if (item.doing) parts.push(`doing:"${item.doing}"`);
+  if (item.speech && item.lifeState !== "unconscious") parts.push(`says:"${item.speech}"`);
+  return `[${parts.join(" | ")}]`;
+}
+function formatOrganList(state, organ, includeAppearance) {
+  const list = state.items.filter((i) => i.organ === organ);
+  if (list.length === 0) return "none";
+  return list.map((i) => formatItem(i, includeAppearance)).join(", ");
+}
+function buildCompactPrompt(state, settings) {
+  const t = computeBellyTelemetry(state);
+  const lines = [base_default.trim()];
+  const charName = state.character.name || "Character";
+  const speciesStr = state.character.species ? ` ${state.character.species}` : "";
+  const bustLabel = formatEuCup(state.character.breastSize, state.character.bustShape).full;
+  const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : "";
+  lines.push(
+    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+  );
+  lines.push(
+    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
+  );
+  lines.push(
+    `Belly: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
+  );
+  lines.push(`Stomach items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
+  const smallGearStr = state.smallIntestineGear.length > 0 ? ` + transiting: [${state.smallIntestineGear.map((t2) => `${t2.item.name}(${t2.item.integrity}% @${t2.transitPct}%)`).join(", ")}]` : "";
+  const colonRemStr = state.colonRemains.length > 0 ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L`).join(", ")}` : "";
+  const colonGearStr = state.colonGear.length > 0 ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(", ")}]` : "";
+  lines.push(
+    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | Colon ${state.colonWasteL.toFixed(1)}L waste${colonRemStr}${colonGearStr}`
+  );
+  const extraOrgans = [];
+  if (settings.unbirthEngine) {
+    extraOrgans.push("womb");
+    lines.push(`Womb (cap ${state.wombCapacity}L): ${formatOrganList(state, "womb", settings.includePreyAppearance)}`);
+  }
+  if (settings.cockVoreEngine) {
+    extraOrgans.push("balls");
+    lines.push(
+      `Balls (cap ${state.ballsCapacity}L, fluid ${state.ballsFluidL.toFixed(1)}L): ${formatOrganList(state, "balls", settings.includePreyAppearance)}`
+    );
+  }
+  const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene);
+  if (otherNpcs.length > 0) {
+    const npcLines = otherNpcs.map((npc) => {
+      const npcView = switchActiveActor(state, npc.id);
+      const nt = computeBellyTelemetry(npcView);
+      const itemSummary = formatOrganList(npcView, "stomach", false);
+      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Items: ${itemSummary}`;
+    });
+    lines.push(`Other in-scene characters:
+${npcLines.join("\n")}`);
+  }
+  if (state.pendingActions.length > 0) {
+    const acts = state.pendingActions.map((a) => `${a.actorName} -> ${a.label}`).join(" | ");
+    lines.push(`Pending actions this turn (weave naturally into narration): ${acts}`);
+  }
+  if (state.recentEvents.length > 0) {
+    lines.push(`Recent: ${state.recentEvents.slice(-3).join(" | ")}`);
+  }
+  if (extraOrgans.length > 0) {
+    lines.push(organs_default.trim().replace("{{ORGANS}}", extraOrgans.join(", ")));
+  }
+  if (settings.protocol === "tools") {
+    lines.push(protocol_tools_default.trim());
+  } else if (settings.protocol === "json") {
+    lines.push(protocol_json_default.trim());
+  } else {
+    lines.push(protocol_tools_default.trim());
+    lines.push("If tool calls are unavailable, emit <bio_patch>{...}</bio_patch> with the same JSON fields instead.");
+  }
+  return lines.join("\n");
+}
+
 // src/ui/tabs/settings-tab.ts
-function renderSettingsTab(settings, onSaveSettings, onPreviewUi, onResetState) {
+var promptPreviewOpen = false;
+function renderSettingsTab(state, settings, onSaveSettings, onPreviewUi, onResetState, onRerender) {
   const wrap = h("div", { className: "bt2-body" });
   wrap.append(
     h("div", { className: "bt2-card" }, [
@@ -3867,9 +4073,38 @@ function renderSettingsTab(settings, onSaveSettings, onPreviewUi, onResetState) 
         (v) => `${v}px`,
         (panelWidth) => onPreviewUi({ panelWidth }),
         (panelWidth) => onSaveSettings({ ...settings, ui: { ...settings.ui, panelWidth } })
+      ),
+      switchRow(
+        "Show GFX Preview Sandbox (Belly tab)",
+        Boolean(settings.showGfxSandbox),
+        (showGfxSandbox) => onSaveSettings({ ...settings, showGfxSandbox })
       )
     ])
   );
+  const promptText = buildCompactPrompt(state, settings);
+  const approxTokens = Math.ceil(promptText.length / 4);
+  const togglePreviewBtn = h("button", {
+    className: "bt2-btn",
+    text: promptPreviewOpen ? "Close" : "Inspect"
+  });
+  togglePreviewBtn.addEventListener("click", () => {
+    promptPreviewOpen = !promptPreviewOpen;
+    onRerender();
+  });
+  const previewCard = h("div", { className: "bt2-card" }, [
+    h("div", { className: "bt2-card-head" }, [
+      h("div", { className: "bt2-card-title", text: `\u{1F50D} Prompt Inspector (~${approxTokens} tok)` }),
+      togglePreviewBtn
+    ]),
+    h("div", {
+      className: "bt2-empty",
+      text: `${promptText.length} chars \xB7 ~${approxTokens} tokens injected into the LLM right now.`
+    })
+  ]);
+  if (promptPreviewOpen) {
+    previewCard.append(h("pre", { className: "bt2-prompt-pre", text: promptText }));
+  }
+  wrap.append(previewCard);
   const resetBtn = h("button", { className: "bt2-btn danger", text: "Reset This Chat State" });
   resetBtn.addEventListener("click", () => {
     if (confirm("Reset all Bio-Tracker data for this chat?")) onResetState();
@@ -4018,10 +4253,12 @@ function setup(ctx) {
       nextBody = renderCharacterTab(state, settings, saveState, render);
     } else {
       nextBody = renderSettingsTab(
+        state,
         settings,
         saveSettings,
         previewUi,
-        () => send({ type: "RESET_STATE" })
+        () => send({ type: "RESET_STATE" }),
+        render
       );
     }
     nextBody.dataset.tab = activeTab;

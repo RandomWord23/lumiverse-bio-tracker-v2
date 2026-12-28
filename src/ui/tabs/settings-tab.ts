@@ -1,11 +1,16 @@
-import type { BioSettings, ProtocolMode } from '../../shared/schema'
+import { buildCompactPrompt } from '../../backend/prompt-builder.ts'
+import type { BioSettings, BioState, ProtocolMode } from '../../shared/schema'
 import { h, numberRow, rangeRow, segmentedControl, switchRow } from '../components'
 
+let promptPreviewOpen = false
+
 export function renderSettingsTab(
+  state: BioState,
   settings: BioSettings,
   onSaveSettings: (next: BioSettings) => void,
   onPreviewUi: (partial: Partial<BioSettings['ui']>) => void,
   onResetState: () => void,
+  onRerender: () => void,
 ): HTMLElement {
   const wrap = h('div', { className: 'bt2-body' })
 
@@ -120,8 +125,37 @@ export function renderSettingsTab(
         (panelWidth) => onPreviewUi({ panelWidth }),
         (panelWidth) => onSaveSettings({ ...settings, ui: { ...settings.ui, panelWidth } }),
       ),
+      switchRow('Show GFX Preview Sandbox (Belly tab)', Boolean(settings.showGfxSandbox), (showGfxSandbox) =>
+        onSaveSettings({ ...settings, showGfxSandbox }),
+      ),
     ]),
   )
+
+  // Live Prompt Inspector & Token Counter
+  const promptText = buildCompactPrompt(state, settings)
+  const approxTokens = Math.ceil(promptText.length / 4)
+  const togglePreviewBtn = h('button', {
+    className: 'bt2-btn',
+    text: promptPreviewOpen ? 'Close' : 'Inspect',
+  })
+  togglePreviewBtn.addEventListener('click', () => {
+    promptPreviewOpen = !promptPreviewOpen
+    onRerender()
+  })
+  const previewCard = h('div', { className: 'bt2-card' }, [
+    h('div', { className: 'bt2-card-head' }, [
+      h('div', { className: 'bt2-card-title', text: `🔍 Prompt Inspector (~${approxTokens} tok)` }),
+      togglePreviewBtn,
+    ]),
+    h('div', {
+      className: 'bt2-empty',
+      text: `${promptText.length} chars · ~${approxTokens} tokens injected into the LLM right now.`,
+    }),
+  ])
+  if (promptPreviewOpen) {
+    previewCard.append(h('pre', { className: 'bt2-prompt-pre', text: promptText }))
+  }
+  wrap.append(previewCard)
 
   const resetBtn = h('button', { className: 'bt2-btn danger', text: 'Reset This Chat State' })
   resetBtn.addEventListener('click', () => {

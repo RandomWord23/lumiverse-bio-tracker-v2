@@ -199,3 +199,25 @@ test('multi-character NPC roster supports independent stomachs, actor targeting,
   assert.equal(formatEuCup(2.75).cup, 'C-')
   assert.equal(formatEuCup(3).cup, 'C')
 })
+
+test('LLM bio_patch can auto-create a new NPC and populate their character sheet', () => {
+  const base = createDefaultState()
+  const { state: next } = applyPatch(base, {
+    actor: 'Lyra',
+    inScene: true,
+    character: {
+      name: 'Lyra',
+      species: 'Elf',
+      skinTone: 'fair',
+      breastSize: 3.5,
+      bustShape: 'natural',
+      weightKg: 54,
+    },
+  })
+  assert.equal(next.activeActorId, 'player') // active tab doesn't hijack player
+  const lyra = next.actors.find((a) => a.character.name === 'Lyra')
+  assert.ok(lyra)
+  assert.equal(lyra.character.species, 'Elf')
+  assert.equal(lyra.character.skinTone, 'fair')
+  assert.equal(lyra.character.weightKg, 54)
+})

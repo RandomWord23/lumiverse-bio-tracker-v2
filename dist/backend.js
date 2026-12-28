@@ -86,6 +86,7 @@ function createDefaultSettings() {
     emptyingRatePct: 15,
     digestionSpeed: 1,
     includePreyAppearance: false,
+    showGfxSandbox: false,
     toasts: {
       digestion: true,
       struggle: true,
@@ -188,6 +189,14 @@ function switchActiveActor(state, targetActorId) {
     activeActorId: target.id,
     ...extractActorFields(target)
   };
+}
+function addNpcActor(state, name) {
+  const synced = syncActiveActorToRoster(state);
+  const id = `npc_${synced.nextItemId}`;
+  const npc = createDefaultActor(id, "npc", name.trim() || `NPC ${synced.actors.length}`);
+  synced.nextItemId += 1;
+  synced.actors.push(npc);
+  return switchActiveActor(synced, id);
 }
 function getStomachCapacity(state) {
   const wt = Math.max(1, state.character.weightKg || 60);
@@ -400,6 +409,12 @@ var VALID_ENTRY = /* @__PURE__ */ new Set(["head-first", "feet-first"]);
 var VALID_DEPTH = /* @__PURE__ */ new Set(["bottom", "middle", "top"]);
 var VALID_GEAR_MAT = /* @__PURE__ */ new Set(["cloth", "leather", "metal", "plastic", "silicone", "magic"]);
 var VALID_GEAR_ZONE = /* @__PURE__ */ new Set(["head", "torso", "legs", "accessory", "internal"]);
+var VALID_SKIN = /* @__PURE__ */ new Set(["fair", "light", "warm", "tan", "olive", "brown", "deep", "pale", "custom"]);
+var VALID_BUST_SHAPE = /* @__PURE__ */ new Set(["auto", "perky", "natural", "heavy", "pendulous"]);
+var VALID_GROWTH = /* @__PURE__ */ new Set(["balanced", "pear", "bust", "all-around"]);
+var VALID_PENIS_TYPE = /* @__PURE__ */ new Set(["human", "canine", "equine", "feline", "draconic", "demonic", "tentacle"]);
+var VALID_PENIS_STATE = /* @__PURE__ */ new Set(["soft", "half-hard", "hard", "engorged"]);
+var VALID_PENIS_CUT = /* @__PURE__ */ new Set(["uncut", "cut"]);
 var VALID_EFFECTS = /* @__PURE__ */ new Set([
   "none",
   "alcohol",
@@ -515,6 +530,10 @@ function normalizePatch(raw) {
     patch.actor = actorTarget;
     hasAnything = true;
   }
+  if (typeof raw.inScene === "boolean") {
+    patch.inScene = raw.inScene;
+    hasAnything = true;
+  }
   if (typeof raw.time === "string" && parseClock(raw.time) !== null) {
     patch.time = raw.time.trim();
     hasAnything = true;
@@ -553,6 +572,25 @@ function normalizePatch(raw) {
     if (bs !== null) out.breastSize = clamp(bs, 0, 50);
     const hs = parseNum(c.hipSize);
     if (hs !== null) out.hipSize = clamp(hs, 20, 500);
+    const skinRaw = typeof c.skinTone === "string" ? c.skinTone.trim().toLowerCase() : "";
+    if (VALID_SKIN.has(skinRaw)) out.skinTone = skinRaw;
+    const bustRaw = typeof c.bustShape === "string" ? c.bustShape.trim().toLowerCase() : "";
+    if (VALID_BUST_SHAPE.has(bustRaw)) out.bustShape = bustRaw;
+    const growRaw = typeof c.growthProfile === "string" ? c.growthProfile.trim().toLowerCase() : "";
+    if (VALID_GROWTH.has(growRaw)) out.growthProfile = growRaw;
+    if (typeof c.hasPenis === "boolean") out.hasPenis = c.hasPenis;
+    const ptRaw = typeof c.penisType === "string" ? c.penisType.trim().toLowerCase() : "";
+    if (VALID_PENIS_TYPE.has(ptRaw)) out.penisType = ptRaw;
+    const pl = parseNum(c.penisLengthCm);
+    if (pl !== null) out.penisLengthCm = clamp(pl, 1, 100);
+    const pg = parseNum(c.penisGirthCm);
+    if (pg !== null) out.penisGirthCm = clamp(pg, 1, 60);
+    const psRaw = typeof c.penisState === "string" ? c.penisState.trim().toLowerCase() : "";
+    if (VALID_PENIS_STATE.has(psRaw)) out.penisState = psRaw;
+    const pcRaw = typeof c.penisCut === "string" ? c.penisCut.trim().toLowerCase() : "";
+    if (VALID_PENIS_CUT.has(pcRaw)) out.penisCut = pcRaw;
+    const bsz = parseNum(c.ballsSize);
+    if (bsz !== null) out.ballsSize = clamp(bsz, 1, 20);
     if (Object.keys(out).length > 0) {
       patch.character = out;
       hasAnything = true;
@@ -687,11 +725,16 @@ function applyPatch(base, patch) {
     const match = next.actors.find(
       (a) => a.id.toLowerCase() === needle || a.character.name.toLowerCase() === needle
     );
-    if (match && match.id !== next.activeActorId) {
-      next = switchActiveActor(next, match.id);
+    if (match) {
+      if (match.id !== next.activeActorId) next = switchActiveActor(next, match.id);
+    } else if (needle !== "player" && needle !== "you") {
+      next = addNpcActor(next, patch.actor);
     }
   }
   const clockNow = parseClock(patch.time ?? next.time) ?? 12;
+  if (typeof patch.inScene === "boolean") {
+    next.actors = next.actors.map((a) => a.id === next.activeActorId ? { ...a, inScene: patch.inScene } : a);
+  }
   if (patch.character) next.character = { ...next.character, ...patch.character };
   if (patch.activity) next.activity = patch.activity;
   if (typeof patch.suppressing === "boolean") next.suppressing = patch.suppressing;
@@ -816,7 +859,7 @@ function applyPatch(base, patch) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `time`, `activity`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name if updating an in-scene NPC (omit for active character)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, depth?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target an NPC (auto-creates the NPC if new; omit for active character)\n- `inScene`: true/false to mark an NPC present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed, end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nInclude only fields that changed this turn. Omit the block entirely if nothing changed.\n';
@@ -1943,11 +1986,45 @@ spindle.registerTool({
   parameters: {
     type: "object",
     properties: {
-      actor: { type: "string", description: "Optional character id or name to target (defaults to active character)." },
+      actor: {
+        type: "string",
+        description: "Optional character id or name to target (defaults to active character; auto-creates a new NPC if not found)."
+      },
+      inScene: { type: "boolean", description: "Mark targeted NPC as present in or absent from the current scene." },
       time: { type: "string", description: "New story clock in HH:MM format." },
       activity: { type: "string", enum: ["resting", "normal", "active", "strenuous"] },
       suppressing: { type: "boolean" },
       note: { type: "string" },
+      character: {
+        type: "object",
+        description: "Update the target character profile (name, species, appearance, measurements, etc.).",
+        properties: {
+          name: { type: "string" },
+          species: { type: "string" },
+          gender: { type: "string" },
+          pronouns: { type: "string" },
+          age: { type: "string" },
+          skinTone: { type: "string", enum: ["fair", "light", "warm", "tan", "olive", "brown", "deep", "pale"] },
+          hair: { type: "string" },
+          eyes: { type: "string" },
+          build: { type: "string" },
+          features: { type: "string" },
+          outfit: { type: "string" },
+          heightCm: { type: "number" },
+          weightKg: { type: "number" },
+          breastSize: { type: "number", description: "EU cup scale (0=Flat, 1=A, 2=B, 3=C, 4=D, ...)." },
+          bustShape: { type: "string", enum: ["auto", "perky", "natural", "heavy", "pendulous"] },
+          hipSize: { type: "number" },
+          hasPenis: { type: "boolean" },
+          penisType: { type: "string", enum: ["human", "canine", "equine", "feline", "draconic", "demonic", "tentacle"] },
+          penisLengthCm: { type: "number" },
+          penisGirthCm: { type: "number" },
+          penisState: { type: "string", enum: ["soft", "half-hard", "hard", "engorged"] },
+          penisCut: { type: "string", enum: ["uncut", "cut"] },
+          ballsSize: { type: "number", description: "Balls scale (1=Grape, 2=Walnut, 3=Plum, 4=Egg, ...)." },
+          growthProfile: { type: "string", enum: ["balanced", "pear", "bust", "all-around"] }
+        }
+      },
       actions: {
         type: "array",
         items: {
