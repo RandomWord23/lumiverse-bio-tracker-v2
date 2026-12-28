@@ -29,6 +29,7 @@ const GEAR_ZONES: GearZone[] = ['head', 'torso', 'legs', 'accessory', 'internal'
 let addFormOpen = false
 let selectedOrgan: Organ = 'stomach'
 const expandedItems = new Set<string>()
+const editingItems = new Set<string>()
 const gearAddOpen = new Set<string>()
 
 function queuePreyAction(
@@ -54,6 +55,7 @@ function renderPreyDetails(
   onSaveState: (next: BioState) => void,
   onRerender: () => void,
 ): HTMLElement {
+  const isEditing = editingItems.has(item.id)
   const updateItem = (patch: Partial<OrganItem>) => {
     onSaveState({
       ...state,
@@ -63,7 +65,29 @@ function renderPreyDetails(
 
   const box = h('div', { className: 'bt2-prey-details' })
 
-  // Roomy 3-zone bars (with generous gap)
+  // Header bar inside expanded details: Edit / Done toggle
+  const editBtn = h('button', {
+    className: isEditing ? 'bt2-btn primary' : 'bt2-btn',
+    text: isEditing ? '✓ Done' : '✏️ Edit',
+  })
+  editBtn.addEventListener('click', () => {
+    if (isEditing) {
+      editingItems.delete(item.id)
+      gearAddOpen.delete(item.id)
+    } else {
+      editingItems.add(item.id)
+    }
+    onRerender()
+  })
+
+  box.append(
+    h('div', { className: 'bt2-row' }, [
+      h('span', { className: 'bt2-card-title', text: 'Prey Status' }),
+      editBtn,
+    ]),
+  )
+
+  // Roomy 3-zone bars (always visible)
   box.append(
     h('div', { className: 'bt2-zone-grid' }, [
       progressBar('Head', `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? 'crit' : 'accent'),
@@ -72,7 +96,7 @@ function renderPreyDetails(
     ]),
   )
 
-  // Vitals badges
+  // Vitals badges (always visible, read-only)
   const vitalTags = h('div', { className: 'bt2-feel-tags' }, [
     h('span', { className: 'bt2-feel-tag', text: `⚡ Stamina ${Math.round(item.stamina)}%` }),
     h('span', { className: 'bt2-feel-tag', text: `🫁 Breath ${Math.round(item.breath)}%` }),
@@ -84,168 +108,248 @@ function renderPreyDetails(
   ])
   box.append(vitalTags)
 
-  // 2-column selects (never overflows mobile width!)
-  const makeSelect = <T extends string>(
-    label: string,
-    opts: T[],
-    current: T,
-    onChange: (val: T) => void,
-  ) => {
-    const sel = h('select', { className: 'bt2-select full' })
-    for (const o of opts) {
-      const opt = h('option', { text: o })
-      opt.value = o
-      if (o === current) opt.selected = true
-      sel.append(opt)
+  if (!isEditing) {
+    // ── VIEW MODE: clean, non-interactive display (no accidental mobile keyboard!) ──
+    const posTags = h('div', { className: 'bt2-feel-tags' }, [
+      h('span', { className: 'bt2-feel-tag', text: item.willingness }),
+      h('span', { className: 'bt2-feel-tag', text: item.entry }),
+      h('span', { className: 'bt2-feel-tag', text: `depth: ${item.depth}` }),
+    ])
+    if (item.hold) {
+      posTags.append(h('span', { className: 'bt2-feel-tag', text: '⏸ HELD' }))
     }
-    sel.addEventListener('change', () => onChange(sel.value as T))
-    return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), sel])
-  }
+    box.append(posTags)
 
-  box.append(
-    h('div', { className: 'bt2-grid-2' }, [
-      makeSelect<Willingness>('Willingness', ['eager', 'willing', 'reluctant', 'fighting'], item.willingness, (v) =>
-        updateItem({ willingness: v }),
-      ),
-      makeSelect<EntryOrientation>('Orientation', ['head-first', 'feet-first'], item.entry, (v) =>
-        updateItem({ entry: v }),
-      ),
-    ]),
-    makeSelect<StackDepth>('Depth in Stomach', ['bottom', 'middle', 'top'], item.depth, (v) =>
-      updateItem({ depth: v }),
-    ),
-  )
-
-  box.append(switchRow('Hold (pause breakdown & air drain)', item.hold, (hold) => updateItem({ hold })))
-
-  // Single-line compact fields for short strings
-  const shortField = (label: string, val: string | undefined, placeholder: string, onCommit: (v: string) => void) => {
-    const inp = h('input', { className: 'bt2-input full' })
-    inp.value = val ?? ''
-    inp.placeholder = placeholder
-    inp.addEventListener('change', () => onCommit(inp.value.trim()))
-    return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), inp])
-  }
-
-  // Multi-line wrapping textareas for longer descriptive/RP fields
-  const areaField = (label: string, val: string | undefined, placeholder: string, onCommit: (v: string) => void) => {
-    const ta = h('textarea', { className: 'bt2-textarea full' })
-    ta.rows = 2
-    ta.value = val ?? ''
-    ta.placeholder = placeholder
-    ta.addEventListener('change', () => onCommit(ta.value.trim()))
-    return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), ta])
-  }
-
-  box.append(
-    h('div', { className: 'bt2-grid-2' }, [
-      shortField('Build / Size', item.build, 'e.g. 170cm slim', (v) => updateItem({ build: v || undefined })),
-      shortField('Pose', item.pose, 'e.g. curled up', (v) => updateItem({ pose: v || undefined })),
-    ]),
-    areaField('Doing', item.doing, 'What are they currently doing?', (v) => updateItem({ doing: v || undefined })),
-    areaField('Speech / Thought', item.speech, 'Muffled line or thought...', (v) =>
-      updateItem({ speech: v || undefined }),
-    ),
-    areaField('Appearance (physical traits only)', item.appearance, 'Hair, eyes, markings, fur/skin...', (v) =>
-      updateItem({ appearance: v || undefined }),
-    ),
-  )
-
-  // Individual Gear / Clothing Items (with health bars)
-  const gearSection = h('div', { className: 'bt2-gear-list' })
-  const toggleGearBtn = h('button', {
-    className: 'bt2-btn',
-    text: gearAddOpen.has(item.id) ? 'Close' : '+ Add Gear',
-  })
-  toggleGearBtn.addEventListener('click', () => {
-    if (gearAddOpen.has(item.id)) gearAddOpen.delete(item.id)
-    else gearAddOpen.add(item.id)
-    onRerender()
-  })
-  gearSection.append(
-    h('div', { className: 'bt2-row' }, [
-      h('span', { className: 'bt2-card-title', text: `👕 Clothing & Gear (${item.gear.length})` }),
-      toggleGearBtn,
-    ]),
-  )
-
-  if (gearAddOpen.has(item.id)) {
-    const gName = h('input', { className: 'bt2-input full' })
-    gName.placeholder = 'Item name (e.g. Shirt, Ring, Toy)'
-    const gMat = h('select', { className: 'bt2-select full' })
-    for (const m of GEAR_MATERIALS) {
-      const opt = h('option', { text: m })
-      opt.value = m
-      gMat.append(opt)
-    }
-    const gZone = h('select', { className: 'bt2-select full' })
-    for (const z of GEAR_ZONES) {
-      const opt = h('option', { text: z })
-      opt.value = z
-      gZone.append(opt)
-    }
-    const gAddBtn = h('button', { className: 'bt2-btn primary full', text: 'Add Gear Item' })
-    gAddBtn.addEventListener('click', () => {
-      const name = gName.value.trim()
-      if (!name) return
-      gearAddOpen.delete(item.id)
-      onSaveState({
-        ...state,
-        nextItemId: state.nextItemId + 1,
-        items: state.items.map((i) =>
-          i.id === item.id
-            ? {
-                ...i,
-                gear: [
-                  ...i.gear,
-                  {
-                    id: `g${state.nextItemId}`,
-                    name,
-                    material: gMat.value as GearMaterial,
-                    zone: gZone.value as GearZone,
-                    integrity: 100,
-                    volume: 0.25,
-                  },
-                ],
-              }
-            : i,
-        ),
-      })
-    })
-    gearSection.append(
-      h('div', { className: 'bt2-gear-card' }, [
-        gName,
-        h('div', { className: 'bt2-grid-2' }, [gMat, gZone]),
-        gAddBtn,
-      ]),
-    )
-  }
-
-  if (item.gear.length === 0) {
-    gearSection.append(h('div', { className: 'bt2-empty', text: 'No clothing or gear tracked.' }))
-  } else {
-    for (const g of item.gear) {
-      const rmGear = h('button', { className: 'bt2-btn icon danger', text: '×', title: 'Remove gear' })
-      rmGear.addEventListener('click', () => {
-        updateItem({ gear: item.gear.filter((x) => x.id !== g.id) })
-      })
-      const cond = gearConditionLabel(g)
-      gearSection.append(
-        h('div', { className: 'bt2-gear-card' }, [
-          h('div', { className: 'bt2-gear-head' }, [
-            h('span', { text: g.name }),
-            h('div', { className: 'bt2-item-meta' }, [
-              h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${g.zone}` }),
-              rmGear,
-            ]),
-          ]),
-          progressBar(cond, `${g.integrity}%`, g.integrity, g.integrity <= 25 ? 'crit' : g.integrity <= 55 ? 'warn' : 'safe'),
+    const infoLines: HTMLElement[] = []
+    if (item.build) {
+      infoLines.push(
+        h('div', { className: 'bt2-info-line' }, [
+          h('span', { className: 'bt2-info-key', text: 'Build' }),
+          item.build,
         ]),
       )
     }
-  }
-  box.append(gearSection)
+    if (item.pose) {
+      infoLines.push(
+        h('div', { className: 'bt2-info-line' }, [
+          h('span', { className: 'bt2-info-key', text: 'Pose' }),
+          item.pose,
+        ]),
+      )
+    }
+    if (item.doing) {
+      infoLines.push(
+        h('div', { className: 'bt2-info-line' }, [
+          h('span', { className: 'bt2-info-key', text: 'Doing' }),
+          item.doing,
+        ]),
+      )
+    }
+    if (item.appearance) {
+      infoLines.push(
+        h('div', { className: 'bt2-info-line' }, [
+          h('span', { className: 'bt2-info-key', text: 'Appearance' }),
+          item.appearance,
+        ]),
+      )
+    }
+    if (infoLines.length > 0) {
+      box.append(h('div', { className: 'bt2-info-block' }, infoLines))
+    }
+    if (item.speech) {
+      box.append(h('div', { className: 'bt2-quote', text: `“${item.speech}”` }))
+    }
 
+    // Read-only Gear list with health bars
+    if (item.gear.length > 0) {
+      const gearList = h('div', { className: 'bt2-gear-list' })
+      gearList.append(h('span', { className: 'bt2-card-title', text: `👕 Clothing & Gear (${item.gear.length})` }))
+      for (const g of item.gear) {
+        const cond = gearConditionLabel(g)
+        gearList.append(
+          h('div', { className: 'bt2-gear-card' }, [
+            h('div', { className: 'bt2-gear-head' }, [
+              h('span', { text: g.name }),
+              h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${g.zone}` }),
+            ]),
+            progressBar(
+              cond,
+              `${g.integrity}%`,
+              g.integrity,
+              g.integrity <= 25 ? 'crit' : g.integrity <= 55 ? 'warn' : 'safe',
+            ),
+          ]),
+        )
+      }
+      box.append(gearList)
+    }
+  } else {
+    // ── EDIT MODE: interactive selects, Hold toggle, inputs, textareas, and gear editor ──
+    const makeSelect = <T extends string>(
+      label: string,
+      opts: T[],
+      current: T,
+      onChange: (val: T) => void,
+    ) => {
+      const sel = h('select', { className: 'bt2-select full' })
+      for (const o of opts) {
+        const opt = h('option', { text: o })
+        opt.value = o
+        if (o === current) opt.selected = true
+        sel.append(opt)
+      }
+      sel.addEventListener('change', () => onChange(sel.value as T))
+      return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), sel])
+    }
+
+    box.append(
+      h('div', { className: 'bt2-grid-2' }, [
+        makeSelect<Willingness>('Willingness', ['eager', 'willing', 'reluctant', 'fighting'], item.willingness, (v) =>
+          updateItem({ willingness: v }),
+        ),
+        makeSelect<EntryOrientation>('Orientation', ['head-first', 'feet-first'], item.entry, (v) =>
+          updateItem({ entry: v }),
+        ),
+      ]),
+      makeSelect<StackDepth>('Depth in Stomach', ['bottom', 'middle', 'top'], item.depth, (v) =>
+        updateItem({ depth: v }),
+      ),
+      switchRow('Hold (pause breakdown & air drain)', item.hold, (hold) => updateItem({ hold })),
+    )
+
+    const shortField = (label: string, val: string | undefined, placeholder: string, onCommit: (v: string) => void) => {
+      const inp = h('input', { className: 'bt2-input full' })
+      inp.value = val ?? ''
+      inp.placeholder = placeholder
+      inp.addEventListener('change', () => onCommit(inp.value.trim()))
+      return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), inp])
+    }
+
+    const areaField = (label: string, val: string | undefined, placeholder: string, onCommit: (v: string) => void) => {
+      const ta = h('textarea', { className: 'bt2-textarea full' })
+      ta.rows = 2
+      ta.value = val ?? ''
+      ta.placeholder = placeholder
+      ta.addEventListener('change', () => onCommit(ta.value.trim()))
+      return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), ta])
+    }
+
+    box.append(
+      h('div', { className: 'bt2-grid-2' }, [
+        shortField('Build / Size', item.build, 'e.g. 170cm slim', (v) => updateItem({ build: v || undefined })),
+        shortField('Pose', item.pose, 'e.g. curled up', (v) => updateItem({ pose: v || undefined })),
+      ]),
+      areaField('Doing', item.doing, 'What are they currently doing?', (v) => updateItem({ doing: v || undefined })),
+      areaField('Speech / Thought', item.speech, 'Muffled line or thought...', (v) =>
+        updateItem({ speech: v || undefined }),
+      ),
+      areaField('Appearance (physical traits only)', item.appearance, 'Hair, eyes, markings, fur/skin...', (v) =>
+        updateItem({ appearance: v || undefined }),
+      ),
+    )
+
+    // Editable Gear list + Add Gear form
+    const gearSection = h('div', { className: 'bt2-gear-list' })
+    const toggleGearBtn = h('button', {
+      className: 'bt2-btn',
+      text: gearAddOpen.has(item.id) ? 'Close' : '+ Add Gear',
+    })
+    toggleGearBtn.addEventListener('click', () => {
+      if (gearAddOpen.has(item.id)) gearAddOpen.delete(item.id)
+      else gearAddOpen.add(item.id)
+      onRerender()
+    })
+    gearSection.append(
+      h('div', { className: 'bt2-row' }, [
+        h('span', { className: 'bt2-card-title', text: `👕 Clothing & Gear (${item.gear.length})` }),
+        toggleGearBtn,
+      ]),
+    )
+
+    if (gearAddOpen.has(item.id)) {
+      const gName = h('input', { className: 'bt2-input full' })
+      gName.placeholder = 'Item name (e.g. Shirt, Ring, Toy)'
+      const gMat = h('select', { className: 'bt2-select full' })
+      for (const m of GEAR_MATERIALS) {
+        const opt = h('option', { text: m })
+        opt.value = m
+        gMat.append(opt)
+      }
+      const gZone = h('select', { className: 'bt2-select full' })
+      for (const z of GEAR_ZONES) {
+        const opt = h('option', { text: z })
+        opt.value = z
+        gZone.append(opt)
+      }
+      const gAddBtn = h('button', { className: 'bt2-btn primary full', text: 'Add Gear Item' })
+      gAddBtn.addEventListener('click', () => {
+        const name = gName.value.trim()
+        if (!name) return
+        gearAddOpen.delete(item.id)
+        onSaveState({
+          ...state,
+          nextItemId: state.nextItemId + 1,
+          items: state.items.map((i) =>
+            i.id === item.id
+              ? {
+                  ...i,
+                  gear: [
+                    ...i.gear,
+                    {
+                      id: `g${state.nextItemId}`,
+                      name,
+                      material: gMat.value as GearMaterial,
+                      zone: gZone.value as GearZone,
+                      integrity: 100,
+                      volume: 0.25,
+                    },
+                  ],
+                }
+              : i,
+          ),
+        })
+      })
+      gearSection.append(
+        h('div', { className: 'bt2-gear-card' }, [
+          gName,
+          h('div', { className: 'bt2-grid-2' }, [gMat, gZone]),
+          gAddBtn,
+        ]),
+      )
+    }
+
+    if (item.gear.length === 0) {
+      gearSection.append(h('div', { className: 'bt2-empty', text: 'No clothing or gear tracked.' }))
+    } else {
+      for (const g of item.gear) {
+        const rmGear = h('button', { className: 'bt2-btn icon danger', text: '×', title: 'Remove gear' })
+        rmGear.addEventListener('click', () => {
+          updateItem({ gear: item.gear.filter((x) => x.id !== g.id) })
+        })
+        const cond = gearConditionLabel(g)
+        gearSection.append(
+          h('div', { className: 'bt2-gear-card' }, [
+            h('div', { className: 'bt2-gear-head' }, [
+              h('span', { text: g.name }),
+              h('div', { className: 'bt2-item-meta' }, [
+                h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${g.zone}` }),
+                rmGear,
+              ]),
+            ]),
+            progressBar(
+              cond,
+              `${g.integrity}%`,
+              g.integrity,
+              g.integrity <= 25 ? 'crit' : g.integrity <= 55 ? 'warn' : 'safe',
+            ),
+          ]),
+        )
+      }
+    }
+    box.append(gearSection)
+  }
+
+  // Prey Action buttons stay always tappable when alive
   if (item.lifeState !== 'dead') {
     const actRow = h('div', { className: 'bt2-action-row' })
     const preyActs: { kind: PreyActionKind; label: string }[] = [

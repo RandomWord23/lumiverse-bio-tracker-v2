@@ -917,6 +917,38 @@ var bioStyles = `
   line-height: 1.4;
   opacity: 0.86;
 }
+.bt2-info-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bt2-surface, rgba(255,255,255,0.04));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.08));
+}
+.bt2-info-line {
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.bt2-info-key {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.6;
+  margin-right: 6px;
+}
+.bt2-quote {
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.4;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border-left: 2px solid var(--bt2-accent, #5b8def);
+  background: var(--bt2-accent-soft, rgba(91,141,239,0.12));
+  word-break: break-word;
+}
 
 @media (max-width: 600px) {
   #bt2-panel {
@@ -1259,6 +1291,7 @@ var GEAR_ZONES = ["head", "torso", "legs", "accessory", "internal"];
 var addFormOpen = false;
 var selectedOrgan = "stomach";
 var expandedItems = /* @__PURE__ */ new Set();
+var editingItems = /* @__PURE__ */ new Set();
 var gearAddOpen = /* @__PURE__ */ new Set();
 function queuePreyAction(state, item, kind, label, onSaveState) {
   const id = `qa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1271,6 +1304,7 @@ function queuePreyAction(state, item, kind, label, onSaveState) {
   });
 }
 function renderPreyDetails(item, state, onSaveState, onRerender) {
+  const isEditing = editingItems.has(item.id);
   const updateItem = (patch) => {
     onSaveState({
       ...state,
@@ -1278,6 +1312,25 @@ function renderPreyDetails(item, state, onSaveState, onRerender) {
     });
   };
   const box = h("div", { className: "bt2-prey-details" });
+  const editBtn = h("button", {
+    className: isEditing ? "bt2-btn primary" : "bt2-btn",
+    text: isEditing ? "\u2713 Done" : "\u270F\uFE0F Edit"
+  });
+  editBtn.addEventListener("click", () => {
+    if (isEditing) {
+      editingItems.delete(item.id);
+      gearAddOpen.delete(item.id);
+    } else {
+      editingItems.add(item.id);
+    }
+    onRerender();
+  });
+  box.append(
+    h("div", { className: "bt2-row" }, [
+      h("span", { className: "bt2-card-title", text: "Prey Status" }),
+      editBtn
+    ])
+  );
   box.append(
     h("div", { className: "bt2-zone-grid" }, [
       progressBar("Head", `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? "crit" : "accent"),
@@ -1295,163 +1348,241 @@ function renderPreyDetails(item, state, onSaveState, onRerender) {
     h("span", { className: "bt2-feel-tag", text: item.morale })
   ]);
   box.append(vitalTags);
-  const makeSelect = (label, opts, current, onChange) => {
-    const sel = h("select", { className: "bt2-select full" });
-    for (const o of opts) {
-      const opt = h("option", { text: o });
-      opt.value = o;
-      if (o === current) opt.selected = true;
-      sel.append(opt);
+  if (!isEditing) {
+    const posTags = h("div", { className: "bt2-feel-tags" }, [
+      h("span", { className: "bt2-feel-tag", text: item.willingness }),
+      h("span", { className: "bt2-feel-tag", text: item.entry }),
+      h("span", { className: "bt2-feel-tag", text: `depth: ${item.depth}` })
+    ]);
+    if (item.hold) {
+      posTags.append(h("span", { className: "bt2-feel-tag", text: "\u23F8 HELD" }));
     }
-    sel.addEventListener("change", () => onChange(sel.value));
-    return h("div", { className: "bt2-mini-field" }, [h("span", { text: label }), sel]);
-  };
-  box.append(
-    h("div", { className: "bt2-grid-2" }, [
-      makeSelect(
-        "Willingness",
-        ["eager", "willing", "reluctant", "fighting"],
-        item.willingness,
-        (v) => updateItem({ willingness: v })
-      ),
-      makeSelect(
-        "Orientation",
-        ["head-first", "feet-first"],
-        item.entry,
-        (v) => updateItem({ entry: v })
-      )
-    ]),
-    makeSelect(
-      "Depth in Stomach",
-      ["bottom", "middle", "top"],
-      item.depth,
-      (v) => updateItem({ depth: v })
-    )
-  );
-  box.append(switchRow("Hold (pause breakdown & air drain)", item.hold, (hold) => updateItem({ hold })));
-  const shortField = (label, val, placeholder, onCommit) => {
-    const inp = h("input", { className: "bt2-input full" });
-    inp.value = val ?? "";
-    inp.placeholder = placeholder;
-    inp.addEventListener("change", () => onCommit(inp.value.trim()));
-    return h("div", { className: "bt2-mini-field" }, [h("span", { text: label }), inp]);
-  };
-  const areaField = (label, val, placeholder, onCommit) => {
-    const ta = h("textarea", { className: "bt2-textarea full" });
-    ta.rows = 2;
-    ta.value = val ?? "";
-    ta.placeholder = placeholder;
-    ta.addEventListener("change", () => onCommit(ta.value.trim()));
-    return h("div", { className: "bt2-mini-field" }, [h("span", { text: label }), ta]);
-  };
-  box.append(
-    h("div", { className: "bt2-grid-2" }, [
-      shortField("Build / Size", item.build, "e.g. 170cm slim", (v) => updateItem({ build: v || void 0 })),
-      shortField("Pose", item.pose, "e.g. curled up", (v) => updateItem({ pose: v || void 0 }))
-    ]),
-    areaField("Doing", item.doing, "What are they currently doing?", (v) => updateItem({ doing: v || void 0 })),
-    areaField(
-      "Speech / Thought",
-      item.speech,
-      "Muffled line or thought...",
-      (v) => updateItem({ speech: v || void 0 })
-    ),
-    areaField(
-      "Appearance (physical traits only)",
-      item.appearance,
-      "Hair, eyes, markings, fur/skin...",
-      (v) => updateItem({ appearance: v || void 0 })
-    )
-  );
-  const gearSection = h("div", { className: "bt2-gear-list" });
-  const toggleGearBtn = h("button", {
-    className: "bt2-btn",
-    text: gearAddOpen.has(item.id) ? "Close" : "+ Add Gear"
-  });
-  toggleGearBtn.addEventListener("click", () => {
-    if (gearAddOpen.has(item.id)) gearAddOpen.delete(item.id);
-    else gearAddOpen.add(item.id);
-    onRerender();
-  });
-  gearSection.append(
-    h("div", { className: "bt2-row" }, [
-      h("span", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear (${item.gear.length})` }),
-      toggleGearBtn
-    ])
-  );
-  if (gearAddOpen.has(item.id)) {
-    const gName = h("input", { className: "bt2-input full" });
-    gName.placeholder = "Item name (e.g. Shirt, Ring, Toy)";
-    const gMat = h("select", { className: "bt2-select full" });
-    for (const m of GEAR_MATERIALS) {
-      const opt = h("option", { text: m });
-      opt.value = m;
-      gMat.append(opt);
-    }
-    const gZone = h("select", { className: "bt2-select full" });
-    for (const z of GEAR_ZONES) {
-      const opt = h("option", { text: z });
-      opt.value = z;
-      gZone.append(opt);
-    }
-    const gAddBtn = h("button", { className: "bt2-btn primary full", text: "Add Gear Item" });
-    gAddBtn.addEventListener("click", () => {
-      const name = gName.value.trim();
-      if (!name) return;
-      gearAddOpen.delete(item.id);
-      onSaveState({
-        ...state,
-        nextItemId: state.nextItemId + 1,
-        items: state.items.map(
-          (i) => i.id === item.id ? {
-            ...i,
-            gear: [
-              ...i.gear,
-              {
-                id: `g${state.nextItemId}`,
-                name,
-                material: gMat.value,
-                zone: gZone.value,
-                integrity: 100,
-                volume: 0.25
-              }
-            ]
-          } : i
-        )
-      });
-    });
-    gearSection.append(
-      h("div", { className: "bt2-gear-card" }, [
-        gName,
-        h("div", { className: "bt2-grid-2" }, [gMat, gZone]),
-        gAddBtn
-      ])
-    );
-  }
-  if (item.gear.length === 0) {
-    gearSection.append(h("div", { className: "bt2-empty", text: "No clothing or gear tracked." }));
-  } else {
-    for (const g of item.gear) {
-      const rmGear = h("button", { className: "bt2-btn icon danger", text: "\xD7", title: "Remove gear" });
-      rmGear.addEventListener("click", () => {
-        updateItem({ gear: item.gear.filter((x) => x.id !== g.id) });
-      });
-      const cond = gearConditionLabel(g);
-      gearSection.append(
-        h("div", { className: "bt2-gear-card" }, [
-          h("div", { className: "bt2-gear-head" }, [
-            h("span", { text: g.name }),
-            h("div", { className: "bt2-item-meta" }, [
-              h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${g.zone}` }),
-              rmGear
-            ])
-          ]),
-          progressBar(cond, `${g.integrity}%`, g.integrity, g.integrity <= 25 ? "crit" : g.integrity <= 55 ? "warn" : "safe")
+    box.append(posTags);
+    const infoLines = [];
+    if (item.build) {
+      infoLines.push(
+        h("div", { className: "bt2-info-line" }, [
+          h("span", { className: "bt2-info-key", text: "Build" }),
+          item.build
         ])
       );
     }
+    if (item.pose) {
+      infoLines.push(
+        h("div", { className: "bt2-info-line" }, [
+          h("span", { className: "bt2-info-key", text: "Pose" }),
+          item.pose
+        ])
+      );
+    }
+    if (item.doing) {
+      infoLines.push(
+        h("div", { className: "bt2-info-line" }, [
+          h("span", { className: "bt2-info-key", text: "Doing" }),
+          item.doing
+        ])
+      );
+    }
+    if (item.appearance) {
+      infoLines.push(
+        h("div", { className: "bt2-info-line" }, [
+          h("span", { className: "bt2-info-key", text: "Appearance" }),
+          item.appearance
+        ])
+      );
+    }
+    if (infoLines.length > 0) {
+      box.append(h("div", { className: "bt2-info-block" }, infoLines));
+    }
+    if (item.speech) {
+      box.append(h("div", { className: "bt2-quote", text: `\u201C${item.speech}\u201D` }));
+    }
+    if (item.gear.length > 0) {
+      const gearList = h("div", { className: "bt2-gear-list" });
+      gearList.append(h("span", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear (${item.gear.length})` }));
+      for (const g of item.gear) {
+        const cond = gearConditionLabel(g);
+        gearList.append(
+          h("div", { className: "bt2-gear-card" }, [
+            h("div", { className: "bt2-gear-head" }, [
+              h("span", { text: g.name }),
+              h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${g.zone}` })
+            ]),
+            progressBar(
+              cond,
+              `${g.integrity}%`,
+              g.integrity,
+              g.integrity <= 25 ? "crit" : g.integrity <= 55 ? "warn" : "safe"
+            )
+          ])
+        );
+      }
+      box.append(gearList);
+    }
+  } else {
+    const makeSelect = (label, opts, current, onChange) => {
+      const sel = h("select", { className: "bt2-select full" });
+      for (const o of opts) {
+        const opt = h("option", { text: o });
+        opt.value = o;
+        if (o === current) opt.selected = true;
+        sel.append(opt);
+      }
+      sel.addEventListener("change", () => onChange(sel.value));
+      return h("div", { className: "bt2-mini-field" }, [h("span", { text: label }), sel]);
+    };
+    box.append(
+      h("div", { className: "bt2-grid-2" }, [
+        makeSelect(
+          "Willingness",
+          ["eager", "willing", "reluctant", "fighting"],
+          item.willingness,
+          (v) => updateItem({ willingness: v })
+        ),
+        makeSelect(
+          "Orientation",
+          ["head-first", "feet-first"],
+          item.entry,
+          (v) => updateItem({ entry: v })
+        )
+      ]),
+      makeSelect(
+        "Depth in Stomach",
+        ["bottom", "middle", "top"],
+        item.depth,
+        (v) => updateItem({ depth: v })
+      ),
+      switchRow("Hold (pause breakdown & air drain)", item.hold, (hold) => updateItem({ hold }))
+    );
+    const shortField = (label, val, placeholder, onCommit) => {
+      const inp = h("input", { className: "bt2-input full" });
+      inp.value = val ?? "";
+      inp.placeholder = placeholder;
+      inp.addEventListener("change", () => onCommit(inp.value.trim()));
+      return h("div", { className: "bt2-mini-field" }, [h("span", { text: label }), inp]);
+    };
+    const areaField = (label, val, placeholder, onCommit) => {
+      const ta = h("textarea", { className: "bt2-textarea full" });
+      ta.rows = 2;
+      ta.value = val ?? "";
+      ta.placeholder = placeholder;
+      ta.addEventListener("change", () => onCommit(ta.value.trim()));
+      return h("div", { className: "bt2-mini-field" }, [h("span", { text: label }), ta]);
+    };
+    box.append(
+      h("div", { className: "bt2-grid-2" }, [
+        shortField("Build / Size", item.build, "e.g. 170cm slim", (v) => updateItem({ build: v || void 0 })),
+        shortField("Pose", item.pose, "e.g. curled up", (v) => updateItem({ pose: v || void 0 }))
+      ]),
+      areaField("Doing", item.doing, "What are they currently doing?", (v) => updateItem({ doing: v || void 0 })),
+      areaField(
+        "Speech / Thought",
+        item.speech,
+        "Muffled line or thought...",
+        (v) => updateItem({ speech: v || void 0 })
+      ),
+      areaField(
+        "Appearance (physical traits only)",
+        item.appearance,
+        "Hair, eyes, markings, fur/skin...",
+        (v) => updateItem({ appearance: v || void 0 })
+      )
+    );
+    const gearSection = h("div", { className: "bt2-gear-list" });
+    const toggleGearBtn = h("button", {
+      className: "bt2-btn",
+      text: gearAddOpen.has(item.id) ? "Close" : "+ Add Gear"
+    });
+    toggleGearBtn.addEventListener("click", () => {
+      if (gearAddOpen.has(item.id)) gearAddOpen.delete(item.id);
+      else gearAddOpen.add(item.id);
+      onRerender();
+    });
+    gearSection.append(
+      h("div", { className: "bt2-row" }, [
+        h("span", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear (${item.gear.length})` }),
+        toggleGearBtn
+      ])
+    );
+    if (gearAddOpen.has(item.id)) {
+      const gName = h("input", { className: "bt2-input full" });
+      gName.placeholder = "Item name (e.g. Shirt, Ring, Toy)";
+      const gMat = h("select", { className: "bt2-select full" });
+      for (const m of GEAR_MATERIALS) {
+        const opt = h("option", { text: m });
+        opt.value = m;
+        gMat.append(opt);
+      }
+      const gZone = h("select", { className: "bt2-select full" });
+      for (const z of GEAR_ZONES) {
+        const opt = h("option", { text: z });
+        opt.value = z;
+        gZone.append(opt);
+      }
+      const gAddBtn = h("button", { className: "bt2-btn primary full", text: "Add Gear Item" });
+      gAddBtn.addEventListener("click", () => {
+        const name = gName.value.trim();
+        if (!name) return;
+        gearAddOpen.delete(item.id);
+        onSaveState({
+          ...state,
+          nextItemId: state.nextItemId + 1,
+          items: state.items.map(
+            (i) => i.id === item.id ? {
+              ...i,
+              gear: [
+                ...i.gear,
+                {
+                  id: `g${state.nextItemId}`,
+                  name,
+                  material: gMat.value,
+                  zone: gZone.value,
+                  integrity: 100,
+                  volume: 0.25
+                }
+              ]
+            } : i
+          )
+        });
+      });
+      gearSection.append(
+        h("div", { className: "bt2-gear-card" }, [
+          gName,
+          h("div", { className: "bt2-grid-2" }, [gMat, gZone]),
+          gAddBtn
+        ])
+      );
+    }
+    if (item.gear.length === 0) {
+      gearSection.append(h("div", { className: "bt2-empty", text: "No clothing or gear tracked." }));
+    } else {
+      for (const g of item.gear) {
+        const rmGear = h("button", { className: "bt2-btn icon danger", text: "\xD7", title: "Remove gear" });
+        rmGear.addEventListener("click", () => {
+          updateItem({ gear: item.gear.filter((x) => x.id !== g.id) });
+        });
+        const cond = gearConditionLabel(g);
+        gearSection.append(
+          h("div", { className: "bt2-gear-card" }, [
+            h("div", { className: "bt2-gear-head" }, [
+              h("span", { text: g.name }),
+              h("div", { className: "bt2-item-meta" }, [
+                h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${g.zone}` }),
+                rmGear
+              ])
+            ]),
+            progressBar(
+              cond,
+              `${g.integrity}%`,
+              g.integrity,
+              g.integrity <= 25 ? "crit" : g.integrity <= 55 ? "warn" : "safe"
+            )
+          ])
+        );
+      }
+    }
+    box.append(gearSection);
   }
-  box.append(gearSection);
   if (item.lifeState !== "dead") {
     const actRow = h("div", { className: "bt2-action-row" });
     const preyActs = [

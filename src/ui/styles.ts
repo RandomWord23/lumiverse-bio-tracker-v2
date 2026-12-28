@@ -648,6 +648,38 @@ export const bioStyles = `
   line-height: 1.4;
   opacity: 0.86;
 }
+.bt2-info-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bt2-surface, rgba(255,255,255,0.04));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.08));
+}
+.bt2-info-line {
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.bt2-info-key {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.6;
+  margin-right: 6px;
+}
+.bt2-quote {
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.4;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border-left: 2px solid var(--bt2-accent, #5b8def);
+  background: var(--bt2-accent-soft, rgba(91,141,239,0.12));
+  word-break: break-word;
+}
 
 @media (max-width: 600px) {
   #bt2-panel {
