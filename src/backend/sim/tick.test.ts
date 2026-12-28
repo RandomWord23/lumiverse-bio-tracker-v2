@@ -14,10 +14,11 @@ test('3-stage GI pipeline liquefies into slurry, drains to small intestine, and 
     add: [{ organ: 'stomach', name: 'Roast', type: 'Food', weightKg: 20 }],
   })
 
-  // Step 1: 3 hours -> partial liquefaction into slurry + partial drain/absorption
+  // Step 1: 3 hours -> slurry pools in the stomach AND starts draining to small intestine
   const mid = runTick(withMeal, '15:00', settings)
   assert.equal(mid.elapsedHours, 3)
-  assert.ok(mid.state.slurryL > 0 || mid.state.smallIntestineL > 0 || mid.state.totalDigestedVol > 0)
+  assert.ok(mid.state.slurryL > 0, 'slurry should pool in the stomach instead of draining instantly')
+  assert.ok(mid.state.smallIntestineL > 0 || mid.state.totalDigestedVol > 0)
 
   // Step 2: another 6 hours -> fully absorbed, realistic ~5% retention (~1kg on 20L), colon waste present
   const end = runTick(mid.state, '21:00', settings)

@@ -260,22 +260,30 @@ export const bioStyles = `
 }
 
 /* Inputs */
-.bt2-input, .bt2-select {
+.bt2-input, .bt2-select, .bt2-textarea {
   background: var(--bt2-inner, rgba(0,0,0,0.28));
   color: inherit;
   border: 1px solid var(--bt2-border, rgba(255,255,255,0.14));
   border-radius: 9px;
   padding: 6px 9px;
   font-size: 12.5px;
+  font-family: inherit;
   outline: none;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.bt2-input:focus, .bt2-select:focus {
+.bt2-input:focus, .bt2-select:focus, .bt2-textarea:focus {
   border-color: var(--bt2-accent, #5b8def);
   box-shadow: 0 0 0 2px var(--bt2-accent-soft, rgba(91,141,239,0.25));
 }
+.bt2-textarea {
+  resize: vertical;
+  line-height: 1.38;
+}
 .bt2-input[type="number"] { width: 82px; text-align: right; }
-.bt2-input.full { width: 100%; box-sizing: border-box; }
+.bt2-input.full, .bt2-select.full, .bt2-textarea.full, .bt2-btn.full { width: 100%; box-sizing: border-box; }
 .bt2-stat-tile .bt2-input { width: 100%; box-sizing: border-box; text-align: left; font-weight: 600; font-size: 14px; }
 
 /* Gradient Progress Bars */
@@ -551,15 +559,58 @@ export const bioStyles = `
 }
 .bt2-grid-3 {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.bt2-zone-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.bt2-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.bt2-mini-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: var(--bt2-inner, rgba(0,0,0,0.2));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.06));
+}
+.bt2-mini-val {
+  font-weight: 700;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.bt2-feel-tags {
+  display: flex;
+  flex-wrap: wrap;
   gap: 5px;
+}
+.bt2-feel-tag {
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--bt2-inner, rgba(0,0,0,0.2));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.08));
+}
+.bt2-feel-tag.crit {
+  background: rgba(239,68,68,0.16);
+  border-color: rgba(239,68,68,0.38);
+  color: #f87171;
 }
 .bt2-mini-field {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-size: 10.5px;
-  opacity: 0.85;
+  gap: 3px;
+  font-size: 11px;
+  opacity: 0.88;
+  min-width: 0;
 }
 .bt2-telemetry-line {
   font-size: 11.5px;

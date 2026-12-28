@@ -100,5 +100,19 @@ export function renderCharacterTab(
   }
 
   wrap.append(capCard)
+
+  if (state.recentEvents.length > 0) {
+    const list = h('div', { className: 'bt2-event-list' })
+    for (const evt of state.recentEvents.slice(-6).reverse()) {
+      list.append(h('div', { className: 'bt2-event-chip', text: evt }))
+    }
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Recent Events' }),
+        list,
+      ]),
+    )
+  }
+
   return wrap
 }

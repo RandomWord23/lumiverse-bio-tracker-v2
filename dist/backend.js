@@ -752,7 +752,9 @@ var DEPTH_HEIGHT = {
 };
 function computePreyZones(item) {
   const p = item.progress;
-  const bias = 14 + item.submersion / 100 * 14;
+  if (p <= 0.1) return { head: 100, torso: 100, legs: 100 };
+  const maxBias = 14 + item.submersion / 100 * 14;
+  const bias = maxBias * Math.min(1, p / 25);
   if (item.entry === "head-first") {
     return {
       head: Math.round(clamp(100 - (p + bias), 0, 100)),
@@ -914,8 +916,8 @@ function runGiPipeline(state, settings, elapsedHours) {
   if (state.slurryL > 0) {
     const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8);
     const fattyMult = hasFatty ? 0.7 : 1;
-    const maxDrain = cap * emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours;
-    const drained = Math.min(state.slurryL, maxDrain);
+    const drainedFrac = clamp(emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours, 0, 0.85);
+    const drained = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * drainedFrac).toFixed(2));
     state.slurryL = Math.max(0, Number((state.slurryL - drained).toFixed(2)));
     state.smallIntestineL = Number((state.smallIntestineL + drained).toFixed(2));
   }

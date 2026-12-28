@@ -1,0 +1,370 @@
+import type {
+  BioSettings,
+  BioState,
+  ConsumableEffect,
+  EntryOrientation,
+  ItemType,
+  Organ,
+  OrganItem,
+  PreyActionKind,
+  StackDepth,
+  Willingness,
+} from '../../shared/schema'
+import { h, progressBar, segmentedControl, switchRow } from '../components'
+
+const TYPE_ICON: Record<ItemType, string> = {
+  Food: '🍖',
+  Drink: '🥤',
+  Prey: '🐾',
+  Fluid: '💧',
+}
+
+let addFormOpen = false
+let selectedOrgan: Organ = 'stomach'
+const expandedItems = new Set<string>()
+
+function queuePreyAction(
+  state: BioState,
+  item: OrganItem,
+  kind: PreyActionKind,
+  label: string,
+  onSaveState: (next: BioState) => void,
+): void {
+  const id = `qa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  onSaveState({
+    ...state,
+    pendingActions: [
+      ...state.pendingActions,
+      { id, actor: item.id, actorName: item.name, kind, label },
+    ],
+  })
+}
+
+function renderPreyDetails(
+  item: OrganItem,
+  state: BioState,
+  onSaveState: (next: BioState) => void,
+): HTMLElement {
+  const updateItem = (patch: Partial<OrganItem>) => {
+    onSaveState({
+      ...state,
+      items: state.items.map((i) => (i.id === item.id ? { ...i, ...patch } : i)),
+    })
+  }
+
+  const box = h('div', { className: 'bt2-prey-details' })
+
+  // Roomy 3-zone bars (with generous gap)
+  box.append(
+    h('div', { className: 'bt2-zone-grid' }, [
+      progressBar('Head', `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? 'crit' : 'accent'),
+      progressBar('Torso', `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? 'crit' : 'accent'),
+      progressBar('Legs', `${item.zones.legs}%`, item.zones.legs, 'accent'),
+    ]),
+  )
+
+  // Vitals badges
+  const vitalTags = h('div', { className: 'bt2-feel-tags' }, [
+    h('span', { className: 'bt2-feel-tag', text: `⚡ Stamina ${Math.round(item.stamina)}%` }),
+    h('span', { className: 'bt2-feel-tag', text: `🫁 Breath ${Math.round(item.breath)}%` }),
+    h('span', {
+      className: `bt2-feel-tag${item.headSubmerged ? ' crit' : ''}`,
+      text: `🌊 Sub ${item.submersion}%${item.headSubmerged ? ' (head under)' : ''}`,
+    }),
+    h('span', { className: 'bt2-feel-tag', text: `👕 Gear ${item.gearIntegrity}%` }),
+    h('span', { className: 'bt2-feel-tag', text: item.morale }),
+  ])
+  box.append(vitalTags)
+
+  // 2-column selects (never overflows mobile width!)
+  const makeSelect = <T extends string>(
+    label: string,
+    opts: T[],
+    current: T,
+    onChange: (val: T) => void,
+  ) => {
+    const sel = h('select', { className: 'bt2-select full' })
+    for (const o of opts) {
+      const opt = h('option', { text: o })
+      opt.value = o
+      if (o === current) opt.selected = true
+      sel.append(opt)
+    }
+    sel.addEventListener('change', () => onChange(sel.value as T))
+    return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), sel])
+  }
+
+  box.append(
+    h('div', { className: 'bt2-grid-2' }, [
+      makeSelect<Willingness>('Willingness', ['eager', 'willing', 'reluctant', 'fighting'], item.willingness, (v) =>
+        updateItem({ willingness: v }),
+      ),
+      makeSelect<EntryOrientation>('Orientation', ['head-first', 'feet-first'], item.entry, (v) =>
+        updateItem({ entry: v }),
+      ),
+    ]),
+    makeSelect<StackDepth>('Depth in Stomach', ['bottom', 'middle', 'top'], item.depth, (v) =>
+      updateItem({ depth: v }),
+    ),
+  )
+
+  box.append(switchRow('Hold (pause breakdown & air drain)', item.hold, (hold) => updateItem({ hold })))
+
+  // Single-line compact fields for short strings
+  const shortField = (label: string, val: string | undefined, placeholder: string, onCommit: (v: string) => void) => {
+    const inp = h('input', { className: 'bt2-input full' })
+    inp.value = val ?? ''
+    inp.placeholder = placeholder
+    inp.addEventListener('change', () => onCommit(inp.value.trim()))
+    return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), inp])
+  }
+
+  // Multi-line wrapping textareas for longer descriptive/RP fields
+  const areaField = (label: string, val: string | undefined, placeholder: string, onCommit: (v: string) => void) => {
+    const ta = h('textarea', { className: 'bt2-textarea full' })
+    ta.rows = 2
+    ta.value = val ?? ''
+    ta.placeholder = placeholder
+    ta.addEventListener('change', () => onCommit(ta.value.trim()))
+    return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), ta])
+  }
+
+  box.append(
+    h('div', { className: 'bt2-grid-2' }, [
+      shortField('Build / Size', item.build, 'e.g. 170cm slim', (v) => updateItem({ build: v || undefined })),
+      shortField('Pose', item.pose, 'e.g. curled up', (v) => updateItem({ pose: v || undefined })),
+    ]),
+    areaField('Doing', item.doing, 'What are they currently doing?', (v) => updateItem({ doing: v || undefined })),
+    areaField('Speech / Thought', item.speech, 'Muffled line or thought...', (v) =>
+      updateItem({ speech: v || undefined }),
+    ),
+    areaField('Appearance', item.appearance, 'Hair, clothes, notable details...', (v) =>
+      updateItem({ appearance: v || undefined }),
+    ),
+  )
+
+  if (item.lifeState !== 'dead') {
+    const actRow = h('div', { className: 'bt2-action-row' })
+    const preyActs: { kind: PreyActionKind; label: string }[] = [
+      { kind: 'thrash', label: '💢 Thrash' },
+      { kind: 'pushUp', label: '⬆️ Push Up' },
+      { kind: 'settle', label: '😌 Settle In' },
+    ]
+    for (const act of preyActs) {
+      const btn = h('button', { className: 'bt2-btn', text: act.label })
+      btn.addEventListener('click', () => queuePreyAction(state, item, act.kind, act.label, onSaveState))
+      actRow.append(btn)
+    }
+    box.append(actRow)
+  }
+
+  return box
+}
+
+export function renderContentsTab(
+  state: BioState,
+  settings: BioSettings,
+  onSaveState: (next: BioState) => void,
+  onRerender: () => void,
+): HTMLElement {
+  const wrap = h('div', { className: 'bt2-body' })
+
+  // Organ filter pills (only shown when Womb or Balls are enabled)
+  const organOpts: { value: Organ; label: string }[] = [{ value: 'stomach', label: '🫃 Stomach' }]
+  if (settings.unbirthEngine) organOpts.push({ value: 'womb', label: '🌸 Womb' })
+  if (settings.cockVoreEngine) organOpts.push({ value: 'balls', label: '🫧 Balls' })
+  if (!organOpts.some((o) => o.value === selectedOrgan)) selectedOrgan = 'stomach'
+
+  if (organOpts.length > 1) {
+    wrap.append(
+      segmentedControl<Organ>(organOpts, selectedOrgan, (next) => {
+        selectedOrgan = next
+        onRerender()
+      }),
+    )
+  }
+
+  // Top action row: count + "+ Add Item" / "Close"
+  const items = state.items.filter((i) => i.organ === selectedOrgan)
+  const toggleAddBtn = h('button', {
+    className: addFormOpen ? 'bt2-btn' : 'bt2-btn primary',
+    text: addFormOpen ? 'Close' : '+ Add Item',
+  })
+  toggleAddBtn.addEventListener('click', () => {
+    addFormOpen = !addFormOpen
+    onRerender()
+  })
+
+  wrap.append(
+    h('div', { className: 'bt2-row' }, [
+      h('span', { className: 'bt2-card-title', text: `${selectedOrgan} (${items.length})` }),
+      toggleAddBtn,
+    ]),
+  )
+
+  // Manual Entry Form (only when opened)
+  if (addFormOpen) {
+    const nameIn = h('input', { className: 'bt2-input full' })
+    nameIn.placeholder = 'Name (e.g. Fox, Wine, Steak)'
+
+    const volIn = h('input', { className: 'bt2-input full' })
+    volIn.type = 'number'
+    volIn.step = '0.5'
+    volIn.value = '55'
+    volIn.placeholder = 'Volume / kg'
+
+    const typeSel = h('select', { className: 'bt2-select full' })
+    for (const tp of ['Prey', 'Food', 'Drink'] as ItemType[]) {
+      const opt = h('option', { text: tp })
+      opt.value = tp
+      typeSel.append(opt)
+    }
+    typeSel.addEventListener('change', () => {
+      volIn.value = typeSel.value === 'Prey' ? '55' : typeSel.value === 'Drink' ? '0.5' : '1'
+    })
+
+    const effSel = h('select', { className: 'bt2-select full' })
+    for (const ef of ['none', 'alcohol', 'water', 'spicy', 'soothing', 'fatty', 'sedative'] as ConsumableEffect[]) {
+      const opt = h('option', { text: ef === 'none' ? 'Effect: none' : ef })
+      opt.value = ef
+      effSel.append(opt)
+    }
+
+    const entrySel = h('select', { className: 'bt2-select full' })
+    for (const en of ['head-first', 'feet-first'] as EntryOrientation[]) {
+      const opt = h('option', { text: en })
+      opt.value = en
+      entrySel.append(opt)
+    }
+
+    const addBtn = h('button', { className: 'bt2-btn primary full', text: `Add to ${selectedOrgan}` })
+    addBtn.addEventListener('click', () => {
+      const name = nameIn.value.trim()
+      const volume = Number(volIn.value)
+      if (!name || !Number.isFinite(volume) || volume <= 0) return
+      const tp = typeSel.value as ItemType
+      addFormOpen = false
+      const newId = `i${state.nextItemId}`
+      if (tp === 'Prey') expandedItems.add(newId)
+      onSaveState({
+        ...state,
+        nextItemId: state.nextItemId + 1,
+        items: [
+          ...state.items,
+          {
+            id: newId,
+            organ: selectedOrgan,
+            name,
+            type: tp,
+            initialVolume: volume,
+            volume,
+            remainsFraction: tp === 'Prey' ? 0.08 : 0,
+            progress: 0,
+            effect: effSel.value as ConsumableEffect,
+            hold: false,
+            willingness: 'reluctant',
+            entry: entrySel.value as EntryOrientation,
+            depth: 'middle',
+            submersion: 20,
+            headSubmerged: false,
+            lifeState: tp === 'Prey' ? 'alert' : 'dead',
+            stamina: 100,
+            breath: 100,
+            gearIntegrity: tp === 'Prey' ? 100 : 0,
+            zones: { head: 100, torso: 100, legs: 100 },
+            morale: 'Defiant',
+            struggleRate: 0,
+            addedAt: 0,
+          },
+        ],
+      })
+    })
+
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Add Item' }),
+        nameIn,
+        h('div', { className: 'bt2-grid-2' }, [
+          h('div', { className: 'bt2-mini-field' }, [h('span', { text: 'Type' }), typeSel]),
+          h('div', { className: 'bt2-mini-field' }, [h('span', { text: 'Weight / L' }), volIn]),
+        ]),
+        h('div', { className: 'bt2-grid-2' }, [
+          h('div', { className: 'bt2-mini-field' }, [h('span', { text: 'Effect' }), effSel]),
+          h('div', { className: 'bt2-mini-field' }, [h('span', { text: 'Entry' }), entrySel]),
+        ]),
+        addBtn,
+      ]),
+    )
+  }
+
+  // Extra balls fluid indicator
+  if (selectedOrgan === 'balls' && state.ballsFluidL > 0) {
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-telemetry-line', text: `Stored fluid: ${state.ballsFluidL.toFixed(1)}L` }),
+      ]),
+    )
+  }
+
+  // Item Cards
+  if (items.length === 0) {
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-empty', text: `Nothing in ${selectedOrgan} right now.` }),
+      ]),
+    )
+  } else {
+    for (const item of items) {
+      const isPrey = item.type === 'Prey'
+      const isOpen = expandedItems.has(item.id)
+
+      const rmBtn = h('button', { className: 'bt2-btn icon danger', text: '×', title: 'Remove item' })
+      rmBtn.addEventListener('click', () => {
+        expandedItems.delete(item.id)
+        onSaveState({ ...state, items: state.items.filter((i) => i.id !== item.id) })
+      })
+
+      const rightControls: HTMLElement[] = [h('span', { text: `${item.volume.toFixed(1)}L` })]
+      if (isPrey) {
+        rightControls.unshift(
+          h('span', { className: `bt2-life-badge bt2-life-${item.lifeState}`, text: item.lifeState }),
+        )
+        const expBtn = h('button', {
+          className: 'bt2-btn icon',
+          text: isOpen ? '▴' : '▾',
+          title: isOpen ? 'Collapse details' : 'Expand details',
+        })
+        expBtn.addEventListener('click', () => {
+          if (isOpen) expandedItems.delete(item.id)
+          else expandedItems.add(item.id)
+          onRerender()
+        })
+        rightControls.push(expBtn)
+      }
+      rightControls.push(rmBtn)
+
+      const effLabel = item.effect !== 'none' ? ` · ${item.effect}` : ''
+      const holdLabel = item.hold ? ' · HELD' : ''
+      const itemCard = h('div', { className: `bt2-item type-${item.type}` }, [
+        h('div', { className: 'bt2-item-head' }, [
+          h('span', { className: 'bt2-item-name', text: `${TYPE_ICON[item.type]} ${item.name}` }),
+          h('div', { className: 'bt2-item-meta' }, rightControls),
+        ]),
+        progressBar(
+          `${item.type}${effLabel}${holdLabel}`,
+          `${Math.round(item.progress)}%`,
+          item.progress,
+          'accent',
+        ),
+      ])
+
+      if (isPrey && isOpen) {
+        itemCard.append(renderPreyDetails(item, state, onSaveState))
+      }
+
+      wrap.append(itemCard)
+    }
+  }
+
+  return wrap
+}

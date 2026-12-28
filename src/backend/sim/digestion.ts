@@ -23,7 +23,10 @@ const DEPTH_HEIGHT: Record<OrganItem['depth'], number> = {
 /** Auto-derive 3-zone integrity from overall progress, entry orientation, and submersion. */
 export function computePreyZones(item: OrganItem): PreyZones {
   const p = item.progress
-  const bias = 14 + (item.submersion / 100) * 14 // stronger gradient when partially submerged
+  if (p <= 0.1) return { head: 100, torso: 100, legs: 100 }
+  // Scale directional bias smoothly by progress so fresh prey starts at 100/100/100
+  const maxBias = 14 + (item.submersion / 100) * 14
+  const bias = maxBias * Math.min(1, p / 25)
   if (item.entry === 'head-first') {
     return {
       head: Math.round(clamp(100 - (p + bias), 0, 100)),
@@ -257,12 +260,14 @@ export function runGiPipeline(
   const passiveVent = (state.activity === 'resting' ? 0.8 : 0.3) * elapsedHours
   state.gasL = Math.max(0, Number((state.gasL - passiveVent).toFixed(2)))
 
-  // ── 3. Stage 2: Gastric Emptying (Stomach slurry → Small Intestine at 15%/hr) ──
+  // ── 3. Stage 2: Gastric Emptying (drains emptyingRatePct% of CURRENT slurryL per hour) ──
+  // Using proportional drain lets slurry genuinely pool & slosh in the stomach while digesting,
+  // then empty smoothly over several hours once liquefaction slows down.
   if (state.slurryL > 0) {
     const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8)
     const fattyMult = hasFatty ? 0.7 : 1.0
-    const maxDrain = cap * emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours
-    const drained = Math.min(state.slurryL, maxDrain)
+    const drainedFrac = clamp(emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours, 0, 0.85)
+    const drained = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * drainedFrac).toFixed(2))
     state.slurryL = Math.max(0, Number((state.slurryL - drained).toFixed(2)))
     state.smallIntestineL = Number((state.smallIntestineL + drained).toFixed(2))
   }

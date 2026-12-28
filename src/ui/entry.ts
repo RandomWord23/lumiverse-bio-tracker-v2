@@ -9,18 +9,19 @@ import type {
 } from '../shared/schema'
 import { h } from './components'
 import { bioStyles } from './styles'
+import { renderBellyTab } from './tabs/belly-tab'
 import { renderCharacterTab } from './tabs/character-tab'
-import { renderMetabolismTab } from './tabs/metabolism-tab'
+import { renderContentsTab } from './tabs/contents-tab'
 import { renderSettingsTab } from './tabs/settings-tab'
 
-type TabId = 'character' | 'metabolism' | 'settings'
+type TabId = 'belly' | 'contents' | 'character' | 'settings'
 
 export function setup(ctx: SpindleFrontendContext) {
   const removeStyle = ctx.dom.addStyle(bioStyles)
 
   let state: BioState = createDefaultState()
   let settings: BioSettings = createDefaultSettings()
-  let activeTab: TabId = 'metabolism'
+  let activeTab: TabId = 'belly'
 
   const send = (msg: FrontendToBackendMessage) => ctx.sendToBackend(msg)
 
@@ -42,7 +43,8 @@ export function setup(ctx: SpindleFrontendContext) {
 
   const tabBar = h('div', { className: 'bt2-tabs' })
   const tabDefs: { id: TabId; label: string }[] = [
-    { id: 'metabolism', label: 'Metabolism' },
+    { id: 'belly', label: 'Belly' },
+    { id: 'contents', label: 'Contents' },
     { id: 'character', label: 'Character' },
     { id: 'settings', label: 'Settings' },
   ]
@@ -122,10 +124,12 @@ export function setup(ctx: SpindleFrontendContext) {
 
     contentHost.innerHTML = ''
     let nextBody: HTMLElement
-    if (activeTab === 'character') {
+    if (activeTab === 'belly') {
+      nextBody = renderBellyTab(state, settings, saveState)
+    } else if (activeTab === 'contents') {
+      nextBody = renderContentsTab(state, settings, saveState, render)
+    } else if (activeTab === 'character') {
       nextBody = renderCharacterTab(state, settings, saveState)
-    } else if (activeTab === 'metabolism') {
-      nextBody = renderMetabolismTab(state, settings, saveState, render)
     } else {
       nextBody = renderSettingsTab(settings, saveSettings, previewUi, () =>
         send({ type: 'RESET_STATE' }),
