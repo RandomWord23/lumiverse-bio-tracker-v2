@@ -1,5 +1,33 @@
 import { clamp, getStomachCapacity } from '../../shared/defaults.ts'
-import type { BioSettings, BioState, OrganItem, PreyZones, TickEvent } from '../../shared/schema'
+import type {
+  BioSettings,
+  BioState,
+  GearItem,
+  GearMaterial,
+  GearZone,
+  OrganItem,
+  PreyZones,
+  TickEvent,
+} from '../../shared/schema'
+
+const MATERIAL_ACID_RATE: Record<GearMaterial, number> = {
+  cloth: 1.25,
+  leather: 0.65,
+  magic: 0.1,
+  plastic: 0.02,
+  metal: 0.01,
+  silicone: 0,
+}
+
+function zoneExposureMult(zone: GearZone, item: OrganItem): number {
+  if (zone === 'internal') {
+    // Shielded inside prey until torso breaks down past 40%
+    return item.zones.torso > 40 ? 0 : 1.0
+  }
+  if (zone === 'head') return item.entry === 'head-first' ? 1.35 : 0.65
+  if (zone === 'legs') return item.entry === 'feet-first' ? 1.35 : 0.65
+  return 1.0
+}
 
 const BASE_BREAKDOWN_PER_HOUR = 16 // %/hr baseline solid -> slurry
 const WILL_SPEED: Record<string, number> = {
@@ -131,6 +159,7 @@ export function runGiPipeline(
   const alcoholMult = 1 + (state.alcoholBoost / 100) * 0.35
   const acidMult = (0.5 + state.acid / 100) * state.acidPotency * alcoholMult
   const surviving: OrganItem[] = []
+  const newlyDetachedGear: GearItem[] = []
   let newlyLiquefied = 0
 
   for (const item of state.items) {
@@ -172,6 +201,42 @@ export function runGiPipeline(
       continue
     }
 
+    // Standalone swallowed Object: degrades by material in stomach, then passes into small intestine
+    if (item.type === 'Object') {
+      const mat: GearMaterial = item.material ?? 'plastic'
+      const subMult = 0.35 + (item.submersion / 100) * 0.9
+      const wear = 24 * MATERIAL_ACID_RATE[mat] * acidMult * subMult * speedMult * elapsedHours
+      const currentHealth = Math.round(clamp(100 - item.progress - wear, 0, 100))
+      item.progress = Number(clamp(100 - currentHealth, 0, 100).toFixed(1))
+
+      if (currentHealth <= 0) {
+        events.push({ category: 'digestion', message: `${item.name} (${mat}) dissolved in the stomach.` })
+        continue
+      }
+
+      // Standalone object gradually passes out of stomach into small intestine (~3-4h)
+      const passChance = 28 * actMult * speedMult * elapsedHours
+      item.stamina = clamp(item.stamina - passChance, 0, 100)
+      if (item.stamina <= 0) {
+        const gearObj: GearItem = {
+          id: `obj_${item.id}`,
+          name: item.name,
+          material: mat,
+          zone: item.zone ?? 'accessory',
+          integrity: currentHealth,
+          volume: item.volume,
+        }
+        newlyDetachedGear.push(gearObj)
+        events.push({
+          category: 'digestion',
+          message: `${item.name} (${currentHealth}% intact) entered the small intestine.`,
+        })
+        continue
+      }
+      surviving.push(item)
+      continue
+    }
+
     // Submersion & surface-area scaling
     const subMult = 0.25 + (item.submersion / 100) * 1.0 // 0.25x dry -> 1.25x submerged
     const sizeMult = clamp(Math.pow(Math.max(0.2, cap / Math.max(0.5, item.initialVolume)), 0.18), 0.7, 1.4)
@@ -183,12 +248,33 @@ export function runGiPipeline(
           : (WILL_SPEED[item.willingness] ?? 1.0)
         : 1.0
 
-    // Gear integrity wears down first for clothed/armored prey
+    // Individual gear items on prey degrade ONLY in the stomach
     let gearGate = 1.0
-    if (item.type === 'Prey' && item.gearIntegrity > 0) {
-      const gearLoss = 28 * acidMult * subMult * speedMult * elapsedHours
-      item.gearIntegrity = Math.round(clamp(item.gearIntegrity - gearLoss, 0, 100))
-      gearGate = item.gearIntegrity > 30 ? 0.55 : 0.85
+    if (item.type === 'Prey' && item.gear.length > 0) {
+      const nextGear: GearItem[] = []
+      let shieldSum = 0
+      for (const g of item.gear) {
+        const matRate = MATERIAL_ACID_RATE[g.material] ?? 0.5
+        const zoneMult = zoneExposureMult(g.zone, item)
+        const wear = 24 * matRate * zoneMult * acidMult * subMult * speedMult * elapsedHours
+        const nextInt = Math.round(clamp(g.integrity - wear, 0, 100))
+        if (nextInt <= 0) {
+          events.push({
+            category: 'digestion',
+            message: `${item.name}'s ${g.name} (${g.material}) dissolved in the stomach.`,
+          })
+          continue
+        }
+        nextGear.push({ ...g, integrity: nextInt })
+        if (g.zone !== 'internal' && g.zone !== 'accessory') {
+          shieldSum += nextInt / 100
+        }
+      }
+      item.gear = nextGear
+      // Intact outer clothing gently shields body breakdown
+      if (shieldSum > 0) {
+        gearGate = clamp(1 - Math.min(0.4, shieldSum * 0.14), 0.6, 1.0)
+      }
     }
 
     // High stamina resists breakdown slightly until tired/dead
@@ -228,7 +314,17 @@ export function runGiPipeline(
     }
 
     if (nextProg >= 100) {
+      // Any surviving gear detaches and begins traveling through the small intestine
+      // at its EXACT current integrity (no further acid damage outside the stomach!).
+      const detachedCount = item.gear.length
+      for (const g of item.gear) {
+        if (g.integrity > 0) {
+          newlyDetachedGear.push({ ...g })
+        }
+      }
+
       const remainsL = Number((item.initialVolume * item.remainsFraction).toFixed(2))
+      const gearNote = detachedCount > 0 ? `, ${detachedCount} gear item(s) entering intestines` : ''
       if (remainsL >= 0.1) {
         state.colonRemains.push({
           id: `rem_${item.id}`,
@@ -237,12 +333,12 @@ export function runGiPipeline(
         })
         events.push({
           category: 'digestion',
-          message: `${item.name} fully liquefied into slurry (${remainsL.toFixed(1)}L remains moved to colon).`,
+          message: `${item.name} fully liquefied (${remainsL.toFixed(1)}L remains${gearNote}).`,
         })
       } else {
         events.push({
           category: 'digestion',
-          message: `${item.name} fully liquefied into stomach slurry.`,
+          message: `${item.name} fully liquefied into slurry${gearNote}.`,
         })
       }
       continue
@@ -298,6 +394,30 @@ export function runGiPipeline(
         }
       }
     }
+  }
+
+  // ── 5. Small Intestine Gear Transit (health NEVER degrades here!) ──
+  if (state.smallIntestineGear.length > 0) {
+    const transitDelta = 14 * actMult * speedMult * elapsedHours
+    const stillTransiting = []
+    for (const tg of state.smallIntestineGear) {
+      const nextPct = Math.round(clamp(tg.transitPct + transitDelta, 0, 100))
+      if (nextPct >= 100) {
+        state.colonGear.push({ ...tg.item })
+        events.push({
+          category: 'digestion',
+          message: `${tg.item.name} (${tg.item.integrity}%) reached the colon.`,
+        })
+      } else {
+        stillTransiting.push({ item: tg.item, transitPct: nextPct })
+      }
+    }
+    state.smallIntestineGear = stillTransiting
+  }
+
+  // Enqueue gear that just detached from the stomach this tick at transitPct = 0%
+  for (const g of newlyDetachedGear) {
+    state.smallIntestineGear.push({ item: g, transitPct: 0 })
   }
 
   // Refresh submersion after slurry drained

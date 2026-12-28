@@ -339,8 +339,39 @@ export const bioStyles = `
 .bt2-item.type-Food  { --item-accent: #f59e0b; }
 .bt2-item.type-Drink { --item-accent: #06b6d4; }
 .bt2-item.type-Prey  { --item-accent: #ec4899; }
-.bt2-item.type-Waste { --item-accent: #84cc16; }
+.bt2-item.type-Object { --item-accent: #a855f7; }
 .bt2-item.type-Fluid { --item-accent: #818cf8; }
+
+.bt2-gear-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt2-gear-card {
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--bt2-surface, rgba(255,255,255,0.04));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.09));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bt2-gear-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.bt2-gear-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bt2-surface-strong, rgba(255,255,255,0.1));
+  opacity: 0.85;
+}
 
 .bt2-item-head {
   display: flex;

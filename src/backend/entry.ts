@@ -100,10 +100,27 @@ spindle.registerTool({
           properties: {
             organ: { type: 'string', enum: ['stomach', 'womb', 'balls'] },
             name: { type: 'string' },
-            type: { type: 'string', enum: ['Food', 'Drink', 'Prey', 'Fluid'] },
+            type: { type: 'string', enum: ['Food', 'Drink', 'Prey', 'Object', 'Fluid'] },
             volume: { type: 'number', description: 'Volume in liters (1 kg ≈ 1 L).' },
             weightKg: { type: 'number', description: 'Weight in kg (converted 1:1 to liters).' },
             effect: { type: 'string', enum: ['none', 'alcohol', 'water', 'spicy', 'soothing', 'fatty', 'sedative'] },
+            material: { type: 'string', enum: ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'] },
+            zone: { type: 'string', enum: ['head', 'torso', 'legs', 'accessory', 'internal'] },
+            gear: {
+              type: 'array',
+              description: 'Individual clothing/equipment items on prey (separate from physical appearance).',
+              items: {
+                type: 'object',
+                required: ['name'],
+                properties: {
+                  name: { type: 'string' },
+                  material: { type: 'string', enum: ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'] },
+                  zone: { type: 'string', enum: ['head', 'torso', 'legs', 'accessory', 'internal'] },
+                  integrity: { type: 'number' },
+                  volume: { type: 'number' },
+                },
+              },
+            },
             willingness: { type: 'string', enum: ['eager', 'willing', 'reluctant', 'fighting'] },
             entry: { type: 'string', enum: ['head-first', 'feet-first'] },
             depth: { type: 'string', enum: ['bottom', 'middle', 'top'] },

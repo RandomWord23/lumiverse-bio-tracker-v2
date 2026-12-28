@@ -5,20 +5,26 @@ import type {
   BioState,
   ConsumableEffect,
   EntryOrientation,
+  GearItem,
+  GearMaterial,
+  GearZone,
   ItemType,
   Organ,
   PatchAction,
   PatchAddItem,
+  PatchGearInput,
   PatchUpdateItem,
   StackDepth,
   Willingness,
 } from '../shared/schema'
 
 const VALID_ORGANS: ReadonlySet<string> = new Set(['stomach', 'womb', 'balls'])
-const VALID_TYPES: ReadonlySet<string> = new Set(['Food', 'Drink', 'Prey', 'Fluid'])
+const VALID_TYPES: ReadonlySet<string> = new Set(['Food', 'Drink', 'Prey', 'Object', 'Fluid'])
 const VALID_WILL: ReadonlySet<string> = new Set(['eager', 'willing', 'reluctant', 'fighting'])
 const VALID_ENTRY: ReadonlySet<string> = new Set(['head-first', 'feet-first'])
 const VALID_DEPTH: ReadonlySet<string> = new Set(['bottom', 'middle', 'top'])
+const VALID_GEAR_MAT: ReadonlySet<string> = new Set(['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'])
+const VALID_GEAR_ZONE: ReadonlySet<string> = new Set(['head', 'torso', 'legs', 'accessory', 'internal'])
 const VALID_EFFECTS: ReadonlySet<string> = new Set([
   'none',
   'alcohol',
@@ -46,13 +52,40 @@ const TYPE_CANON: Record<string, ItemType> = {
   food: 'Food',
   drink: 'Drink',
   prey: 'Prey',
+  object: 'Object',
   fluid: 'Fluid',
 }
 const DEFAULT_VOL: Record<ItemType, number> = {
   Prey: 55,
   Food: 0.5,
   Drink: 0.4,
+  Object: 0.2,
   Fluid: 0.5,
+}
+
+function normalizeGearList(raw: unknown): PatchGearInput[] {
+  const out: PatchGearInput[] = []
+  for (const entry of asArray(raw)) {
+    if (typeof entry === 'string' && entry.trim()) {
+      out.push({ name: entry.trim().slice(0, 60) })
+      continue
+    }
+    if (!entry || typeof entry !== 'object') continue
+    const e = entry as Record<string, unknown>
+    const name = shortStr(e.name, 60)
+    if (!name) continue
+    const item: PatchGearInput = { name }
+    const matRaw = typeof e.material === 'string' ? e.material.trim().toLowerCase() : ''
+    if (VALID_GEAR_MAT.has(matRaw)) item.material = matRaw as GearMaterial
+    const zoneRaw = typeof e.zone === 'string' ? e.zone.trim().toLowerCase() : ''
+    if (VALID_GEAR_ZONE.has(zoneRaw)) item.zone = zoneRaw as GearZone
+    const intVal = parseNum(e.integrity)
+    if (intVal !== null) item.integrity = clamp(intVal, 0, 100)
+    const volVal = parseNum(e.volume)
+    if (volVal !== null && volVal > 0) item.volume = clamp(volVal, 0.02, 20)
+    out.push(item)
+  }
+  return out
 }
 
 function parseNum(val: unknown): number | null {
@@ -201,8 +234,12 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
       if (VALID_DEPTH.has(depthRaw)) item.depth = depthRaw as StackDepth
       const stam = parseNum(e.stamina)
       if (stam !== null) item.stamina = clamp(stam, 0, 100)
-      const gear = parseNum(e.gearIntegrity)
-      if (gear !== null) item.gearIntegrity = clamp(gear, 0, 100)
+      const matRaw = typeof e.material === 'string' ? e.material.trim().toLowerCase() : ''
+      if (VALID_GEAR_MAT.has(matRaw)) item.material = matRaw as GearMaterial
+      const zoneRaw = typeof e.zone === 'string' ? e.zone.trim().toLowerCase() : ''
+      if (VALID_GEAR_ZONE.has(zoneRaw)) item.zone = zoneRaw as GearZone
+      const gearList = normalizeGearList(e.gear)
+      if (gearList.length > 0) item.gear = gearList
       const rem = parseNum(e.remainsFraction)
       if (rem !== null) item.remainsFraction = clamp(rem, 0, 0.3)
       if (typeof e.hold === 'boolean') item.hold = e.hold
@@ -247,8 +284,11 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
       if (typeof e.entry === 'string' && VALID_ENTRY.has(e.entry)) upd.entry = e.entry as EntryOrientation
       if (typeof e.depth === 'string' && VALID_DEPTH.has(e.depth)) upd.depth = e.depth as StackDepth
       if (typeof e.stamina === 'number' && Number.isFinite(e.stamina)) upd.stamina = clamp(e.stamina, 0, 100)
-      if (typeof e.gearIntegrity === 'number' && Number.isFinite(e.gearIntegrity)) {
-        upd.gearIntegrity = clamp(e.gearIntegrity, 0, 100)
+      const addGearList = normalizeGearList(e.addGear)
+      if (addGearList.length > 0) upd.addGear = addGearList
+      if (Array.isArray(e.removeGear)) {
+        const rm = e.removeGear.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        if (rm.length > 0) upd.removeGear = rm
       }
       if (typeof e.hold === 'boolean') upd.hold = e.hold
       if (typeof e.heightCm === 'number' && Number.isFinite(e.heightCm)) upd.heightCm = clamp(e.heightCm, 10, 500)
@@ -315,7 +355,26 @@ export function applyPatch(
         entry: upd.entry ?? item.entry,
         depth: upd.depth ?? item.depth,
         stamina: upd.stamina ?? item.stamina,
-        gearIntegrity: upd.gearIntegrity ?? item.gearIntegrity,
+        gear: (() => {
+          let list = item.gear.map((g) => ({ ...g }))
+          if (upd.removeGear?.length) {
+            const rmSet = new Set(upd.removeGear.map((r) => r.toLowerCase()))
+            list = list.filter((g) => !rmSet.has(g.id.toLowerCase()) && !rmSet.has(g.name.toLowerCase()))
+          }
+          if (upd.addGear?.length) {
+            for (const ag of upd.addGear) {
+              list.push({
+                id: `g${next.nextItemId++}`,
+                name: ag.name,
+                material: ag.material ?? 'cloth',
+                zone: ag.zone ?? 'torso',
+                integrity: ag.integrity ?? 100,
+                volume: ag.volume ?? 0.25,
+              })
+            }
+          }
+          return list
+        })(),
         hold: upd.hold ?? item.hold,
         heightCm: upd.heightCm ?? item.heightCm,
         build: upd.build !== undefined ? upd.build : item.build,
@@ -358,7 +417,18 @@ export function applyPatch(
         lifeState: type === 'Prey' ? 'alert' : 'dead',
         stamina: add.stamina ?? 100,
         breath: 100,
-        gearIntegrity: add.gearIntegrity ?? (type === 'Prey' ? 100 : 0),
+        gear: (add.gear ?? []).map(
+          (g): GearItem => ({
+            id: `g${next.nextItemId++}`,
+            name: g.name,
+            material: g.material ?? 'cloth',
+            zone: g.zone ?? 'torso',
+            integrity: g.integrity ?? 100,
+            volume: g.volume ?? 0.25,
+          }),
+        ),
+        material: add.material,
+        zone: add.zone,
         zones: { head: 100, torso: 100, legs: 100 },
         morale: will === 'willing' || will === 'eager' ? 'Calm / Content' : 'Defiant',
         struggleRate: 0,

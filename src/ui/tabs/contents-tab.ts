@@ -1,8 +1,11 @@
+import { gearConditionLabel } from '../../shared/defaults.ts'
 import type {
   BioSettings,
   BioState,
   ConsumableEffect,
   EntryOrientation,
+  GearMaterial,
+  GearZone,
   ItemType,
   Organ,
   OrganItem,
@@ -16,12 +19,17 @@ const TYPE_ICON: Record<ItemType, string> = {
   Food: '🍖',
   Drink: '🥤',
   Prey: '🐾',
+  Object: '🎒',
   Fluid: '💧',
 }
+
+const GEAR_MATERIALS: GearMaterial[] = ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic']
+const GEAR_ZONES: GearZone[] = ['head', 'torso', 'legs', 'accessory', 'internal']
 
 let addFormOpen = false
 let selectedOrgan: Organ = 'stomach'
 const expandedItems = new Set<string>()
+const gearAddOpen = new Set<string>()
 
 function queuePreyAction(
   state: BioState,
@@ -44,6 +52,7 @@ function renderPreyDetails(
   item: OrganItem,
   state: BioState,
   onSaveState: (next: BioState) => void,
+  onRerender: () => void,
 ): HTMLElement {
   const updateItem = (patch: Partial<OrganItem>) => {
     onSaveState({
@@ -71,7 +80,6 @@ function renderPreyDetails(
       className: `bt2-feel-tag${item.headSubmerged ? ' crit' : ''}`,
       text: `🌊 Sub ${item.submersion}%${item.headSubmerged ? ' (head under)' : ''}`,
     }),
-    h('span', { className: 'bt2-feel-tag', text: `👕 Gear ${item.gearIntegrity}%` }),
     h('span', { className: 'bt2-feel-tag', text: item.morale }),
   ])
   box.append(vitalTags)
@@ -138,10 +146,105 @@ function renderPreyDetails(
     areaField('Speech / Thought', item.speech, 'Muffled line or thought...', (v) =>
       updateItem({ speech: v || undefined }),
     ),
-    areaField('Appearance', item.appearance, 'Hair, clothes, notable details...', (v) =>
+    areaField('Appearance (physical traits only)', item.appearance, 'Hair, eyes, markings, fur/skin...', (v) =>
       updateItem({ appearance: v || undefined }),
     ),
   )
+
+  // Individual Gear / Clothing Items (with health bars)
+  const gearSection = h('div', { className: 'bt2-gear-list' })
+  const toggleGearBtn = h('button', {
+    className: 'bt2-btn',
+    text: gearAddOpen.has(item.id) ? 'Close' : '+ Add Gear',
+  })
+  toggleGearBtn.addEventListener('click', () => {
+    if (gearAddOpen.has(item.id)) gearAddOpen.delete(item.id)
+    else gearAddOpen.add(item.id)
+    onRerender()
+  })
+  gearSection.append(
+    h('div', { className: 'bt2-row' }, [
+      h('span', { className: 'bt2-card-title', text: `👕 Clothing & Gear (${item.gear.length})` }),
+      toggleGearBtn,
+    ]),
+  )
+
+  if (gearAddOpen.has(item.id)) {
+    const gName = h('input', { className: 'bt2-input full' })
+    gName.placeholder = 'Item name (e.g. Shirt, Ring, Toy)'
+    const gMat = h('select', { className: 'bt2-select full' })
+    for (const m of GEAR_MATERIALS) {
+      const opt = h('option', { text: m })
+      opt.value = m
+      gMat.append(opt)
+    }
+    const gZone = h('select', { className: 'bt2-select full' })
+    for (const z of GEAR_ZONES) {
+      const opt = h('option', { text: z })
+      opt.value = z
+      gZone.append(opt)
+    }
+    const gAddBtn = h('button', { className: 'bt2-btn primary full', text: 'Add Gear Item' })
+    gAddBtn.addEventListener('click', () => {
+      const name = gName.value.trim()
+      if (!name) return
+      gearAddOpen.delete(item.id)
+      onSaveState({
+        ...state,
+        nextItemId: state.nextItemId + 1,
+        items: state.items.map((i) =>
+          i.id === item.id
+            ? {
+                ...i,
+                gear: [
+                  ...i.gear,
+                  {
+                    id: `g${state.nextItemId}`,
+                    name,
+                    material: gMat.value as GearMaterial,
+                    zone: gZone.value as GearZone,
+                    integrity: 100,
+                    volume: 0.25,
+                  },
+                ],
+              }
+            : i,
+        ),
+      })
+    })
+    gearSection.append(
+      h('div', { className: 'bt2-gear-card' }, [
+        gName,
+        h('div', { className: 'bt2-grid-2' }, [gMat, gZone]),
+        gAddBtn,
+      ]),
+    )
+  }
+
+  if (item.gear.length === 0) {
+    gearSection.append(h('div', { className: 'bt2-empty', text: 'No clothing or gear tracked.' }))
+  } else {
+    for (const g of item.gear) {
+      const rmGear = h('button', { className: 'bt2-btn icon danger', text: '×', title: 'Remove gear' })
+      rmGear.addEventListener('click', () => {
+        updateItem({ gear: item.gear.filter((x) => x.id !== g.id) })
+      })
+      const cond = gearConditionLabel(g)
+      gearSection.append(
+        h('div', { className: 'bt2-gear-card' }, [
+          h('div', { className: 'bt2-gear-head' }, [
+            h('span', { text: g.name }),
+            h('div', { className: 'bt2-item-meta' }, [
+              h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${g.zone}` }),
+              rmGear,
+            ]),
+          ]),
+          progressBar(cond, `${g.integrity}%`, g.integrity, g.integrity <= 25 ? 'crit' : g.integrity <= 55 ? 'warn' : 'safe'),
+        ]),
+      )
+    }
+  }
+  box.append(gearSection)
 
   if (item.lifeState !== 'dead') {
     const actRow = h('div', { className: 'bt2-action-row' })
@@ -214,13 +317,14 @@ export function renderContentsTab(
     volIn.placeholder = 'Volume / kg'
 
     const typeSel = h('select', { className: 'bt2-select full' })
-    for (const tp of ['Prey', 'Food', 'Drink'] as ItemType[]) {
+    for (const tp of ['Prey', 'Food', 'Drink', 'Object'] as ItemType[]) {
       const opt = h('option', { text: tp })
       opt.value = tp
       typeSel.append(opt)
     }
     typeSel.addEventListener('change', () => {
-      volIn.value = typeSel.value === 'Prey' ? '55' : typeSel.value === 'Drink' ? '0.5' : '1'
+      volIn.value =
+        typeSel.value === 'Prey' ? '55' : typeSel.value === 'Drink' ? '0.5' : typeSel.value === 'Object' ? '0.2' : '1'
     })
 
     const effSel = h('select', { className: 'bt2-select full' })
@@ -228,6 +332,13 @@ export function renderContentsTab(
       const opt = h('option', { text: ef === 'none' ? 'Effect: none' : ef })
       opt.value = ef
       effSel.append(opt)
+    }
+
+    const matSel = h('select', { className: 'bt2-select full' })
+    for (const m of GEAR_MATERIALS) {
+      const opt = h('option', { text: `Material: ${m}` })
+      opt.value = m
+      matSel.append(opt)
     }
 
     const entrySel = h('select', { className: 'bt2-select full' })
@@ -270,7 +381,9 @@ export function renderContentsTab(
             lifeState: tp === 'Prey' ? 'alert' : 'dead',
             stamina: 100,
             breath: 100,
-            gearIntegrity: tp === 'Prey' ? 100 : 0,
+            gear: [],
+            material: tp === 'Object' ? (matSel.value as GearMaterial) : undefined,
+            zone: tp === 'Object' ? 'accessory' : undefined,
             zones: { head: 100, torso: 100, legs: 100 },
             morale: 'Defiant',
             struggleRate: 0,
@@ -290,8 +403,9 @@ export function renderContentsTab(
         ]),
         h('div', { className: 'bt2-grid-2' }, [
           h('div', { className: 'bt2-mini-field' }, [h('span', { text: 'Effect' }), effSel]),
-          h('div', { className: 'bt2-mini-field' }, [h('span', { text: 'Entry' }), entrySel]),
+          h('div', { className: 'bt2-mini-field' }, [h('span', { text: 'Entry / Material' }), entrySel]),
         ]),
+        matSel,
         addBtn,
       ]),
     )
@@ -345,21 +459,26 @@ export function renderContentsTab(
 
       const effLabel = item.effect !== 'none' ? ` · ${item.effect}` : ''
       const holdLabel = item.hold ? ' · HELD' : ''
+      const isObject = item.type === 'Object'
+      const barLabel = isObject
+        ? `Object (${item.material ?? 'plastic'})`
+        : `${item.type}${effLabel}${holdLabel}`
+      const barPct = isObject ? Math.round(100 - item.progress) : Math.round(item.progress)
       const itemCard = h('div', { className: `bt2-item type-${item.type}` }, [
         h('div', { className: 'bt2-item-head' }, [
           h('span', { className: 'bt2-item-name', text: `${TYPE_ICON[item.type]} ${item.name}` }),
           h('div', { className: 'bt2-item-meta' }, rightControls),
         ]),
         progressBar(
-          `${item.type}${effLabel}${holdLabel}`,
-          `${Math.round(item.progress)}%`,
-          item.progress,
-          'accent',
+          barLabel,
+          isObject ? `${barPct}% hp` : `${barPct}%`,
+          barPct,
+          isObject ? 'safe' : 'accent',
         ),
       ])
 
       if (isPrey && isOpen) {
-        itemCard.append(renderPreyDetails(item, state, onSaveState))
+        itemCard.append(renderPreyDetails(item, state, onSaveState, onRerender))
       }
 
       wrap.append(itemCard)

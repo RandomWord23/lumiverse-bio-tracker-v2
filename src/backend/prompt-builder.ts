@@ -6,14 +6,24 @@ import { computeBellyTelemetry } from '../shared/telemetry.ts'
 import type { BioSettings, BioState, Organ, OrganItem } from '../shared/schema'
 
 function formatItem(item: OrganItem, includeAppearance: boolean): string {
+  if (item.type === 'Object') {
+    const health = Math.round(100 - item.progress)
+    return `[${item.id} "${item.name}" Object(${item.material ?? 'plastic'}) ${item.volume.toFixed(1)}L health:${health}%]`
+  }
+
   if (item.type !== 'Prey') {
     const eff = item.effect !== 'none' ? ` ${item.effect}` : ''
     return `[${item.id} "${item.name}" ${item.type} ${item.volume.toFixed(1)}L ${Math.round(item.progress)}%${eff}]`
   }
 
-  // Ultra-compact once dead (~8 tokens)
+  const gearStr =
+    item.gear.length > 0
+      ? ` gear:[${item.gear.map((g) => `${g.name}(${g.material}${g.zone === 'internal' ? '/int' : ''} ${g.integrity}%)`).join(', ')}]`
+      : ''
+
+  // Ultra-compact once dead
   if (item.lifeState === 'dead') {
-    return `[${item.id} "${item.name}" ${item.volume.toFixed(1)}L dead ${Math.round(item.progress)}%]`
+    return `[${item.id} "${item.name}" ${item.volume.toFixed(1)}L dead ${Math.round(item.progress)}%${gearStr}]`
   }
 
   const headFlag = item.headSubmerged ? ' head-under' : ''
@@ -31,6 +41,7 @@ function formatItem(item: OrganItem, includeAppearance: boolean): string {
   if (includeAppearance && item.appearance) profileBits.push(item.appearance)
   if (profileBits.length) parts.push(`desc:${profileBits.join(' ')}`)
 
+  if (item.gear.length > 0) parts.push(gearStr.trim())
   if (item.pose) parts.push(`pose:"${item.pose}"`)
   if (item.doing) parts.push(`doing:"${item.doing}"`)
   if (item.speech && item.lifeState !== 'unconscious') parts.push(`says:"${item.speech}"`)
@@ -62,12 +73,20 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
   lines.push(`Belly feel: ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`)
   lines.push(`Stomach items: ${formatOrganList(state, 'stomach', settings.includePreyAppearance)}`)
 
+  const smallGearStr =
+    state.smallIntestineGear.length > 0
+      ? ` + transiting: [${state.smallIntestineGear.map((t) => `${t.item.name}(${t.item.integrity}% @${t.transitPct}%)`).join(', ')}]`
+      : ''
   const colonRemStr =
     state.colonRemains.length > 0
       ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L`).join(', ')}`
       : ''
+  const colonGearStr =
+    state.colonGear.length > 0
+      ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(', ')}]`
+      : ''
   lines.push(
-    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing | Colon ${state.colonWasteL.toFixed(1)}L waste${colonRemStr}`,
+    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | Colon ${state.colonWasteL.toFixed(1)}L waste${colonRemStr}${colonGearStr}`,
   )
 
   const extraOrgans: string[] = []

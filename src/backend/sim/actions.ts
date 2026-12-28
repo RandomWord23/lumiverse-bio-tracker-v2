@@ -62,12 +62,17 @@ function runSingleAction(
   if (kind === 'expelColon') {
     const waste = state.colonWasteL
     const remCount = state.colonRemains.length
+    const gearCount = state.colonGear.length
     state.colonWasteL = 0
     state.colonRemains = []
-    if (waste > 0.01 || remCount > 0) {
+    state.colonGear = []
+    if (waste > 0.01 || remCount > 0 || gearCount > 0) {
+      const extras: string[] = []
+      if (remCount > 0) extras.push(`${remCount} remains`)
+      if (gearCount > 0) extras.push(`${gearCount} item(s)`)
       events.push({
         category: 'digestion',
-        message: `Expelled ${waste.toFixed(1)}L waste${remCount > 0 ? ` and ${remCount} remains` : ''}.`,
+        message: `Expelled ${waste.toFixed(1)}L waste${extras.length ? ` + ${extras.join(', ')}` : ''}.`,
       })
     }
     return

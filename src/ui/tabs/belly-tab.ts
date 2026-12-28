@@ -149,35 +149,63 @@ export function renderBellyTab(
     ]),
   )
 
-  // Lower GI Card
+  // Lower GI Card (Small Intestine + Colon + Transiting/Held Gear)
   const expelBtn = h('button', { className: 'bt2-btn', text: 'Queue Expel' })
   expelBtn.addEventListener('click', () => queuePredAction(state, 'expelColon', 'Expel Colon', onSaveState))
 
-  const colonInfo =
-    state.colonRemains.length > 0
-      ? `${state.colonWasteL.toFixed(1)}L waste + ${state.colonRemains.map((r) => r.name).join(', ')}`
-      : `${state.colonWasteL.toFixed(1)}L waste`
+  const colonExtras: string[] = []
+  if (state.colonRemains.length > 0) colonExtras.push(`${state.colonRemains.length} remains`)
+  if (state.colonGear.length > 0) colonExtras.push(`${state.colonGear.length} item(s)`)
+  const colonSub = colonExtras.length ? `+ ${colonExtras.join(', ')}` : 'waste only'
 
-  wrap.append(
-    h('div', { className: 'bt2-card' }, [
-      h('div', { className: 'bt2-card-head' }, [
-        h('div', { className: 'bt2-card-title', text: '🌀 Lower GI Pipeline' }),
-        expelBtn,
+  const lowerCard = h('div', { className: 'bt2-card' }, [
+    h('div', { className: 'bt2-card-head' }, [
+      h('div', { className: 'bt2-card-title', text: '🌀 Lower GI Pipeline' }),
+      expelBtn,
+    ]),
+    h('div', { className: 'bt2-grid-2' }, [
+      h('div', { className: 'bt2-stat-tile' }, [
+        h('div', { className: 'bt2-stat-label', text: 'Small Intestine' }),
+        h('div', { className: 'bt2-stat-value', text: `${state.smallIntestineL.toFixed(1)}L` }),
+        h('div', { className: 'bt2-empty', text: `${settings.massRetentionPct}% retention` }),
       ]),
-      h('div', { className: 'bt2-grid-2' }, [
-        h('div', { className: 'bt2-stat-tile' }, [
-          h('div', { className: 'bt2-stat-label', text: 'Small Intestine' }),
-          h('div', { className: 'bt2-stat-value', text: `${state.smallIntestineL.toFixed(1)}L` }),
-          h('div', { className: 'bt2-empty', text: `${settings.massRetentionPct}% retention` }),
-        ]),
-        h('div', { className: 'bt2-stat-tile' }, [
-          h('div', { className: 'bt2-stat-label', text: 'Colon (Holding)' }),
-          h('div', { className: 'bt2-stat-value', text: `${state.colonWasteL.toFixed(1)}L` }),
-          h('div', { className: 'bt2-empty', text: colonInfo }),
-        ]),
+      h('div', { className: 'bt2-stat-tile' }, [
+        h('div', { className: 'bt2-stat-label', text: 'Colon (Holding)' }),
+        h('div', { className: 'bt2-stat-value', text: `${state.colonWasteL.toFixed(1)}L` }),
+        h('div', { className: 'bt2-empty', text: colonSub }),
       ]),
     ]),
-  )
+  ])
+
+  if (state.smallIntestineGear.length > 0) {
+    const list = h('div', { className: 'bt2-gear-list' })
+    list.append(h('div', { className: 'bt2-card-title', text: 'Transiting Intestines (health locked)' }))
+    for (const tg of state.smallIntestineGear) {
+      list.append(
+        h('div', { className: 'bt2-gear-card' }, [
+          h('div', { className: 'bt2-gear-head' }, [
+            h('span', { text: `${tg.item.name}` }),
+            h('span', { className: 'bt2-gear-tag', text: `${tg.item.material} · ${tg.item.integrity}% hp` }),
+          ]),
+          progressBar('Transit', `${tg.transitPct}%`, tg.transitPct, 'accent'),
+        ]),
+      )
+    }
+    lowerCard.append(list)
+  }
+
+  if (state.colonGear.length > 0 || state.colonRemains.length > 0) {
+    const tags = h('div', { className: 'bt2-feel-tags' })
+    for (const r of state.colonRemains) {
+      tags.append(h('span', { className: 'bt2-feel-tag', text: `🦴 ${r.name} (${r.volume}L)` }))
+    }
+    for (const g of state.colonGear) {
+      tags.append(h('span', { className: 'bt2-feel-tag', text: `🎒 ${g.name} (${g.material} ${g.integrity}%)` }))
+    }
+    lowerCard.append(tags)
+  }
+
+  wrap.append(lowerCard)
 
   return wrap
 }

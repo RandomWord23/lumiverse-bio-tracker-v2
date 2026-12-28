@@ -48,8 +48,10 @@ function createDefaultState() {
     indigestion: 0,
     suppressing: false,
     smallIntestineL: 0,
+    smallIntestineGear: [],
     colonWasteL: 0,
     colonRemains: [],
+    colonGear: [],
     wombCapacity: 40,
     ballsCapacity: 30,
     ballsFluidL: 0,
@@ -64,6 +66,17 @@ function getStomachCapacity(state) {
   const wt = Math.max(1, state.character.weightKg || 60);
   const ratio = Math.max(0.1, state.capacityRatio || 1.2);
   return Number((wt * ratio).toFixed(2));
+}
+function gearConditionLabel(item) {
+  const pct = item.integrity;
+  if (pct <= 0) return "Dissolved";
+  if (item.material === "metal" || item.material === "plastic" || item.material === "silicone") {
+    return pct >= 90 ? "Intact" : "Slick / Worn";
+  }
+  if (pct >= 85) return "Intact";
+  if (pct >= 55) return "Soaked / Worn";
+  if (pct >= 25) return "Tattered";
+  return "Shreds";
 }
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
@@ -595,8 +608,39 @@ var bioStyles = `
 .bt2-item.type-Food  { --item-accent: #f59e0b; }
 .bt2-item.type-Drink { --item-accent: #06b6d4; }
 .bt2-item.type-Prey  { --item-accent: #ec4899; }
-.bt2-item.type-Waste { --item-accent: #84cc16; }
+.bt2-item.type-Object { --item-accent: #a855f7; }
 .bt2-item.type-Fluid { --item-accent: #818cf8; }
+
+.bt2-gear-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt2-gear-card {
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--bt2-surface, rgba(255,255,255,0.04));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.09));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bt2-gear-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.bt2-gear-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bt2-surface-strong, rgba(255,255,255,0.1));
+  opacity: 0.85;
+}
 
 .bt2-item-head {
   display: flex;
@@ -1027,27 +1071,55 @@ function renderBellyTab(state, settings, onSaveState) {
   );
   const expelBtn = h("button", { className: "bt2-btn", text: "Queue Expel" });
   expelBtn.addEventListener("click", () => queuePredAction(state, "expelColon", "Expel Colon", onSaveState));
-  const colonInfo = state.colonRemains.length > 0 ? `${state.colonWasteL.toFixed(1)}L waste + ${state.colonRemains.map((r) => r.name).join(", ")}` : `${state.colonWasteL.toFixed(1)}L waste`;
-  wrap.append(
-    h("div", { className: "bt2-card" }, [
-      h("div", { className: "bt2-card-head" }, [
-        h("div", { className: "bt2-card-title", text: "\u{1F300} Lower GI Pipeline" }),
-        expelBtn
+  const colonExtras = [];
+  if (state.colonRemains.length > 0) colonExtras.push(`${state.colonRemains.length} remains`);
+  if (state.colonGear.length > 0) colonExtras.push(`${state.colonGear.length} item(s)`);
+  const colonSub = colonExtras.length ? `+ ${colonExtras.join(", ")}` : "waste only";
+  const lowerCard = h("div", { className: "bt2-card" }, [
+    h("div", { className: "bt2-card-head" }, [
+      h("div", { className: "bt2-card-title", text: "\u{1F300} Lower GI Pipeline" }),
+      expelBtn
+    ]),
+    h("div", { className: "bt2-grid-2" }, [
+      h("div", { className: "bt2-stat-tile" }, [
+        h("div", { className: "bt2-stat-label", text: "Small Intestine" }),
+        h("div", { className: "bt2-stat-value", text: `${state.smallIntestineL.toFixed(1)}L` }),
+        h("div", { className: "bt2-empty", text: `${settings.massRetentionPct}% retention` })
       ]),
-      h("div", { className: "bt2-grid-2" }, [
-        h("div", { className: "bt2-stat-tile" }, [
-          h("div", { className: "bt2-stat-label", text: "Small Intestine" }),
-          h("div", { className: "bt2-stat-value", text: `${state.smallIntestineL.toFixed(1)}L` }),
-          h("div", { className: "bt2-empty", text: `${settings.massRetentionPct}% retention` })
-        ]),
-        h("div", { className: "bt2-stat-tile" }, [
-          h("div", { className: "bt2-stat-label", text: "Colon (Holding)" }),
-          h("div", { className: "bt2-stat-value", text: `${state.colonWasteL.toFixed(1)}L` }),
-          h("div", { className: "bt2-empty", text: colonInfo })
-        ])
+      h("div", { className: "bt2-stat-tile" }, [
+        h("div", { className: "bt2-stat-label", text: "Colon (Holding)" }),
+        h("div", { className: "bt2-stat-value", text: `${state.colonWasteL.toFixed(1)}L` }),
+        h("div", { className: "bt2-empty", text: colonSub })
       ])
     ])
-  );
+  ]);
+  if (state.smallIntestineGear.length > 0) {
+    const list = h("div", { className: "bt2-gear-list" });
+    list.append(h("div", { className: "bt2-card-title", text: "Transiting Intestines (health locked)" }));
+    for (const tg of state.smallIntestineGear) {
+      list.append(
+        h("div", { className: "bt2-gear-card" }, [
+          h("div", { className: "bt2-gear-head" }, [
+            h("span", { text: `${tg.item.name}` }),
+            h("span", { className: "bt2-gear-tag", text: `${tg.item.material} \xB7 ${tg.item.integrity}% hp` })
+          ]),
+          progressBar("Transit", `${tg.transitPct}%`, tg.transitPct, "accent")
+        ])
+      );
+    }
+    lowerCard.append(list);
+  }
+  if (state.colonGear.length > 0 || state.colonRemains.length > 0) {
+    const tags = h("div", { className: "bt2-feel-tags" });
+    for (const r of state.colonRemains) {
+      tags.append(h("span", { className: "bt2-feel-tag", text: `\u{1F9B4} ${r.name} (${r.volume}L)` }));
+    }
+    for (const g of state.colonGear) {
+      tags.append(h("span", { className: "bt2-feel-tag", text: `\u{1F392} ${g.name} (${g.material} ${g.integrity}%)` }));
+    }
+    lowerCard.append(tags);
+  }
+  wrap.append(lowerCard);
   return wrap;
 }
 
@@ -1179,11 +1251,15 @@ var TYPE_ICON = {
   Food: "\u{1F356}",
   Drink: "\u{1F964}",
   Prey: "\u{1F43E}",
+  Object: "\u{1F392}",
   Fluid: "\u{1F4A7}"
 };
+var GEAR_MATERIALS = ["cloth", "leather", "metal", "plastic", "silicone", "magic"];
+var GEAR_ZONES = ["head", "torso", "legs", "accessory", "internal"];
 var addFormOpen = false;
 var selectedOrgan = "stomach";
 var expandedItems = /* @__PURE__ */ new Set();
+var gearAddOpen = /* @__PURE__ */ new Set();
 function queuePreyAction(state, item, kind, label, onSaveState) {
   const id = `qa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   onSaveState({
@@ -1194,7 +1270,7 @@ function queuePreyAction(state, item, kind, label, onSaveState) {
     ]
   });
 }
-function renderPreyDetails(item, state, onSaveState) {
+function renderPreyDetails(item, state, onSaveState, onRerender) {
   const updateItem = (patch) => {
     onSaveState({
       ...state,
@@ -1216,7 +1292,6 @@ function renderPreyDetails(item, state, onSaveState) {
       className: `bt2-feel-tag${item.headSubmerged ? " crit" : ""}`,
       text: `\u{1F30A} Sub ${item.submersion}%${item.headSubmerged ? " (head under)" : ""}`
     }),
-    h("span", { className: "bt2-feel-tag", text: `\u{1F455} Gear ${item.gearIntegrity}%` }),
     h("span", { className: "bt2-feel-tag", text: item.morale })
   ]);
   box.append(vitalTags);
@@ -1282,12 +1357,101 @@ function renderPreyDetails(item, state, onSaveState) {
       (v) => updateItem({ speech: v || void 0 })
     ),
     areaField(
-      "Appearance",
+      "Appearance (physical traits only)",
       item.appearance,
-      "Hair, clothes, notable details...",
+      "Hair, eyes, markings, fur/skin...",
       (v) => updateItem({ appearance: v || void 0 })
     )
   );
+  const gearSection = h("div", { className: "bt2-gear-list" });
+  const toggleGearBtn = h("button", {
+    className: "bt2-btn",
+    text: gearAddOpen.has(item.id) ? "Close" : "+ Add Gear"
+  });
+  toggleGearBtn.addEventListener("click", () => {
+    if (gearAddOpen.has(item.id)) gearAddOpen.delete(item.id);
+    else gearAddOpen.add(item.id);
+    onRerender();
+  });
+  gearSection.append(
+    h("div", { className: "bt2-row" }, [
+      h("span", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear (${item.gear.length})` }),
+      toggleGearBtn
+    ])
+  );
+  if (gearAddOpen.has(item.id)) {
+    const gName = h("input", { className: "bt2-input full" });
+    gName.placeholder = "Item name (e.g. Shirt, Ring, Toy)";
+    const gMat = h("select", { className: "bt2-select full" });
+    for (const m of GEAR_MATERIALS) {
+      const opt = h("option", { text: m });
+      opt.value = m;
+      gMat.append(opt);
+    }
+    const gZone = h("select", { className: "bt2-select full" });
+    for (const z of GEAR_ZONES) {
+      const opt = h("option", { text: z });
+      opt.value = z;
+      gZone.append(opt);
+    }
+    const gAddBtn = h("button", { className: "bt2-btn primary full", text: "Add Gear Item" });
+    gAddBtn.addEventListener("click", () => {
+      const name = gName.value.trim();
+      if (!name) return;
+      gearAddOpen.delete(item.id);
+      onSaveState({
+        ...state,
+        nextItemId: state.nextItemId + 1,
+        items: state.items.map(
+          (i) => i.id === item.id ? {
+            ...i,
+            gear: [
+              ...i.gear,
+              {
+                id: `g${state.nextItemId}`,
+                name,
+                material: gMat.value,
+                zone: gZone.value,
+                integrity: 100,
+                volume: 0.25
+              }
+            ]
+          } : i
+        )
+      });
+    });
+    gearSection.append(
+      h("div", { className: "bt2-gear-card" }, [
+        gName,
+        h("div", { className: "bt2-grid-2" }, [gMat, gZone]),
+        gAddBtn
+      ])
+    );
+  }
+  if (item.gear.length === 0) {
+    gearSection.append(h("div", { className: "bt2-empty", text: "No clothing or gear tracked." }));
+  } else {
+    for (const g of item.gear) {
+      const rmGear = h("button", { className: "bt2-btn icon danger", text: "\xD7", title: "Remove gear" });
+      rmGear.addEventListener("click", () => {
+        updateItem({ gear: item.gear.filter((x) => x.id !== g.id) });
+      });
+      const cond = gearConditionLabel(g);
+      gearSection.append(
+        h("div", { className: "bt2-gear-card" }, [
+          h("div", { className: "bt2-gear-head" }, [
+            h("span", { text: g.name }),
+            h("div", { className: "bt2-item-meta" }, [
+              h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${g.zone}` }),
+              rmGear
+            ])
+          ]),
+          progressBar(cond, `${g.integrity}%`, g.integrity, g.integrity <= 25 ? "crit" : g.integrity <= 55 ? "warn" : "safe")
+        ])
+      );
+    }
+  }
+  box.append(gearSection);
   if (item.lifeState !== "dead") {
     const actRow = h("div", { className: "bt2-action-row" });
     const preyActs = [
@@ -1342,19 +1506,25 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
     volIn.value = "55";
     volIn.placeholder = "Volume / kg";
     const typeSel = h("select", { className: "bt2-select full" });
-    for (const tp of ["Prey", "Food", "Drink"]) {
+    for (const tp of ["Prey", "Food", "Drink", "Object"]) {
       const opt = h("option", { text: tp });
       opt.value = tp;
       typeSel.append(opt);
     }
     typeSel.addEventListener("change", () => {
-      volIn.value = typeSel.value === "Prey" ? "55" : typeSel.value === "Drink" ? "0.5" : "1";
+      volIn.value = typeSel.value === "Prey" ? "55" : typeSel.value === "Drink" ? "0.5" : typeSel.value === "Object" ? "0.2" : "1";
     });
     const effSel = h("select", { className: "bt2-select full" });
     for (const ef of ["none", "alcohol", "water", "spicy", "soothing", "fatty", "sedative"]) {
       const opt = h("option", { text: ef === "none" ? "Effect: none" : ef });
       opt.value = ef;
       effSel.append(opt);
+    }
+    const matSel = h("select", { className: "bt2-select full" });
+    for (const m of GEAR_MATERIALS) {
+      const opt = h("option", { text: `Material: ${m}` });
+      opt.value = m;
+      matSel.append(opt);
     }
     const entrySel = h("select", { className: "bt2-select full" });
     for (const en of ["head-first", "feet-first"]) {
@@ -1395,7 +1565,9 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
             lifeState: tp === "Prey" ? "alert" : "dead",
             stamina: 100,
             breath: 100,
-            gearIntegrity: tp === "Prey" ? 100 : 0,
+            gear: [],
+            material: tp === "Object" ? matSel.value : void 0,
+            zone: tp === "Object" ? "accessory" : void 0,
             zones: { head: 100, torso: 100, legs: 100 },
             morale: "Defiant",
             struggleRate: 0,
@@ -1414,8 +1586,9 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
         ]),
         h("div", { className: "bt2-grid-2" }, [
           h("div", { className: "bt2-mini-field" }, [h("span", { text: "Effect" }), effSel]),
-          h("div", { className: "bt2-mini-field" }, [h("span", { text: "Entry" }), entrySel])
+          h("div", { className: "bt2-mini-field" }, [h("span", { text: "Entry / Material" }), entrySel])
         ]),
+        matSel,
         addBtn
       ])
     );
@@ -1462,20 +1635,23 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
       rightControls.push(rmBtn);
       const effLabel = item.effect !== "none" ? ` \xB7 ${item.effect}` : "";
       const holdLabel = item.hold ? " \xB7 HELD" : "";
+      const isObject = item.type === "Object";
+      const barLabel = isObject ? `Object (${item.material ?? "plastic"})` : `${item.type}${effLabel}${holdLabel}`;
+      const barPct = isObject ? Math.round(100 - item.progress) : Math.round(item.progress);
       const itemCard = h("div", { className: `bt2-item type-${item.type}` }, [
         h("div", { className: "bt2-item-head" }, [
           h("span", { className: "bt2-item-name", text: `${TYPE_ICON[item.type]} ${item.name}` }),
           h("div", { className: "bt2-item-meta" }, rightControls)
         ]),
         progressBar(
-          `${item.type}${effLabel}${holdLabel}`,
-          `${Math.round(item.progress)}%`,
-          item.progress,
-          "accent"
+          barLabel,
+          isObject ? `${barPct}% hp` : `${barPct}%`,
+          barPct,
+          isObject ? "safe" : "accent"
         )
       ]);
       if (isPrey && isOpen) {
-        itemCard.append(renderPreyDetails(item, state, onSaveState));
+        itemCard.append(renderPreyDetails(item, state, onSaveState, onRerender));
       }
       wrap.append(itemCard);
     }

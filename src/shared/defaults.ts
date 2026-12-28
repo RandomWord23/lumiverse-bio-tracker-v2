@@ -1,4 +1,4 @@
-import type { BioSettings, BioState, OrganItem } from './schema'
+import type { BioSettings, BioState, GearItem, OrganItem } from './schema'
 
 export function createDefaultSettings(): BioSettings {
   return {
@@ -50,8 +50,10 @@ export function createDefaultState(): BioState {
     indigestion: 0,
     suppressing: false,
     smallIntestineL: 0,
+    smallIntestineGear: [],
     colonWasteL: 0,
     colonRemains: [],
+    colonGear: [],
     wombCapacity: 40.0,
     ballsCapacity: 30.0,
     ballsFluidL: 0,
@@ -91,7 +93,7 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
         headSubmerged: Boolean(i.headSubmerged),
         lifeState: i.lifeState ?? (i.type === 'Prey' ? 'alert' : 'dead'),
         breath: typeof i.breath === 'number' ? i.breath : 100,
-        gearIntegrity: typeof i.gearIntegrity === 'number' ? i.gearIntegrity : i.type === 'Prey' ? 100 : 0,
+        gear: Array.isArray(i.gear) ? i.gear.map((g) => ({ ...g })) : [],
         zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
         morale: i.morale ?? (i.willingness === 'willing' || i.willingness === 'eager' ? 'Calm' : 'Defiant'),
       }))
@@ -102,18 +104,43 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
     ...raw,
     character: { ...base.character, ...(raw.character ?? {}) },
     items,
+    smallIntestineGear: Array.isArray(raw.smallIntestineGear)
+      ? raw.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } }))
+      : [],
     colonRemains: Array.isArray(raw.colonRemains) ? raw.colonRemains.map((r) => ({ ...r })) : [],
+    colonGear: Array.isArray(raw.colonGear) ? raw.colonGear.map((g) => ({ ...g })) : [],
     pendingActions: Array.isArray(raw.pendingActions) ? raw.pendingActions.map((a) => ({ ...a })) : [],
     recentEvents: Array.isArray(raw.recentEvents) ? [...raw.recentEvents] : [],
   }
+}
+
+export function gearConditionLabel(item: GearItem): string {
+  const pct = item.integrity
+  if (pct <= 0) return 'Dissolved'
+  if (item.material === 'metal' || item.material === 'plastic' || item.material === 'silicone') {
+    return pct >= 90 ? 'Intact' : 'Slick / Worn'
+  }
+  if (pct >= 85) return 'Intact'
+  if (pct >= 55) return 'Soaked / Worn'
+  if (pct >= 25) return 'Tattered'
+  return 'Shreds'
 }
 
 export function cloneState(state: BioState): BioState {
   return {
     ...state,
     character: { ...state.character },
-    items: state.items.map((item) => ({ ...item, zones: { ...item.zones } })),
+    items: state.items.map((item) => ({
+      ...item,
+      zones: { ...item.zones },
+      gear: item.gear.map((g) => ({ ...g })),
+    })),
+    smallIntestineGear: state.smallIntestineGear.map((t) => ({
+      transitPct: t.transitPct,
+      item: { ...t.item },
+    })),
     colonRemains: state.colonRemains.map((r) => ({ ...r })),
+    colonGear: state.colonGear.map((g) => ({ ...g })),
     pendingActions: state.pendingActions.map((a) => ({ ...a })),
     recentEvents: [...state.recentEvents],
   }

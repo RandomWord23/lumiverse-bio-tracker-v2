@@ -1,5 +1,24 @@
 export type Organ = 'stomach' | 'womb' | 'balls'
-export type ItemType = 'Food' | 'Drink' | 'Prey' | 'Fluid'
+export type ItemType = 'Food' | 'Drink' | 'Prey' | 'Object' | 'Fluid'
+export type GearMaterial = 'cloth' | 'leather' | 'metal' | 'plastic' | 'silicone' | 'magic'
+export type GearZone = 'head' | 'torso' | 'legs' | 'accessory' | 'internal'
+
+export interface GearItem {
+  id: string
+  name: string
+  material: GearMaterial
+  zone: GearZone
+  /** Health / integrity 0..100%. Only degrades in the stomach, NEVER in intestines/colon. */
+  integrity: number
+  /** Volume in liters (small, e.g. 0.1L ring, 0.4L shirt, 1.5L armor). */
+  volume: number
+}
+
+export interface TransitingGear {
+  item: GearItem
+  /** Transit progress 0..100% through the small intestine toward the colon. */
+  transitPct: number
+}
 export type Willingness = 'eager' | 'willing' | 'reluctant' | 'fighting'
 export type EntryOrientation = 'head-first' | 'feet-first'
 export type StackDepth = 'bottom' | 'middle' | 'top'
@@ -63,8 +82,11 @@ export interface OrganItem {
   stamina: number
   /** Personal breath reserve 0..100 (drops fast when headSubmerged or oxygen=0). */
   breath: number
-  /** Clothing/armor integrity 0..100 (acid chews through gear first). */
-  gearIntegrity: number
+  /** Individual clothing/equipment items worn or carried by this prey. */
+  gear: GearItem[]
+  /** Material & zone when this item itself is a standalone swallowed Object. */
+  material?: GearMaterial
+  zone?: GearZone
   /** Auto-derived zone integrity 0..100. */
   zones: PreyZones
   /** Current morale label (derived). */
@@ -150,10 +172,12 @@ export interface BioState {
 
   // ── Small Intestine (Stage 2: Drain & Absorption) ──
   smallIntestineL: number
+  smallIntestineGear: TransitingGear[]
 
   // ── Colon / Large Intestine (Stage 3: Holding) ──
   colonWasteL: number
   colonRemains: ColonRemains[]
+  colonGear: GearItem[]
 
   // ── Optional Extra Organs ──
   wombCapacity: number
@@ -187,6 +211,14 @@ export interface BellyTelemetry {
   loudnessLabel: string
 }
 
+export interface PatchGearInput {
+  name: string
+  material?: GearMaterial
+  zone?: GearZone
+  integrity?: number
+  volume?: number
+}
+
 export interface PatchAddItem {
   organ: Organ
   name: string
@@ -198,7 +230,9 @@ export interface PatchAddItem {
   entry?: EntryOrientation
   depth?: StackDepth
   stamina?: number
-  gearIntegrity?: number
+  material?: GearMaterial
+  zone?: GearZone
+  gear?: PatchGearInput[]
   remainsFraction?: number
   hold?: boolean
   heightCm?: number
@@ -222,7 +256,8 @@ export interface PatchUpdateItem {
   entry?: EntryOrientation
   depth?: StackDepth
   stamina?: number
-  gearIntegrity?: number
+  addGear?: PatchGearInput[]
+  removeGear?: string[]
   hold?: boolean
   heightCm?: number
   build?: string

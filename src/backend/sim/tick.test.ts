@@ -114,3 +114,45 @@ test('womb absorption only runs when unbirthEngine is enabled', () => {
   onSettings.unbirthEngine = true
   assert.ok(runTick(withPrey, '16:00', onSettings).state.items[0].progress > 0)
 })
+
+test('individual gear degrades only in stomach, detaches at 100%, and transits intestines with locked health', () => {
+  const settings = createDefaultSettings()
+  settings.digestionSpeed = 2.0
+  const base = createDefaultState()
+  base.acid = 85
+
+  const { state: withGearedPrey } = applyPatch(base, {
+    add: [
+      {
+        organ: 'stomach',
+        name: 'Scout',
+        type: 'Prey',
+        weightKg: 40,
+        gear: [
+          { name: 'Cotton Shirt', material: 'cloth', zone: 'torso' },
+          { name: 'Silicone Toy', material: 'silicone', zone: 'internal' },
+          { name: 'Silver Ring', material: 'metal', zone: 'accessory' },
+        ],
+      },
+    ],
+  })
+
+  // Step 1: 6h -> prey fully liquefied, cloth dissolved, silicone + ring detached into smallIntestineGear
+  const afterStomach = runTick(withGearedPrey, '18:00', settings)
+  assert.equal(afterStomach.state.items.length, 0)
+  const transiting = afterStomach.state.smallIntestineGear
+  assert.ok(transiting.some((t) => t.item.name === 'Silicone Toy' && t.item.integrity === 100))
+  assert.ok(transiting.some((t) => t.item.name === 'Silver Ring' && t.item.integrity >= 95))
+  assert.ok(!transiting.some((t) => t.item.name === 'Cotton Shirt')) // cloth dissolved in stomach!
+
+  const ringHpBeforeTransit = transiting.find((t) => t.item.name === 'Silver Ring')!.item.integrity
+
+  // Step 2: 5h later -> items reach colon with ZERO further health loss in intestines!
+  const afterTransit = runTick(afterStomach.state, '23:00', settings)
+  assert.equal(afterTransit.state.smallIntestineGear.length, 0)
+  const colonRing = afterTransit.state.colonGear.find((g) => g.name === 'Silver Ring')
+  const colonToy = afterTransit.state.colonGear.find((g) => g.name === 'Silicone Toy')
+  assert.ok(colonRing)
+  assert.equal(colonRing.integrity, ringHpBeforeTransit)
+  assert.equal(colonToy?.integrity, 100)
+})
