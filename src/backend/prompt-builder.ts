@@ -2,7 +2,7 @@ import basePrompt from '../prompts/base.txt'
 import toolsPrompt from '../prompts/protocol-tools.txt'
 import jsonPrompt from '../prompts/protocol-json.txt'
 import organsPrompt from '../prompts/organs.txt'
-import { switchActiveActor } from '../shared/defaults.ts'
+import { formatEuCup, switchActiveActor } from '../shared/defaults.ts'
 import { computeBellyTelemetry } from '../shared/telemetry.ts'
 import type { BioSettings, BioState, Organ, OrganItem } from '../shared/schema'
 
@@ -66,8 +66,9 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
 
   const charName = state.character.name || 'Character'
   const speciesStr = state.character.species ? ` ${state.character.species}` : ''
+  const bustLabel = formatEuCup(state.character.breastSize).full
   lines.push(
-    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
+    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
   lines.push(
     `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,

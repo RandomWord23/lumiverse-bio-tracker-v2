@@ -256,6 +256,28 @@ function clockDelta(oldClock, newClock) {
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
+var EU_CUP_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+function formatEuCup(size) {
+  const v = Math.max(0, Number.isFinite(size) ? size : 0);
+  if (v < 0.25) return { cup: "Flat", cue: "Flat chest", full: "Flat" };
+  if (v < 0.72) return { cup: "AA", cue: "Very small", full: "AA (Very small)" };
+  if (v >= 13.7) return { cup: "Hyper", cue: "Oversized", full: "Hyper (Oversized)" };
+  const nearest = Math.max(1, Math.min(EU_CUP_LETTERS.length, Math.round(v)));
+  const letter = EU_CUP_LETTERS[nearest - 1];
+  const diff = v - nearest;
+  const suffix = diff <= -0.22 ? "-" : diff >= 0.22 ? "+" : "";
+  const cup = `${letter}${suffix}`;
+  let cue = "Enormous";
+  if (nearest === 1) cue = "Small / palm-sized";
+  else if (nearest === 2) cue = "Modest / orange-sized";
+  else if (nearest === 3) cue = "Medium / full handful";
+  else if (nearest === 4) cue = "Full / grapefruit-sized";
+  else if (nearest === 5) cue = "Large / heavy";
+  else if (nearest === 6) cue = "Very large / busty";
+  else if (nearest === 7) cue = "Huge / cantaloupe-sized";
+  else if (nearest <= 10) cue = "Massive / melon-sized";
+  return { cup, cue, full: `${cup} (${cue})` };
+}
 
 // src/shared/skin-tones.ts
 var SKIN_TONE_PRESETS = {
@@ -2840,11 +2862,12 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
           ]),
           h("div", { className: "bt2-stat-tile" }, [
             h("div", { className: "bt2-stat-label", text: "Hips" }),
-            h("div", { className: "bt2-stat-value", text: `${c.hipSize}` })
+            h("div", { className: "bt2-stat-value", text: `${c.hipSize} cm` })
           ]),
           h("div", { className: "bt2-stat-tile" }, [
-            h("div", { className: "bt2-stat-label", text: "Breasts" }),
-            h("div", { className: "bt2-stat-value", text: `${c.breastSize}` })
+            h("div", { className: "bt2-stat-label", text: "Bust (EU)" }),
+            h("div", { className: "bt2-stat-value", text: formatEuCup(c.breastSize).cup }),
+            h("div", { className: "bt2-empty", text: formatEuCup(c.breastSize).cue })
           ])
         ]),
         progressBar(
@@ -2950,8 +2973,13 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
         h("div", { className: "bt2-grid-2" }, [
           statTileInput("Height (cm)", c.heightCm, 1, (heightCm) => updateChar({ heightCm })),
           statTileInput("Weight (kg)", c.weightKg, 0.5, (weightKg) => updateChar({ weightKg: Math.max(1, weightKg) })),
-          statTileInput("Hips", c.hipSize, 0.5, (hipSize) => updateChar({ hipSize })),
-          statTileInput("Breasts", c.breastSize, 0.1, (breastSize) => updateChar({ breastSize }))
+          statTileInput("Hips (cm)", c.hipSize, 0.5, (hipSize) => updateChar({ hipSize })),
+          statTileInput(
+            `Bust (${formatEuCup(c.breastSize).cup})`,
+            c.breastSize,
+            0.25,
+            (breastSize) => updateChar({ breastSize: Math.max(0, breastSize) })
+          )
         ]),
         segmentedControl(
           [

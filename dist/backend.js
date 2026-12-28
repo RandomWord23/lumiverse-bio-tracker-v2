@@ -311,6 +311,28 @@ function clockDelta(oldClock, newClock) {
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
+var EU_CUP_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+function formatEuCup(size) {
+  const v = Math.max(0, Number.isFinite(size) ? size : 0);
+  if (v < 0.25) return { cup: "Flat", cue: "Flat chest", full: "Flat" };
+  if (v < 0.72) return { cup: "AA", cue: "Very small", full: "AA (Very small)" };
+  if (v >= 13.7) return { cup: "Hyper", cue: "Oversized", full: "Hyper (Oversized)" };
+  const nearest = Math.max(1, Math.min(EU_CUP_LETTERS.length, Math.round(v)));
+  const letter = EU_CUP_LETTERS[nearest - 1];
+  const diff = v - nearest;
+  const suffix = diff <= -0.22 ? "-" : diff >= 0.22 ? "+" : "";
+  const cup = `${letter}${suffix}`;
+  let cue = "Enormous";
+  if (nearest === 1) cue = "Small / palm-sized";
+  else if (nearest === 2) cue = "Modest / orange-sized";
+  else if (nearest === 3) cue = "Medium / full handful";
+  else if (nearest === 4) cue = "Full / grapefruit-sized";
+  else if (nearest === 5) cue = "Large / heavy";
+  else if (nearest === 6) cue = "Very large / busty";
+  else if (nearest === 7) cue = "Huge / cantaloupe-sized";
+  else if (nearest <= 10) cue = "Massive / melon-sized";
+  return { cup, cue, full: `${cup} (${cue})` };
+}
 
 // src/backend/patch.ts
 var VALID_ORGANS = /* @__PURE__ */ new Set(["stomach", "womb", "balls"]);
@@ -879,8 +901,9 @@ function buildCompactPrompt(state, settings) {
   const lines = [base_default.trim()];
   const charName = state.character.name || "Character";
   const speciesStr = state.character.species ? ` ${state.character.species}` : "";
+  const bustLabel = formatEuCup(state.character.breastSize).full;
   lines.push(
-    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
   lines.push(
     `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`

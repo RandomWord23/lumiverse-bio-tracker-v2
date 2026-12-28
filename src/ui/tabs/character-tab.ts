@@ -1,4 +1,4 @@
-import { getStomachCapacity, removeNpcActor } from '../../shared/defaults.ts'
+import { formatEuCup, getStomachCapacity, removeNpcActor } from '../../shared/defaults.ts'
 import { SKIN_TONE_PRESETS } from '../../shared/skin-tones.ts'
 import { computeBellyTelemetry } from '../../shared/telemetry.ts'
 import type { BioSettings, BioState, GrowthProfile, SkinTonePreset } from '../../shared/schema'
@@ -99,11 +99,12 @@ export function renderCharacterTab(
           ]),
           h('div', { className: 'bt2-stat-tile' }, [
             h('div', { className: 'bt2-stat-label', text: 'Hips' }),
-            h('div', { className: 'bt2-stat-value', text: `${c.hipSize}` }),
+            h('div', { className: 'bt2-stat-value', text: `${c.hipSize} cm` }),
           ]),
           h('div', { className: 'bt2-stat-tile' }, [
-            h('div', { className: 'bt2-stat-label', text: 'Breasts' }),
-            h('div', { className: 'bt2-stat-value', text: `${c.breastSize}` }),
+            h('div', { className: 'bt2-stat-label', text: 'Bust (EU)' }),
+            h('div', { className: 'bt2-stat-value', text: formatEuCup(c.breastSize).cup }),
+            h('div', { className: 'bt2-empty', text: formatEuCup(c.breastSize).cue }),
           ]),
         ]),
         progressBar(
@@ -215,8 +216,10 @@ export function renderCharacterTab(
         h('div', { className: 'bt2-grid-2' }, [
           statTileInput('Height (cm)', c.heightCm, 1, (heightCm) => updateChar({ heightCm })),
           statTileInput('Weight (kg)', c.weightKg, 0.5, (weightKg) => updateChar({ weightKg: Math.max(1, weightKg) })),
-          statTileInput('Hips', c.hipSize, 0.5, (hipSize) => updateChar({ hipSize })),
-          statTileInput('Breasts', c.breastSize, 0.1, (breastSize) => updateChar({ breastSize })),
+          statTileInput('Hips (cm)', c.hipSize, 0.5, (hipSize) => updateChar({ hipSize })),
+          statTileInput(`Bust (${formatEuCup(c.breastSize).cup})`, c.breastSize, 0.25, (breastSize) =>
+            updateChar({ breastSize: Math.max(0, breastSize) }),
+          ),
         ]),
         segmentedControl<GrowthProfile>(
           [

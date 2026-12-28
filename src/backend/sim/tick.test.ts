@@ -4,6 +4,7 @@ import {
   addNpcActor,
   createDefaultSettings,
   createDefaultState,
+  formatEuCup,
   getStomachCapacity,
   switchActiveActor,
 } from '../../shared/defaults.ts'
@@ -189,4 +190,12 @@ test('multi-character NPC roster supports independent stomachs, actor targeting,
   // Skin palette resolver works for presets and custom hex
   assert.equal(resolveSkinPalette('warm').length, 5)
   assert.equal(resolveSkinPalette('custom', '#88aacc').length, 5)
+
+  // EU cup formatter produces clear visual labels with +/- sub-steps
+  assert.equal(formatEuCup(0).cup, 'Flat')
+  assert.equal(formatEuCup(0.5).cup, 'AA')
+  assert.equal(formatEuCup(2).cup, 'B')
+  assert.equal(formatEuCup(2.35).cup, 'B+')
+  assert.equal(formatEuCup(2.75).cup, 'C-')
+  assert.equal(formatEuCup(3).cup, 'C')
 })
