@@ -1,0 +1,1 @@
+[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn—never rewrite the whole state.

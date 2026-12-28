@@ -1,0 +1,7 @@
+Update state by calling `bio_patch` once with only changed fields:
+- `time`: new "HH:MM" clock when story time advances
+- `add`: new items `{ organ, name, type?, volume, willingness? }` (volume in liters)
+- `update`: changed items `{ id, organ?, willingness?, stamina?, volume?, note? }`
+- `remove`: item IDs removed/released/regurgitated
+- `suppressing`: true/false if actively suppressing prey
+Do NOT emit XML or JSON patch tags in your reply when calling the tool.
