@@ -1,4 +1,74 @@
-import type { BioSettings, BioState, GearItem, OrganItem } from './schema'
+import type { ActorSlot, BioSettings, BioState, CharacterStats, GearItem, OrganItem } from './schema'
+
+export function createDefaultCharacter(name = ''): CharacterStats {
+  return {
+    name,
+    species: 'Human',
+    gender: '',
+    pronouns: '',
+    age: '',
+    skinTone: 'light',
+    hair: '',
+    eyes: '',
+    build: '',
+    features: '',
+    outfit: '',
+    heightCm: 165,
+    weightKg: 60,
+    breastSize: 2,
+    hipSize: 90,
+    growthProfile: 'balanced',
+    metabolismMult: 1.0,
+  }
+}
+
+export function createDefaultActor(id: string, role: 'player' | 'npc', name = ''): ActorSlot {
+  return {
+    id,
+    role,
+    inScene: true,
+    character: createDefaultCharacter(name),
+    activity: 'normal',
+    capacityRatio: 1.2,
+    acid: 25,
+    acidPotency: 1.0,
+    slurryL: 0,
+    gasL: 0,
+    airL: 2.0,
+    oxygenPct: 100,
+    alcoholBoost: 0,
+    indigestion: 0,
+    suppressing: false,
+    smallIntestineL: 0,
+    smallIntestineGear: [],
+    colonWasteL: 0,
+    colonRemains: [],
+    colonGear: [],
+    wombCapacity: 40.0,
+    ballsCapacity: 30.0,
+    ballsFluidL: 0,
+    totalDigestedVol: 0,
+    items: [],
+  }
+}
+
+export function cloneActor(a: ActorSlot): ActorSlot {
+  return {
+    ...a,
+    character: { ...a.character },
+    items: a.items.map((item) => ({
+      ...item,
+      zones: { ...item.zones },
+      gear: item.gear.map((g) => ({ ...g })),
+    })),
+    smallIntestineGear: a.smallIntestineGear.map((t) => ({
+      transitPct: t.transitPct,
+      item: { ...t.item },
+    })),
+    colonRemains: a.colonRemains.map((r) => ({ ...r })),
+    colonGear: a.colonGear.map((g) => ({ ...g })),
+  }
+}
 
 export function createDefaultSettings(): BioSettings {
   return {
@@ -27,91 +97,222 @@ export function createDefaultSettings(): BioSettings {
 }
 
 export function createDefaultState(): BioState {
+  const player = createDefaultActor('player', 'player', '')
   return {
     version: 2,
     time: '12:00',
     turn: 0,
-    character: {
-      name: '',
-      heightCm: 165,
-      weightKg: 60,
-      breastSize: 2,
-      hipSize: 90,
-    },
-    activity: 'normal',
-    capacityRatio: 1.2,
-    acid: 25,
-    acidPotency: 1.0,
-    slurryL: 0,
-    gasL: 0,
-    airL: 2.0,
-    oxygenPct: 100,
-    alcoholBoost: 0,
-    indigestion: 0,
-    suppressing: false,
-    smallIntestineL: 0,
-    smallIntestineGear: [],
-    colonWasteL: 0,
-    colonRemains: [],
-    colonGear: [],
-    wombCapacity: 40.0,
-    ballsCapacity: 30.0,
-    ballsFluidL: 0,
-    totalDigestedVol: 0,
-    items: [],
+    activeActorId: 'player',
+    actors: [cloneActor(player)],
+    ...extractActorFields(player),
     nextItemId: 1,
     pendingActions: [],
     recentEvents: [],
   }
 }
 
+function extractActorFields(a: ActorSlot) {
+  return {
+    character: { ...a.character },
+    activity: a.activity,
+    capacityRatio: a.capacityRatio,
+    acid: a.acid,
+    acidPotency: a.acidPotency,
+    slurryL: a.slurryL,
+    gasL: a.gasL,
+    airL: a.airL,
+    oxygenPct: a.oxygenPct,
+    alcoholBoost: a.alcoholBoost,
+    indigestion: a.indigestion,
+    suppressing: a.suppressing,
+    smallIntestineL: a.smallIntestineL,
+    smallIntestineGear: a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct, item: { ...t.item } })),
+    colonWasteL: a.colonWasteL,
+    colonRemains: a.colonRemains.map((r) => ({ ...r })),
+    colonGear: a.colonGear.map((g) => ({ ...g })),
+    wombCapacity: a.wombCapacity,
+    ballsCapacity: a.ballsCapacity,
+    ballsFluidL: a.ballsFluidL,
+    totalDigestedVol: a.totalDigestedVol,
+    items: a.items.map((item) => ({
+      ...item,
+      zones: { ...item.zones },
+      gear: item.gear.map((g) => ({ ...g })),
+    })),
+  }
+}
+
+/** Write top-level active fields back into `state.actors[activeActorId]`. */
+export function syncActiveActorToRoster(state: BioState): BioState {
+  const next = cloneState(state)
+  const idx = next.actors.findIndex((a) => a.id === next.activeActorId)
+  const existing = idx !== -1 ? next.actors[idx] : createDefaultActor(next.activeActorId || 'player', 'player')
+  const updated: ActorSlot = {
+    ...existing,
+    ...extractActorFields({
+      ...existing,
+      character: next.character,
+      activity: next.activity,
+      capacityRatio: next.capacityRatio,
+      acid: next.acid,
+      acidPotency: next.acidPotency,
+      slurryL: next.slurryL,
+      gasL: next.gasL,
+      airL: next.airL,
+      oxygenPct: next.oxygenPct,
+      alcoholBoost: next.alcoholBoost,
+      indigestion: next.indigestion,
+      suppressing: next.suppressing,
+      smallIntestineL: next.smallIntestineL,
+      smallIntestineGear: next.smallIntestineGear,
+      colonWasteL: next.colonWasteL,
+      colonRemains: next.colonRemains,
+      colonGear: next.colonGear,
+      wombCapacity: next.wombCapacity,
+      ballsCapacity: next.ballsCapacity,
+      ballsFluidL: next.ballsFluidL,
+      totalDigestedVol: next.totalDigestedVol,
+      items: next.items,
+    }),
+  }
+  if (idx !== -1) next.actors[idx] = updated
+  else next.actors.unshift(updated)
+  return next
+}
+
+/** Switch the active character in `BioState`, saving current edits into `actors` first. */
+export function switchActiveActor(state: BioState, targetActorId: string): BioState {
+  const synced = syncActiveActorToRoster(state)
+  const target = synced.actors.find((a) => a.id === targetActorId)
+  if (!target) return synced
+  return {
+    ...synced,
+    activeActorId: target.id,
+    ...extractActorFields(target),
+  }
+}
+
+/** Add a new NPC to `state.actors` and switch to them. */
+export function addNpcActor(state: BioState, name: string): BioState {
+  const synced = syncActiveActorToRoster(state)
+  const id = `npc_${synced.nextItemId}`
+  const npc = createDefaultActor(id, 'npc', name.trim() || `NPC ${synced.actors.length}`)
+  synced.nextItemId += 1
+  synced.actors.push(npc)
+  return switchActiveActor(synced, id)
+}
+
+/** Remove an NPC (cannot remove 'player') and fall back to 'player' if active. */
+export function removeNpcActor(state: BioState, actorId: string): BioState {
+  if (actorId === 'player') return state
+  const synced = syncActiveActorToRoster(state)
+  synced.actors = synced.actors.filter((a) => a.id !== actorId)
+  if (synced.activeActorId === actorId) {
+    return switchActiveActor(synced, synced.actors[0]?.id ?? 'player')
+  }
+  return synced
+}
+
 /** Stomach capacity derived directly from body weight (1 kg ≈ 1 L × capacityRatio). */
-export function getStomachCapacity(state: BioState): number {
+export function getStomachCapacity(state: Pick<BioState, 'character' | 'capacityRatio'>): number {
   const wt = Math.max(1, state.character.weightKg || 60)
   const ratio = Math.max(0.1, state.capacityRatio || 1.2)
   return Number((wt * ratio).toFixed(2))
 }
 
+function hydrateItems(rawItems: unknown): OrganItem[] {
+  if (!Array.isArray(rawItems)) return []
+  return rawItems.map((i) => ({
+    ...i,
+    initialVolume: typeof i.initialVolume === 'number' ? i.initialVolume : i.volume,
+    remainsFraction:
+      typeof i.remainsFraction === 'number' ? i.remainsFraction : i.type === 'Prey' ? 0.08 : 0,
+    effect: i.effect ?? 'none',
+    hold: Boolean(i.hold),
+    entry: i.entry ?? 'head-first',
+    depth: i.depth ?? 'middle',
+    submersion: typeof i.submersion === 'number' ? i.submersion : 0,
+    headSubmerged: Boolean(i.headSubmerged),
+    lifeState: i.lifeState ?? (i.type === 'Prey' ? 'alert' : 'dead'),
+    breath: typeof i.breath === 'number' ? i.breath : 100,
+    gear: Array.isArray(i.gear) ? i.gear.map((g: GearItem) => ({ ...g })) : [],
+    zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
+    morale: i.morale ?? (i.willingness === 'willing' || i.willingness === 'eager' ? 'Calm / Content' : 'Defiant'),
+  }))
+}
+
 export function hydrateState(raw: Partial<BioState> | undefined): BioState {
   const base = createDefaultState()
   if (!raw || raw.version !== 2) return base
-  const items: OrganItem[] = Array.isArray(raw.items)
-    ? raw.items.map((i) => ({
-        ...i,
-        initialVolume: typeof i.initialVolume === 'number' ? i.initialVolume : i.volume,
-        remainsFraction:
-          typeof i.remainsFraction === 'number'
-            ? i.remainsFraction
-            : i.type === 'Prey'
-              ? 0.08
-              : 0,
-        effect: i.effect ?? 'none',
-        hold: Boolean(i.hold),
-        entry: i.entry ?? 'head-first',
-        depth: i.depth ?? 'middle',
-        submersion: typeof i.submersion === 'number' ? i.submersion : 0,
-        headSubmerged: Boolean(i.headSubmerged),
-        lifeState: i.lifeState ?? (i.type === 'Prey' ? 'alert' : 'dead'),
-        breath: typeof i.breath === 'number' ? i.breath : 100,
-        gear: Array.isArray(i.gear) ? i.gear.map((g) => ({ ...g })) : [],
-        zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
-        morale: i.morale ?? (i.willingness === 'willing' || i.willingness === 'eager' ? 'Calm' : 'Defiant'),
-      }))
-    : []
 
-  return {
+  const character: CharacterStats = { ...createDefaultCharacter(), ...(raw.character ?? {}) }
+  const items = hydrateItems(raw.items)
+  const smallIntestineGear = Array.isArray(raw.smallIntestineGear)
+    ? raw.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } }))
+    : []
+  const colonRemains = Array.isArray(raw.colonRemains) ? raw.colonRemains.map((r) => ({ ...r })) : []
+  const colonGear = Array.isArray(raw.colonGear) ? raw.colonGear.map((g) => ({ ...g })) : []
+
+  const activeActorId = typeof raw.activeActorId === 'string' && raw.activeActorId ? raw.activeActorId : 'player'
+
+  let actors: ActorSlot[]
+  if (Array.isArray(raw.actors) && raw.actors.length > 0) {
+    actors = raw.actors.map((a) => ({
+      ...createDefaultActor(a.id || 'player', a.role === 'npc' ? 'npc' : 'player'),
+      ...a,
+      character: { ...createDefaultCharacter(), ...(a.character ?? {}) },
+      items: hydrateItems(a.items),
+      smallIntestineGear: Array.isArray(a.smallIntestineGear)
+        ? a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } }))
+        : [],
+      colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
+      colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : [],
+    }))
+  } else {
+    // Migrate single-character state seamlessly into actors[0]
+    actors = [
+      {
+        ...createDefaultActor('player', 'player'),
+        character,
+        activity: raw.activity ?? 'normal',
+        capacityRatio: raw.capacityRatio ?? 1.2,
+        acid: raw.acid ?? 25,
+        acidPotency: raw.acidPotency ?? 1.0,
+        slurryL: raw.slurryL ?? 0,
+        gasL: raw.gasL ?? 0,
+        airL: raw.airL ?? 2.0,
+        oxygenPct: raw.oxygenPct ?? 100,
+        alcoholBoost: raw.alcoholBoost ?? 0,
+        indigestion: raw.indigestion ?? 0,
+        suppressing: Boolean(raw.suppressing),
+        smallIntestineL: raw.smallIntestineL ?? 0,
+        smallIntestineGear,
+        colonWasteL: raw.colonWasteL ?? 0,
+        colonRemains,
+        colonGear,
+        wombCapacity: raw.wombCapacity ?? 40,
+        ballsCapacity: raw.ballsCapacity ?? 30,
+        ballsFluidL: raw.ballsFluidL ?? 0,
+        totalDigestedVol: raw.totalDigestedVol ?? 0,
+        items,
+      },
+    ]
+  }
+
+  const hydrated: BioState = {
     ...base,
     ...raw,
-    character: { ...base.character, ...(raw.character ?? {}) },
+    activeActorId,
+    actors,
+    character,
     items,
-    smallIntestineGear: Array.isArray(raw.smallIntestineGear)
-      ? raw.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } }))
-      : [],
-    colonRemains: Array.isArray(raw.colonRemains) ? raw.colonRemains.map((r) => ({ ...r })) : [],
-    colonGear: Array.isArray(raw.colonGear) ? raw.colonGear.map((g) => ({ ...g })) : [],
+    smallIntestineGear,
+    colonRemains,
+    colonGear,
     pendingActions: Array.isArray(raw.pendingActions) ? raw.pendingActions.map((a) => ({ ...a })) : [],
     recentEvents: Array.isArray(raw.recentEvents) ? [...raw.recentEvents] : [],
   }
+  return syncActiveActorToRoster(hydrated)
 }
 
 export function gearConditionLabel(item: GearItem): string {
@@ -130,6 +331,7 @@ export function cloneState(state: BioState): BioState {
   return {
     ...state,
     character: { ...state.character },
+    actors: state.actors.map(cloneActor),
     items: state.items.map((item) => ({
       ...item,
       zones: { ...item.zones },
@@ -146,7 +348,6 @@ export function cloneState(state: BioState): BioState {
   }
 }
 
-/** Parse "HH:MM" into decimal hours; returns null on invalid format. */
 export function parseClock(clock: string): number | null {
   const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(clock)
   if (!m) return null
@@ -158,7 +359,6 @@ export function parseClock(clock: string): number | null {
   return hh + mm / 60
 }
 
-/** Elapsed hours between two HH:MM clocks, wrapping across midnight (capped at 24h). */
 export function clockDelta(oldClock: string, newClock: string): number {
   const a = parseClock(oldClock)
   const b = parseClock(newClock)

@@ -39,12 +39,68 @@ export interface QueuedAction {
   volume?: number
 }
 
+export type SkinTonePreset =
+  | 'fair'
+  | 'light'
+  | 'warm'
+  | 'tan'
+  | 'olive'
+  | 'brown'
+  | 'deep'
+  | 'pale'
+  | 'custom'
+
+export type GrowthProfile = 'balanced' | 'pear' | 'bust' | 'all-around'
+
 export interface CharacterStats {
   name: string
+  species: string
+  gender: string
+  pronouns: string
+  age: string
+  skinTone: SkinTonePreset
+  skinCustomHex?: string
+  hair: string
+  eyes: string
+  build: string
+  features: string
+  outfit: string
   heightCm: number
   weightKg: number
   breastSize: number
   hipSize: number
+  growthProfile: GrowthProfile
+  /** Per-character digestion speed multiplier (default 1.0). */
+  metabolismMult: number
+}
+
+/** Per-character body & GI state snapshot stored for Player + each NPC. */
+export interface ActorSlot {
+  id: string
+  role: 'player' | 'npc'
+  inScene: boolean
+  character: CharacterStats
+  activity: ActivityLevel
+  capacityRatio: number
+  acid: number
+  acidPotency: number
+  slurryL: number
+  gasL: number
+  airL: number
+  oxygenPct: number
+  alcoholBoost: number
+  indigestion: number
+  suppressing: boolean
+  smallIntestineL: number
+  smallIntestineGear: TransitingGear[]
+  colonWasteL: number
+  colonRemains: ColonRemains[]
+  colonGear: GearItem[]
+  wombCapacity: number
+  ballsCapacity: number
+  ballsFluidL: number
+  totalDigestedVol: number
+  items: OrganItem[]
 }
 
 export interface PreyZones {
@@ -188,6 +244,10 @@ export interface BioState {
   totalDigestedVol: number
   items: OrganItem[]
   nextItemId: number
+  /** Active character ID in `actors` (default 'player'). */
+  activeActorId: string
+  /** Multi-character roster (Player + any NPCs). Top-level fields mirror the active actor. */
+  actors: ActorSlot[]
   /** Actions queued by the user in UI to be narrated & executed on next Generate. */
   pendingActions: QueuedAction[]
   /** Short log of recent engine events (capped). */
@@ -280,6 +340,8 @@ export interface PatchAction {
  * `<bio_patch>{...}</bio_patch>` inline JSON fallback.
  */
 export interface BioPatch {
+  /** Optional target character id or name (defaults to active character). */
+  actor?: string
   time?: string
   activity?: ActivityLevel
   character?: Partial<CharacterStats>

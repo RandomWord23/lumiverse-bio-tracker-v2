@@ -102,7 +102,8 @@ export function runGiPipeline(
   const events: TickEvent[] = []
   const cap = getStomachCapacity(state)
   const actMult = ACTIVITY_DIGEST_MULT[state.activity] ?? 1.0
-  const speedMult = clamp(settings.digestionSpeed || 1.0, 0.25, 5.0)
+  const metaMult = clamp(state.character.metabolismMult || 1.0, 0.25, 4.0)
+  const speedMult = clamp((settings.digestionSpeed || 1.0) * metaMult, 0.25, 6.0)
 
   // ── 1. Consumable effects & acid chemistry ──
   const stomachItems = state.items.filter((i) => i.organ === 'stomach')
@@ -383,9 +384,15 @@ export function runGiPipeline(
       const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1)
       const weightGain = Number((processed * retention).toFixed(3))
       if (weightGain > 0.001) {
+        const profile = state.character.growthProfile ?? 'balanced'
+        const hipMult = profile === 'pear' ? 0.55 : profile === 'all-around' ? 0.4 : profile === 'bust' ? 0.12 : 0.25
+        const bustMult = profile === 'bust' ? 0.28 : profile === 'all-around' ? 0.2 : profile === 'pear' ? 0.04 : 0.08
         state.character.weightKg = Number((state.character.weightKg + weightGain).toFixed(2))
-        state.character.hipSize = Number((state.character.hipSize + weightGain * 0.25).toFixed(2))
-        state.character.breastSize = Number((state.character.breastSize + weightGain * 0.08).toFixed(2))
+        state.character.hipSize = Number((state.character.hipSize + weightGain * hipMult).toFixed(2))
+        state.character.breastSize = Number((state.character.breastSize + weightGain * bustMult).toFixed(2))
+        if (profile === 'all-around') {
+          state.character.heightCm = Number((state.character.heightCm + weightGain * 0.04).toFixed(2))
+        }
         if (weightGain >= 0.05) {
           events.push({
             category: 'absorption',

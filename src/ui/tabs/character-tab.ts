@@ -1,105 +1,273 @@
-import { getStomachCapacity } from '../../shared/defaults.ts'
+import { getStomachCapacity, removeNpcActor } from '../../shared/defaults.ts'
+import { SKIN_TONE_PRESETS } from '../../shared/skin-tones.ts'
 import { computeBellyTelemetry } from '../../shared/telemetry.ts'
-import type { BioSettings, BioState } from '../../shared/schema'
-import { h, numberRow, progressBar, statTileInput } from '../components'
+import type { BioSettings, BioState, GrowthProfile, SkinTonePreset } from '../../shared/schema'
+import { h, numberRow, progressBar, segmentedControl, statTileInput, switchRow } from '../components'
+
+let isEditingChar = false
 
 export function renderCharacterTab(
   state: BioState,
   settings: BioSettings,
   onSaveState: (next: BioState) => void,
+  onRerender: () => void,
 ): HTMLElement {
   const wrap = h('div', { className: 'bt2-body' })
   const cap = getStomachCapacity(state)
   const t = computeBellyTelemetry(state)
+  const activeActor = state.actors.find((a) => a.id === state.activeActorId)
+  const isNpc = activeActor?.role === 'npc'
 
-  const nameInput = h('input', { className: 'bt2-input full' })
-  nameInput.type = 'text'
-  nameInput.placeholder = 'Character name'
-  nameInput.value = state.character.name
-  nameInput.addEventListener('change', () => {
-    onSaveState({ ...state, character: { ...state.character, name: nameInput.value.trim() } })
+  const updateChar = (patch: Partial<BioState['character']>) => {
+    onSaveState({ ...state, character: { ...state.character, ...patch } })
+  }
+
+  // Top action row: View / Edit toggle
+  const editBtn = h('button', {
+    className: isEditingChar ? 'bt2-btn primary' : 'bt2-btn',
+    text: isEditingChar ? '✓ Done' : '✏️ Edit Profile',
   })
-
-  const timeInput = h('input', { className: 'bt2-input' })
-  timeInput.type = 'text'
-  timeInput.value = state.time
-  timeInput.placeholder = 'HH:MM'
-  timeInput.style.width = '78px'
-  timeInput.style.textAlign = 'center'
-  timeInput.addEventListener('change', () => {
-    onSaveState({ ...state, time: timeInput.value.trim() })
+  editBtn.addEventListener('click', () => {
+    isEditingChar = !isEditingChar
+    onRerender()
   })
 
   wrap.append(
-    h('div', { className: 'bt2-card' }, [
-      h('div', { className: 'bt2-card-title', text: 'Identity & Clock' }),
-      nameInput,
-      h('div', { className: 'bt2-row' }, [
-        h('span', { className: 'bt2-row-label', text: '🕒 Story Time (HH:MM)' }),
-        timeInput,
-      ]),
-      h('div', { className: 'bt2-grid-2' }, [
-        h('div', { className: 'bt2-stat-tile' }, [
-          h('div', { className: 'bt2-stat-label', text: 'Turn' }),
-          h('div', { className: 'bt2-stat-value', text: `#${state.turn}` }),
-        ]),
-        h('div', { className: 'bt2-stat-tile' }, [
-          h('div', { className: 'bt2-stat-label', text: 'Total Absorbed' }),
-          h('div', { className: 'bt2-stat-value', text: `${state.totalDigestedVol.toFixed(1)}L` }),
-        ]),
-      ]),
+    h('div', { className: 'bt2-row' }, [
+      h('span', {
+        className: 'bt2-card-title',
+        text: isNpc ? '🎭 NPC Profile' : '👤 Player Character',
+      }),
+      editBtn,
     ]),
   )
 
-  wrap.append(
-    h('div', { className: 'bt2-card' }, [
-      h('div', { className: 'bt2-card-title', text: 'Body Measurements (1 kg ≈ 1 L)' }),
-      h('div', { className: 'bt2-grid-2' }, [
-        statTileInput('Height (cm)', state.character.heightCm, 1, (v) =>
-          onSaveState({ ...state, character: { ...state.character, heightCm: v } }),
+  if (!isEditingChar) {
+    // ── VIEW MODE (clean, phone-friendly, zero accidental keyboard popups) ──
+    const c = state.character
+    const idTags = h('div', { className: 'bt2-feel-tags' })
+    if (c.species) idTags.append(h('span', { className: 'bt2-feel-tag', text: c.species }))
+    if (c.gender) idTags.append(h('span', { className: 'bt2-feel-tag', text: c.gender }))
+    if (c.pronouns) idTags.append(h('span', { className: 'bt2-feel-tag', text: c.pronouns }))
+    if (c.age) idTags.append(h('span', { className: 'bt2-feel-tag', text: `Age ${c.age}` }))
+    idTags.append(h('span', { className: 'bt2-feel-tag', text: `Skin: ${c.skinTone}` }))
+    idTags.append(h('span', { className: 'bt2-feel-tag', text: `Growth: ${c.growthProfile}` }))
+
+    const profileCard = h('div', { className: 'bt2-card' }, [
+      h('div', { className: 'bt2-card-head' }, [
+        h('div', { className: 'bt2-title', text: c.name || (isNpc ? 'Unnamed NPC' : 'Unnamed Character') }),
+        h('span', { className: 'bt2-count-badge', text: `🕒 ${state.time}` }),
+      ]),
+      idTags,
+    ])
+
+    const infoLines: HTMLElement[] = []
+    if (c.hair) infoLines.push(h('div', { className: 'bt2-info-line' }, [h('span', { className: 'bt2-info-key', text: 'Hair' }), c.hair]))
+    if (c.eyes) infoLines.push(h('div', { className: 'bt2-info-line' }, [h('span', { className: 'bt2-info-key', text: 'Eyes' }), c.eyes]))
+    if (c.build) infoLines.push(h('div', { className: 'bt2-info-line' }, [h('span', { className: 'bt2-info-key', text: 'Build' }), c.build]))
+    if (c.features) infoLines.push(h('div', { className: 'bt2-info-line' }, [h('span', { className: 'bt2-info-key', text: 'Features' }), c.features]))
+    if (c.outfit) infoLines.push(h('div', { className: 'bt2-info-line' }, [h('span', { className: 'bt2-info-key', text: 'Outfit' }), c.outfit]))
+    if (infoLines.length > 0) {
+      profileCard.append(h('div', { className: 'bt2-info-block' }, infoLines))
+    }
+
+    if (isNpc && activeActor) {
+      profileCard.append(
+        switchRow('In current scene (included in prompt & ticks)', activeActor.inScene, (inScene) => {
+          onSaveState({
+            ...state,
+            actors: state.actors.map((a) => (a.id === activeActor.id ? { ...a, inScene } : a)),
+          })
+        }),
+      )
+    }
+
+    wrap.append(profileCard)
+
+    // Measurements readout tiles
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Measurements & Metabolism' }),
+        h('div', { className: 'bt2-grid-2' }, [
+          h('div', { className: 'bt2-stat-tile' }, [
+            h('div', { className: 'bt2-stat-label', text: 'Height' }),
+            h('div', { className: 'bt2-stat-value', text: `${c.heightCm} cm` }),
+          ]),
+          h('div', { className: 'bt2-stat-tile' }, [
+            h('div', { className: 'bt2-stat-label', text: 'Weight' }),
+            h('div', { className: 'bt2-stat-value', text: `${c.weightKg} kg` }),
+          ]),
+          h('div', { className: 'bt2-stat-tile' }, [
+            h('div', { className: 'bt2-stat-label', text: 'Hips' }),
+            h('div', { className: 'bt2-stat-value', text: `${c.hipSize}` }),
+          ]),
+          h('div', { className: 'bt2-stat-tile' }, [
+            h('div', { className: 'bt2-stat-label', text: 'Breasts' }),
+            h('div', { className: 'bt2-stat-value', text: `${c.breastSize}` }),
+          ]),
+        ]),
+        progressBar(
+          `Stomach (${state.capacityRatio}× wt · ${c.metabolismMult}× speed)`,
+          `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)}L`,
+          t.fillPct,
+          t.fillPct > 100 ? 'crit' : 'accent',
         ),
-        statTileInput('Weight (kg)', state.character.weightKg, 0.5, (v) =>
-          onSaveState({ ...state, character: { ...state.character, weightKg: Math.max(1, v) } }),
+        h('div', { className: 'bt2-grid-2' }, [
+          h('div', { className: 'bt2-stat-tile' }, [
+            h('div', { className: 'bt2-stat-label', text: 'Turn' }),
+            h('div', { className: 'bt2-stat-value', text: `#${state.turn}` }),
+          ]),
+          h('div', { className: 'bt2-stat-tile' }, [
+            h('div', { className: 'bt2-stat-label', text: 'Total Absorbed' }),
+            h('div', { className: 'bt2-stat-value', text: `${state.totalDigestedVol.toFixed(1)}L` }),
+          ]),
+        ]),
+      ]),
+    )
+  } else {
+    // ── EDIT MODE ──
+    const c = state.character
+    const textField = (label: string, val: string, placeholder: string, onCommit: (v: string) => void) => {
+      const inp = h('input', { className: 'bt2-input full' })
+      inp.value = val
+      inp.placeholder = placeholder
+      inp.addEventListener('change', () => onCommit(inp.value.trim()))
+      return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), inp])
+    }
+    const areaField = (label: string, val: string, placeholder: string, onCommit: (v: string) => void) => {
+      const ta = h('textarea', { className: 'bt2-textarea full' })
+      ta.rows = 2
+      ta.value = val
+      ta.placeholder = placeholder
+      ta.addEventListener('change', () => onCommit(ta.value.trim()))
+      return h('div', { className: 'bt2-mini-field' }, [h('span', { text: label }), ta])
+    }
+
+    const timeInput = h('input', { className: 'bt2-input' })
+    timeInput.value = state.time
+    timeInput.placeholder = 'HH:MM'
+    timeInput.style.width = '78px'
+    timeInput.style.textAlign = 'center'
+    timeInput.addEventListener('change', () => onSaveState({ ...state, time: timeInput.value.trim() }))
+
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Identity & Clock' }),
+        textField('Name', c.name, 'Character name', (name) => updateChar({ name })),
+        h('div', { className: 'bt2-grid-2' }, [
+          textField('Species', c.species, 'Human, Dragon...', (species) => updateChar({ species })),
+          textField('Age', c.age, 'e.g. 24', (age) => updateChar({ age })),
+        ]),
+        h('div', { className: 'bt2-grid-2' }, [
+          textField('Gender', c.gender, 'e.g. Female', (gender) => updateChar({ gender })),
+          textField('Pronouns', c.pronouns, 'e.g. she/her', (pronouns) => updateChar({ pronouns })),
+        ]),
+        h('div', { className: 'bt2-row' }, [
+          h('span', { className: 'bt2-row-label', text: '🕒 Story Time (HH:MM)' }),
+          timeInput,
+        ]),
+      ]),
+    )
+
+    // Skin Tone Swatches (live-hooks directly into Belly GFX!)
+    const swatchRow = h('div', { className: 'bt2-skin-grid' })
+    for (const [key, info] of Object.entries(SKIN_TONE_PRESETS) as [Exclude<SkinTonePreset, 'custom'>, typeof SKIN_TONE_PRESETS['light']][]) {
+      const sw = h('button', {
+        className: `bt2-swatch${c.skinTone === key ? ' active' : ''}`,
+        title: info.label,
+      })
+      sw.type = 'button'
+      sw.style.background = info.swatch
+      sw.addEventListener('click', () => updateChar({ skinTone: key }))
+      swatchRow.append(sw)
+    }
+    const customPicker = h('input')
+    customPicker.type = 'color'
+    customPicker.value = c.skinCustomHex || '#f0bc9e'
+    customPicker.title = 'Custom skin tone color'
+    customPicker.style.width = '28px'
+    customPicker.style.height = '28px'
+    customPicker.style.border = 'none'
+    customPicker.style.background = 'transparent'
+    customPicker.style.cursor = 'pointer'
+    customPicker.addEventListener('change', () =>
+      updateChar({ skinTone: 'custom', skinCustomHex: customPicker.value }),
+    )
+    swatchRow.append(customPicker)
+
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Skin Tone (updates Belly GFX) & Appearance' }),
+        swatchRow,
+        h('div', { className: 'bt2-grid-2' }, [
+          textField('Hair', c.hair, 'e.g. long auburn', (hair) => updateChar({ hair })),
+          textField('Eyes', c.eyes, 'e.g. amber', (eyes) => updateChar({ eyes })),
+        ]),
+        textField('Build', c.build, 'e.g. athletic, curvy', (build) => updateChar({ build })),
+        areaField('Features', c.features, 'Markings, tail, ears, scars...', (features) => updateChar({ features })),
+        areaField('Outfit', c.outfit, 'Current clothing...', (outfit) => updateChar({ outfit })),
+      ]),
+    )
+
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Measurements & Growth Profile' }),
+        h('div', { className: 'bt2-grid-2' }, [
+          statTileInput('Height (cm)', c.heightCm, 1, (heightCm) => updateChar({ heightCm })),
+          statTileInput('Weight (kg)', c.weightKg, 0.5, (weightKg) => updateChar({ weightKg: Math.max(1, weightKg) })),
+          statTileInput('Hips', c.hipSize, 0.5, (hipSize) => updateChar({ hipSize })),
+          statTileInput('Breasts', c.breastSize, 0.1, (breastSize) => updateChar({ breastSize })),
+        ]),
+        segmentedControl<GrowthProfile>(
+          [
+            { value: 'balanced', label: 'Balanced' },
+            { value: 'pear', label: 'Pear' },
+            { value: 'bust', label: 'Bust' },
+            { value: 'all-around', label: 'All' },
+          ],
+          c.growthProfile ?? 'balanced',
+          (growthProfile) => updateChar({ growthProfile }),
         ),
-        statTileInput('Hips', state.character.hipSize, 0.5, (v) =>
-          onSaveState({ ...state, character: { ...state.character, hipSize: v } }),
+        numberRow('Stomach ratio (× weight)', state.capacityRatio, 0.1, (v) =>
+          onSaveState({ ...state, capacityRatio: Math.max(0.1, v) }),
         ),
-        statTileInput('Breasts', state.character.breastSize, 0.1, (v) =>
-          onSaveState({ ...state, character: { ...state.character, breastSize: v } }),
+        numberRow('Metabolism speed (×)', c.metabolismMult ?? 1.0, 0.1, (v) =>
+          updateChar({ metabolismMult: Math.max(0.25, Math.min(4, v)) }),
         ),
       ]),
-    ]),
-  )
-
-  const capCard = h('div', { className: 'bt2-card' }, [
-    h('div', { className: 'bt2-card-title', text: 'Organ Capacities' }),
-    numberRow('Stomach ratio (× body wt)', state.capacityRatio, 0.1, (v) =>
-      onSaveState({ ...state, capacityRatio: Math.max(0.1, v) }),
-    ),
-    progressBar(
-      `Stomach (${cap.toFixed(1)}L max · Mobility ${t.mobilityPct}%)`,
-      `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)}L`,
-      t.fillPct,
-      t.fillPct > 100 ? 'crit' : 'accent',
-    ),
-  ])
-
-  if (settings.unbirthEngine) {
-    capCard.append(
-      numberRow('Womb capacity (L)', state.wombCapacity, 1, (v) =>
-        onSaveState({ ...state, wombCapacity: Math.max(1, v) }),
-      ),
     )
-  }
-  if (settings.cockVoreEngine) {
-    capCard.append(
-      numberRow('Balls capacity (L)', state.ballsCapacity, 1, (v) =>
-        onSaveState({ ...state, ballsCapacity: Math.max(1, v) }),
-      ),
-    )
-  }
 
-  wrap.append(capCard)
+    if (settings.unbirthEngine || settings.cockVoreEngine) {
+      const orgCard = h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Extra Organ Capacities (L)' }),
+      ])
+      if (settings.unbirthEngine) {
+        orgCard.append(
+          numberRow('Womb capacity (L)', state.wombCapacity, 1, (v) =>
+            onSaveState({ ...state, wombCapacity: Math.max(1, v) }),
+          ),
+        )
+      }
+      if (settings.cockVoreEngine) {
+        orgCard.append(
+          numberRow('Balls capacity (L)', state.ballsCapacity, 1, (v) =>
+            onSaveState({ ...state, ballsCapacity: Math.max(1, v) }),
+          ),
+        )
+      }
+      wrap.append(orgCard)
+    }
+
+    if (isNpc && activeActor) {
+      const delBtn = h('button', { className: 'bt2-btn danger full', text: `Delete NPC "${c.name || activeActor.id}"` })
+      delBtn.addEventListener('click', () => {
+        if (!confirm(`Delete NPC "${c.name || activeActor.id}"?`)) return
+        isEditingChar = false
+        onSaveState(removeNpcActor(state, activeActor.id))
+      })
+      wrap.append(delBtn)
+    }
+  }
 
   if (state.recentEvents.length > 0) {
     const list = h('div', { className: 'bt2-event-list' })

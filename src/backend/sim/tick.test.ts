@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDefaultSettings, createDefaultState, getStomachCapacity } from '../../shared/defaults.ts'
+import {
+  addNpcActor,
+  createDefaultSettings,
+  createDefaultState,
+  getStomachCapacity,
+  switchActiveActor,
+} from '../../shared/defaults.ts'
+import { resolveSkinPalette } from '../../shared/skin-tones.ts'
 import { computeBellyTelemetry } from '../../shared/telemetry.ts'
 import { applyPatch } from '../patch.ts'
 import { runTick } from './tick.ts'
@@ -155,4 +162,31 @@ test('individual gear degrades only in stomach, detaches at 100%, and transits i
   assert.ok(colonRing)
   assert.equal(colonRing.integrity, ringHpBeforeTransit)
   assert.equal(colonToy?.integrity, 100)
+})
+
+test('multi-character NPC roster supports independent stomachs, actor targeting, and skin palettes', () => {
+  const settings = createDefaultSettings()
+  let st = createDefaultState()
+  st.character.name = 'Player'
+  st = addNpcActor(st, 'Mira')
+  // Switch back to Player
+  st = switchActiveActor(st, 'player')
+  assert.equal(st.activeActorId, 'player')
+
+  // LLM targets Mira by name while Player is active
+  const { state: patched } = applyPatch(st, {
+    actor: 'Mira',
+    add: [{ organ: 'stomach', name: 'Cake', type: 'Food', weightKg: 10 }],
+  })
+  assert.equal(patched.activeActorId, 'player')
+  assert.equal(patched.items.length, 0) // Player stomach still empty
+
+  // Tick advances Mira in-scene automatically!
+  const ticked = runTick(patched, '15:00', settings)
+  const miraView = switchActiveActor(ticked.state, ticked.state.actors.find((a) => a.character.name === 'Mira')!.id)
+  assert.ok(miraView.slurryL > 0 || miraView.totalDigestedVol > 0)
+
+  // Skin palette resolver works for presets and custom hex
+  assert.equal(resolveSkinPalette('warm').length, 5)
+  assert.equal(resolveSkinPalette('custom', '#88aacc').length, 5)
 })

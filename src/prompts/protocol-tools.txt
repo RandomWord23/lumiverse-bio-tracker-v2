@@ -1,4 +1,5 @@
-Update state by calling `bio_patch` AT MOST ONCE per turn — combine ALL changes (`time`, `activity`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.
+Update state by calling `bio_patch` AT MOST ONCE per turn — combine ALL changes (`actor`, `time`, `activity`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.
+- `actor`: optional character id or name if updating an in-scene NPC (omit for active character)
 - `time`: new "HH:MM" clock when story time advances
 - `activity`: "resting"|"normal"|"active"|"strenuous"
 - `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg≈1L)

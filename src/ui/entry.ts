@@ -1,5 +1,12 @@
 import type { SpindleFrontendContext } from 'lumiverse-spindle-types'
-import { createDefaultSettings, createDefaultState } from '../shared/defaults.ts'
+import {
+  addNpcActor,
+  createDefaultSettings,
+  createDefaultState,
+  switchActiveActor,
+  syncActiveActorToRoster,
+} from '../shared/defaults.ts'
+import { resolveSkinPalette } from '../shared/skin-tones.ts'
 import { computeBellyTelemetry } from '../shared/telemetry.ts'
 import type {
   BackendToFrontendMessage,
@@ -30,6 +37,7 @@ export function setup(ctx: SpindleFrontendContext) {
   fab.style.opacity = String(settings.ui.btnOpacity)
 
   const titleEl = h('span', { className: 'bt2-title', text: 'Bio-Tracker' })
+  const rosterBar = h('div', { className: 'bt2-roster-bar' })
   const statusStrip = h('div', { className: 'bt2-status-strip' })
   const closeBtn = h('button', { className: 'bt2-close', text: '✕', title: 'Close' })
 
@@ -38,6 +46,7 @@ export function setup(ctx: SpindleFrontendContext) {
       h('div', { className: 'bt2-brand' }, [h('span', { className: 'bt2-brand-dot' }), titleEl]),
       closeBtn,
     ]),
+    rosterBar,
     statusStrip,
   ])
 
@@ -68,8 +77,43 @@ export function setup(ctx: SpindleFrontendContext) {
   const panel = h('div', {}, [header, tabBar, contentHost])
   panel.id = 'bt2-panel'
 
+  const applySkinVars = () => {
+    const stops = resolveSkinPalette(state.character.skinTone ?? 'light', state.character.skinCustomHex)
+    stops.forEach((col, i) => panel.style.setProperty(`--bt2-skin-${i}`, col))
+  }
+
   const updateHeader = () => {
-    titleEl.textContent = state.character.name ? state.character.name : 'Bio-Tracker'
+    applySkinVars()
+    const activeSlot = state.actors.find((a) => a.id === state.activeActorId)
+    const fallbackName = activeSlot?.role === 'npc' ? 'NPC' : 'Bio-Tracker'
+    titleEl.textContent = state.character.name ? state.character.name : fallbackName
+
+    // Multi-character switcher pills (Player + NPCs + "+ NPC")
+    rosterBar.innerHTML = ''
+    for (const actor of state.actors) {
+      const label = actor.character.name || (actor.role === 'player' ? 'You' : actor.id)
+      const badge = actor.role === 'npc' && !actor.inScene ? ' (off)' : ''
+      const pill = h('button', {
+        className: `bt2-actor-pill${actor.id === state.activeActorId ? ' active' : ''}`,
+        text: `${actor.role === 'player' ? '👤' : '🎭'} ${label}${badge}`,
+      })
+      pill.type = 'button'
+      pill.addEventListener('click', () => {
+        if (actor.id === state.activeActorId) return
+        saveState(switchActiveActor(state, actor.id))
+      })
+      rosterBar.append(pill)
+    }
+    const addNpcBtn = h('button', { className: 'bt2-actor-pill add', text: '+ NPC', title: 'Add an NPC tracker' })
+    addNpcBtn.type = 'button'
+    addNpcBtn.addEventListener('click', () => {
+      const npcName = prompt('New NPC name:')
+      if (npcName === null) return
+      activeTab = 'character'
+      saveState(addNpcActor(state, npcName))
+    })
+    rosterBar.append(addNpcBtn)
+
     const t = computeBellyTelemetry(state)
     const stomOver = t.fillPct > 100
     const indTone = state.indigestion >= 75 ? ' crit' : state.indigestion >= 40 ? ' warn' : ''
@@ -95,9 +139,9 @@ export function setup(ctx: SpindleFrontendContext) {
   }
 
   const saveState = (next: BioState) => {
-    state = next
+    state = syncActiveActorToRoster(next)
     render()
-    send({ type: 'UPDATE_STATE', state: next })
+    send({ type: 'UPDATE_STATE', state })
   }
 
   const saveSettings = (next: BioSettings) => {
@@ -129,7 +173,7 @@ export function setup(ctx: SpindleFrontendContext) {
     } else if (activeTab === 'contents') {
       nextBody = renderContentsTab(state, settings, saveState, render)
     } else if (activeTab === 'character') {
-      nextBody = renderCharacterTab(state, settings, saveState)
+      nextBody = renderCharacterTab(state, settings, saveState, render)
     } else {
       nextBody = renderSettingsTab(settings, saveSettings, previewUi, () =>
         send({ type: 'RESET_STATE' }),

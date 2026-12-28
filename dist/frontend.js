@@ -1,4 +1,71 @@
 // src/shared/defaults.ts
+function createDefaultCharacter(name = "") {
+  return {
+    name,
+    species: "Human",
+    gender: "",
+    pronouns: "",
+    age: "",
+    skinTone: "light",
+    hair: "",
+    eyes: "",
+    build: "",
+    features: "",
+    outfit: "",
+    heightCm: 165,
+    weightKg: 60,
+    breastSize: 2,
+    hipSize: 90,
+    growthProfile: "balanced",
+    metabolismMult: 1
+  };
+}
+function createDefaultActor(id, role, name = "") {
+  return {
+    id,
+    role,
+    inScene: true,
+    character: createDefaultCharacter(name),
+    activity: "normal",
+    capacityRatio: 1.2,
+    acid: 25,
+    acidPotency: 1,
+    slurryL: 0,
+    gasL: 0,
+    airL: 2,
+    oxygenPct: 100,
+    alcoholBoost: 0,
+    indigestion: 0,
+    suppressing: false,
+    smallIntestineL: 0,
+    smallIntestineGear: [],
+    colonWasteL: 0,
+    colonRemains: [],
+    colonGear: [],
+    wombCapacity: 40,
+    ballsCapacity: 30,
+    ballsFluidL: 0,
+    totalDigestedVol: 0,
+    items: []
+  };
+}
+function cloneActor(a) {
+  return {
+    ...a,
+    character: { ...a.character },
+    items: a.items.map((item) => ({
+      ...item,
+      zones: { ...item.zones },
+      gear: item.gear.map((g) => ({ ...g }))
+    })),
+    smallIntestineGear: a.smallIntestineGear.map((t) => ({
+      transitPct: t.transitPct,
+      item: { ...t.item }
+    })),
+    colonRemains: a.colonRemains.map((r) => ({ ...r })),
+    colonGear: a.colonGear.map((g) => ({ ...g }))
+  };
+}
 function createDefaultSettings() {
   return {
     protocol: "auto",
@@ -25,42 +92,111 @@ function createDefaultSettings() {
   };
 }
 function createDefaultState() {
+  const player = createDefaultActor("player", "player", "");
   return {
     version: 2,
     time: "12:00",
     turn: 0,
-    character: {
-      name: "",
-      heightCm: 165,
-      weightKg: 60,
-      breastSize: 2,
-      hipSize: 90
-    },
-    activity: "normal",
-    capacityRatio: 1.2,
-    acid: 25,
-    acidPotency: 1,
-    slurryL: 0,
-    gasL: 0,
-    airL: 2,
-    oxygenPct: 100,
-    alcoholBoost: 0,
-    indigestion: 0,
-    suppressing: false,
-    smallIntestineL: 0,
-    smallIntestineGear: [],
-    colonWasteL: 0,
-    colonRemains: [],
-    colonGear: [],
-    wombCapacity: 40,
-    ballsCapacity: 30,
-    ballsFluidL: 0,
-    totalDigestedVol: 0,
-    items: [],
+    activeActorId: "player",
+    actors: [cloneActor(player)],
+    ...extractActorFields(player),
     nextItemId: 1,
     pendingActions: [],
     recentEvents: []
   };
+}
+function extractActorFields(a) {
+  return {
+    character: { ...a.character },
+    activity: a.activity,
+    capacityRatio: a.capacityRatio,
+    acid: a.acid,
+    acidPotency: a.acidPotency,
+    slurryL: a.slurryL,
+    gasL: a.gasL,
+    airL: a.airL,
+    oxygenPct: a.oxygenPct,
+    alcoholBoost: a.alcoholBoost,
+    indigestion: a.indigestion,
+    suppressing: a.suppressing,
+    smallIntestineL: a.smallIntestineL,
+    smallIntestineGear: a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct, item: { ...t.item } })),
+    colonWasteL: a.colonWasteL,
+    colonRemains: a.colonRemains.map((r) => ({ ...r })),
+    colonGear: a.colonGear.map((g) => ({ ...g })),
+    wombCapacity: a.wombCapacity,
+    ballsCapacity: a.ballsCapacity,
+    ballsFluidL: a.ballsFluidL,
+    totalDigestedVol: a.totalDigestedVol,
+    items: a.items.map((item) => ({
+      ...item,
+      zones: { ...item.zones },
+      gear: item.gear.map((g) => ({ ...g }))
+    }))
+  };
+}
+function syncActiveActorToRoster(state) {
+  const next = cloneState(state);
+  const idx = next.actors.findIndex((a) => a.id === next.activeActorId);
+  const existing = idx !== -1 ? next.actors[idx] : createDefaultActor(next.activeActorId || "player", "player");
+  const updated = {
+    ...existing,
+    ...extractActorFields({
+      ...existing,
+      character: next.character,
+      activity: next.activity,
+      capacityRatio: next.capacityRatio,
+      acid: next.acid,
+      acidPotency: next.acidPotency,
+      slurryL: next.slurryL,
+      gasL: next.gasL,
+      airL: next.airL,
+      oxygenPct: next.oxygenPct,
+      alcoholBoost: next.alcoholBoost,
+      indigestion: next.indigestion,
+      suppressing: next.suppressing,
+      smallIntestineL: next.smallIntestineL,
+      smallIntestineGear: next.smallIntestineGear,
+      colonWasteL: next.colonWasteL,
+      colonRemains: next.colonRemains,
+      colonGear: next.colonGear,
+      wombCapacity: next.wombCapacity,
+      ballsCapacity: next.ballsCapacity,
+      ballsFluidL: next.ballsFluidL,
+      totalDigestedVol: next.totalDigestedVol,
+      items: next.items
+    })
+  };
+  if (idx !== -1) next.actors[idx] = updated;
+  else next.actors.unshift(updated);
+  return next;
+}
+function switchActiveActor(state, targetActorId) {
+  const synced = syncActiveActorToRoster(state);
+  const target = synced.actors.find((a) => a.id === targetActorId);
+  if (!target) return synced;
+  return {
+    ...synced,
+    activeActorId: target.id,
+    ...extractActorFields(target)
+  };
+}
+function addNpcActor(state, name) {
+  const synced = syncActiveActorToRoster(state);
+  const id = `npc_${synced.nextItemId}`;
+  const npc = createDefaultActor(id, "npc", name.trim() || `NPC ${synced.actors.length}`);
+  synced.nextItemId += 1;
+  synced.actors.push(npc);
+  return switchActiveActor(synced, id);
+}
+function removeNpcActor(state, actorId) {
+  if (actorId === "player") return state;
+  const synced = syncActiveActorToRoster(state);
+  synced.actors = synced.actors.filter((a) => a.id !== actorId);
+  if (synced.activeActorId === actorId) {
+    return switchActiveActor(synced, synced.actors[0]?.id ?? "player");
+  }
+  return synced;
 }
 function getStomachCapacity(state) {
   const wt = Math.max(1, state.character.weightKg || 60);
@@ -82,6 +218,7 @@ function cloneState(state) {
   return {
     ...state,
     character: { ...state.character },
+    actors: state.actors.map(cloneActor),
     items: state.items.map((item) => ({
       ...item,
       zones: { ...item.zones },
@@ -118,6 +255,50 @@ function clockDelta(oldClock, newClock) {
 }
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
+}
+
+// src/shared/skin-tones.ts
+var SKIN_TONE_PRESETS = {
+  fair: { label: "Fair", swatch: "#f7d5c4", stops: ["#fff0e6", "#f7d5c4", "#d8a48c", "#9c6650", "#6b3e2e"] },
+  light: { label: "Light", swatch: "#f0bc9e", stops: ["#ffe7d6", "#f0bc9e", "#c9886a", "#874d36", "#5c301f"] },
+  warm: { label: "Warm", swatch: "#dfa078", stops: ["#f7cfb0", "#dfa078", "#b5714c", "#7a4227", "#4f2614"] },
+  tan: { label: "Tan", swatch: "#c8865c", stops: ["#e6b18a", "#c8865c", "#9c5d39", "#69391f", "#422110"] },
+  olive: { label: "Olive", swatch: "#c79a6b", stops: ["#e8c499", "#c79a6b", "#966c44", "#634326", "#3d2815"] },
+  brown: { label: "Brown", swatch: "#8f593c", stops: ["#b57d5d", "#8f593c", "#693b24", "#472515", "#2b150b"] },
+  deep: { label: "Deep", swatch: "#593424", stops: ["#7d4e39", "#593424", "#3f2216", "#29140c", "#170a06"] },
+  pale: { label: "Pale", swatch: "#d6d4e6", stops: ["#f2f1fa", "#d6d4e6", "#a8a3bf", "#6d6785", "#423d57"] }
+};
+function hexToRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [n >> 16 & 255, n >> 8 & 255, n & 255];
+}
+function rgbToHex(r, g, b) {
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+function mix(rgb, target, amt) {
+  return rgbToHex(
+    rgb[0] + (target[0] - rgb[0]) * amt,
+    rgb[1] + (target[1] - rgb[1]) * amt,
+    rgb[2] + (target[2] - rgb[2]) * amt
+  );
+}
+function resolveSkinPalette(preset, customHex) {
+  if (preset === "custom" && customHex) {
+    const rgb = hexToRgb(customHex);
+    if (rgb) {
+      return [
+        mix(rgb, [255, 248, 242], 0.38),
+        rgbToHex(rgb[0], rgb[1], rgb[2]),
+        mix(rgb, [30, 15, 10], 0.24),
+        mix(rgb, [20, 8, 5], 0.52),
+        mix(rgb, [10, 4, 2], 0.72)
+      ];
+    }
+  }
+  return SKIN_TONE_PRESETS[preset === "custom" ? "light" : preset]?.stops ?? SKIN_TONE_PRESETS.light.stops;
 }
 
 // src/shared/telemetry.ts
@@ -1105,6 +1286,66 @@ var bioStyles = `
   to   { stroke-dashoffset: 0; }
 }
 
+/* Character Switcher Bar & Skin Tone Swatches */
+.bt2-roster-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+.bt2-roster-bar::-webkit-scrollbar { display: none; }
+.bt2-actor-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--bt2-surface, rgba(255,255,255,0.06));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.12));
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: all 0.15s ease;
+}
+.bt2-actor-pill:hover { opacity: 0.95; }
+.bt2-actor-pill.active {
+  opacity: 1;
+  color: #fff;
+  background: linear-gradient(135deg, var(--bt2-accent, #5b8def), var(--bt2-accent-2, #8b5cf6));
+  border-color: rgba(255,255,255,0.22);
+}
+.bt2-actor-pill.add {
+  border-style: dashed;
+  opacity: 0.78;
+}
+.bt2-skin-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+.bt2-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid rgba(255,255,255,0.2);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+.bt2-swatch:hover { transform: scale(1.1); }
+.bt2-swatch.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--bt2-accent, #5b8def);
+  transform: scale(1.12);
+}
+
 @media (max-width: 600px) {
   #bt2-panel {
     top: calc(env(safe-area-inset-top, 0px) + 8px);
@@ -1309,7 +1550,8 @@ function runGiPipeline(state, settings, elapsedHours) {
   const events = [];
   const cap = getStomachCapacity(state);
   const actMult = ACTIVITY_DIGEST_MULT[state.activity] ?? 1;
-  const speedMult = clamp(settings.digestionSpeed || 1, 0.25, 5);
+  const metaMult = clamp(state.character.metabolismMult || 1, 0.25, 4);
+  const speedMult = clamp((settings.digestionSpeed || 1) * metaMult, 0.25, 6);
   const stomachItems = state.items.filter((i) => i.organ === "stomach");
   let hasAlcohol = false;
   let hasSpicy = false;
@@ -1516,9 +1758,15 @@ function runGiPipeline(state, settings, elapsedHours) {
       const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1);
       const weightGain = Number((processed * retention).toFixed(3));
       if (weightGain > 1e-3) {
+        const profile = state.character.growthProfile ?? "balanced";
+        const hipMult = profile === "pear" ? 0.55 : profile === "all-around" ? 0.4 : profile === "bust" ? 0.12 : 0.25;
+        const bustMult = profile === "bust" ? 0.28 : profile === "all-around" ? 0.2 : profile === "pear" ? 0.04 : 0.08;
         state.character.weightKg = Number((state.character.weightKg + weightGain).toFixed(2));
-        state.character.hipSize = Number((state.character.hipSize + weightGain * 0.25).toFixed(2));
-        state.character.breastSize = Number((state.character.breastSize + weightGain * 0.08).toFixed(2));
+        state.character.hipSize = Number((state.character.hipSize + weightGain * hipMult).toFixed(2));
+        state.character.breastSize = Number((state.character.breastSize + weightGain * bustMult).toFixed(2));
+        if (profile === "all-around") {
+          state.character.heightCm = Number((state.character.heightCm + weightGain * 0.04).toFixed(2));
+        }
         if (weightGain >= 0.05) {
           events.push({
             category: "absorption",
@@ -1750,15 +1998,7 @@ function runStruggleAndVitality(state, elapsedHours) {
 }
 
 // src/backend/sim/tick.ts
-function runTick(inputState, newTime, settings, patchActions = []) {
-  const state = cloneState(inputState);
-  const events = [];
-  const elapsedHours = newTime ? clockDelta(state.time, newTime) : 0;
-  if (newTime) state.time = newTime;
-  state.turn += 1;
-  if (state.pendingActions.length > 0 || patchActions.length > 0) {
-    events.push(...runActions(state, state.pendingActions, patchActions));
-  }
+function tickSingleActive(state, elapsedHours, settings, events) {
   if (elapsedHours > 0) {
     if (settings.digestionEngine) {
       events.push(...runGiPipeline(state, settings, elapsedHours));
@@ -1771,6 +2011,33 @@ function runTick(inputState, newTime, settings, patchActions = []) {
     }
   } else {
     updateSubmersion(state);
+  }
+}
+function runTick(inputState, newTime, settings, patchActions = []) {
+  let state = syncActiveActorToRoster(cloneState(inputState));
+  const events = [];
+  const elapsedHours = newTime ? clockDelta(state.time, newTime) : 0;
+  if (newTime) state.time = newTime;
+  state.turn += 1;
+  if (state.pendingActions.length > 0 || patchActions.length > 0) {
+    events.push(...runActions(state, state.pendingActions, patchActions));
+  }
+  const primaryId = state.activeActorId;
+  tickSingleActive(state, elapsedHours, settings, events);
+  state = syncActiveActorToRoster(state);
+  if (elapsedHours > 0 && state.actors.length > 1) {
+    const otherIds = state.actors.filter((a) => a.id !== primaryId && a.inScene && (a.items.length > 0 || a.slurryL > 0 || a.smallIntestineL > 0)).map((a) => a.id);
+    for (const npcId of otherIds) {
+      state = switchActiveActor(state, npcId);
+      const npcEvents = [];
+      tickSingleActive(state, elapsedHours, settings, npcEvents);
+      const npcLabel = state.character.name || npcId;
+      for (const e of npcEvents) {
+        events.push({ category: e.category, message: `[${npcLabel}] ${e.message}` });
+      }
+      state = syncActiveActorToRoster(state);
+    }
+    state = switchActiveActor(state, primaryId);
   }
   if (events.length > 0) {
     state.recentEvents = [
@@ -2496,113 +2763,256 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
 }
 
 // src/ui/tabs/character-tab.ts
-function renderCharacterTab(state, settings, onSaveState) {
+var isEditingChar = false;
+function renderCharacterTab(state, settings, onSaveState, onRerender) {
   const wrap = h("div", { className: "bt2-body" });
   const cap = getStomachCapacity(state);
   const t = computeBellyTelemetry(state);
-  const nameInput = h("input", { className: "bt2-input full" });
-  nameInput.type = "text";
-  nameInput.placeholder = "Character name";
-  nameInput.value = state.character.name;
-  nameInput.addEventListener("change", () => {
-    onSaveState({ ...state, character: { ...state.character, name: nameInput.value.trim() } });
+  const activeActor = state.actors.find((a) => a.id === state.activeActorId);
+  const isNpc = activeActor?.role === "npc";
+  const updateChar = (patch) => {
+    onSaveState({ ...state, character: { ...state.character, ...patch } });
+  };
+  const editBtn = h("button", {
+    className: isEditingChar ? "bt2-btn primary" : "bt2-btn",
+    text: isEditingChar ? "\u2713 Done" : "\u270F\uFE0F Edit Profile"
   });
-  const timeInput = h("input", { className: "bt2-input" });
-  timeInput.type = "text";
-  timeInput.value = state.time;
-  timeInput.placeholder = "HH:MM";
-  timeInput.style.width = "78px";
-  timeInput.style.textAlign = "center";
-  timeInput.addEventListener("change", () => {
-    onSaveState({ ...state, time: timeInput.value.trim() });
+  editBtn.addEventListener("click", () => {
+    isEditingChar = !isEditingChar;
+    onRerender();
   });
   wrap.append(
-    h("div", { className: "bt2-card" }, [
-      h("div", { className: "bt2-card-title", text: "Identity & Clock" }),
-      nameInput,
-      h("div", { className: "bt2-row" }, [
-        h("span", { className: "bt2-row-label", text: "\u{1F552} Story Time (HH:MM)" }),
-        timeInput
+    h("div", { className: "bt2-row" }, [
+      h("span", {
+        className: "bt2-card-title",
+        text: isNpc ? "\u{1F3AD} NPC Profile" : "\u{1F464} Player Character"
+      }),
+      editBtn
+    ])
+  );
+  if (!isEditingChar) {
+    const c = state.character;
+    const idTags = h("div", { className: "bt2-feel-tags" });
+    if (c.species) idTags.append(h("span", { className: "bt2-feel-tag", text: c.species }));
+    if (c.gender) idTags.append(h("span", { className: "bt2-feel-tag", text: c.gender }));
+    if (c.pronouns) idTags.append(h("span", { className: "bt2-feel-tag", text: c.pronouns }));
+    if (c.age) idTags.append(h("span", { className: "bt2-feel-tag", text: `Age ${c.age}` }));
+    idTags.append(h("span", { className: "bt2-feel-tag", text: `Skin: ${c.skinTone}` }));
+    idTags.append(h("span", { className: "bt2-feel-tag", text: `Growth: ${c.growthProfile}` }));
+    const profileCard = h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-head" }, [
+        h("div", { className: "bt2-title", text: c.name || (isNpc ? "Unnamed NPC" : "Unnamed Character") }),
+        h("span", { className: "bt2-count-badge", text: `\u{1F552} ${state.time}` })
       ]),
-      h("div", { className: "bt2-grid-2" }, [
-        h("div", { className: "bt2-stat-tile" }, [
-          h("div", { className: "bt2-stat-label", text: "Turn" }),
-          h("div", { className: "bt2-stat-value", text: `#${state.turn}` })
+      idTags
+    ]);
+    const infoLines = [];
+    if (c.hair) infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Hair" }), c.hair]));
+    if (c.eyes) infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Eyes" }), c.eyes]));
+    if (c.build) infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Build" }), c.build]));
+    if (c.features) infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Features" }), c.features]));
+    if (c.outfit) infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Outfit" }), c.outfit]));
+    if (infoLines.length > 0) {
+      profileCard.append(h("div", { className: "bt2-info-block" }, infoLines));
+    }
+    if (isNpc && activeActor) {
+      profileCard.append(
+        switchRow("In current scene (included in prompt & ticks)", activeActor.inScene, (inScene) => {
+          onSaveState({
+            ...state,
+            actors: state.actors.map((a) => a.id === activeActor.id ? { ...a, inScene } : a)
+          });
+        })
+      );
+    }
+    wrap.append(profileCard);
+    wrap.append(
+      h("div", { className: "bt2-card" }, [
+        h("div", { className: "bt2-card-title", text: "Measurements & Metabolism" }),
+        h("div", { className: "bt2-grid-2" }, [
+          h("div", { className: "bt2-stat-tile" }, [
+            h("div", { className: "bt2-stat-label", text: "Height" }),
+            h("div", { className: "bt2-stat-value", text: `${c.heightCm} cm` })
+          ]),
+          h("div", { className: "bt2-stat-tile" }, [
+            h("div", { className: "bt2-stat-label", text: "Weight" }),
+            h("div", { className: "bt2-stat-value", text: `${c.weightKg} kg` })
+          ]),
+          h("div", { className: "bt2-stat-tile" }, [
+            h("div", { className: "bt2-stat-label", text: "Hips" }),
+            h("div", { className: "bt2-stat-value", text: `${c.hipSize}` })
+          ]),
+          h("div", { className: "bt2-stat-tile" }, [
+            h("div", { className: "bt2-stat-label", text: "Breasts" }),
+            h("div", { className: "bt2-stat-value", text: `${c.breastSize}` })
+          ])
         ]),
-        h("div", { className: "bt2-stat-tile" }, [
-          h("div", { className: "bt2-stat-label", text: "Total Absorbed" }),
-          h("div", { className: "bt2-stat-value", text: `${state.totalDigestedVol.toFixed(1)}L` })
+        progressBar(
+          `Stomach (${state.capacityRatio}\xD7 wt \xB7 ${c.metabolismMult}\xD7 speed)`,
+          `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)}L`,
+          t.fillPct,
+          t.fillPct > 100 ? "crit" : "accent"
+        ),
+        h("div", { className: "bt2-grid-2" }, [
+          h("div", { className: "bt2-stat-tile" }, [
+            h("div", { className: "bt2-stat-label", text: "Turn" }),
+            h("div", { className: "bt2-stat-value", text: `#${state.turn}` })
+          ]),
+          h("div", { className: "bt2-stat-tile" }, [
+            h("div", { className: "bt2-stat-label", text: "Total Absorbed" }),
+            h("div", { className: "bt2-stat-value", text: `${state.totalDigestedVol.toFixed(1)}L` })
+          ])
         ])
       ])
-    ])
-  );
-  wrap.append(
-    h("div", { className: "bt2-card" }, [
-      h("div", { className: "bt2-card-title", text: "Body Measurements (1 kg \u2248 1 L)" }),
-      h("div", { className: "bt2-grid-2" }, [
-        statTileInput(
-          "Height (cm)",
-          state.character.heightCm,
-          1,
-          (v) => onSaveState({ ...state, character: { ...state.character, heightCm: v } })
+    );
+  } else {
+    const c = state.character;
+    const textField = (label, val, placeholder, onCommit) => {
+      const inp = h("input", { className: "bt2-input full" });
+      inp.value = val;
+      inp.placeholder = placeholder;
+      inp.addEventListener("change", () => onCommit(inp.value.trim()));
+      return h("div", { className: "bt2-mini-field" }, [h("span", { text: label }), inp]);
+    };
+    const areaField = (label, val, placeholder, onCommit) => {
+      const ta = h("textarea", { className: "bt2-textarea full" });
+      ta.rows = 2;
+      ta.value = val;
+      ta.placeholder = placeholder;
+      ta.addEventListener("change", () => onCommit(ta.value.trim()));
+      return h("div", { className: "bt2-mini-field" }, [h("span", { text: label }), ta]);
+    };
+    const timeInput = h("input", { className: "bt2-input" });
+    timeInput.value = state.time;
+    timeInput.placeholder = "HH:MM";
+    timeInput.style.width = "78px";
+    timeInput.style.textAlign = "center";
+    timeInput.addEventListener("change", () => onSaveState({ ...state, time: timeInput.value.trim() }));
+    wrap.append(
+      h("div", { className: "bt2-card" }, [
+        h("div", { className: "bt2-card-title", text: "Identity & Clock" }),
+        textField("Name", c.name, "Character name", (name) => updateChar({ name })),
+        h("div", { className: "bt2-grid-2" }, [
+          textField("Species", c.species, "Human, Dragon...", (species) => updateChar({ species })),
+          textField("Age", c.age, "e.g. 24", (age) => updateChar({ age }))
+        ]),
+        h("div", { className: "bt2-grid-2" }, [
+          textField("Gender", c.gender, "e.g. Female", (gender) => updateChar({ gender })),
+          textField("Pronouns", c.pronouns, "e.g. she/her", (pronouns) => updateChar({ pronouns }))
+        ]),
+        h("div", { className: "bt2-row" }, [
+          h("span", { className: "bt2-row-label", text: "\u{1F552} Story Time (HH:MM)" }),
+          timeInput
+        ])
+      ])
+    );
+    const swatchRow = h("div", { className: "bt2-skin-grid" });
+    for (const [key, info] of Object.entries(SKIN_TONE_PRESETS)) {
+      const sw = h("button", {
+        className: `bt2-swatch${c.skinTone === key ? " active" : ""}`,
+        title: info.label
+      });
+      sw.type = "button";
+      sw.style.background = info.swatch;
+      sw.addEventListener("click", () => updateChar({ skinTone: key }));
+      swatchRow.append(sw);
+    }
+    const customPicker = h("input");
+    customPicker.type = "color";
+    customPicker.value = c.skinCustomHex || "#f0bc9e";
+    customPicker.title = "Custom skin tone color";
+    customPicker.style.width = "28px";
+    customPicker.style.height = "28px";
+    customPicker.style.border = "none";
+    customPicker.style.background = "transparent";
+    customPicker.style.cursor = "pointer";
+    customPicker.addEventListener(
+      "change",
+      () => updateChar({ skinTone: "custom", skinCustomHex: customPicker.value })
+    );
+    swatchRow.append(customPicker);
+    wrap.append(
+      h("div", { className: "bt2-card" }, [
+        h("div", { className: "bt2-card-title", text: "Skin Tone (updates Belly GFX) & Appearance" }),
+        swatchRow,
+        h("div", { className: "bt2-grid-2" }, [
+          textField("Hair", c.hair, "e.g. long auburn", (hair) => updateChar({ hair })),
+          textField("Eyes", c.eyes, "e.g. amber", (eyes) => updateChar({ eyes }))
+        ]),
+        textField("Build", c.build, "e.g. athletic, curvy", (build) => updateChar({ build })),
+        areaField("Features", c.features, "Markings, tail, ears, scars...", (features) => updateChar({ features })),
+        areaField("Outfit", c.outfit, "Current clothing...", (outfit) => updateChar({ outfit }))
+      ])
+    );
+    wrap.append(
+      h("div", { className: "bt2-card" }, [
+        h("div", { className: "bt2-card-title", text: "Measurements & Growth Profile" }),
+        h("div", { className: "bt2-grid-2" }, [
+          statTileInput("Height (cm)", c.heightCm, 1, (heightCm) => updateChar({ heightCm })),
+          statTileInput("Weight (kg)", c.weightKg, 0.5, (weightKg) => updateChar({ weightKg: Math.max(1, weightKg) })),
+          statTileInput("Hips", c.hipSize, 0.5, (hipSize) => updateChar({ hipSize })),
+          statTileInput("Breasts", c.breastSize, 0.1, (breastSize) => updateChar({ breastSize }))
+        ]),
+        segmentedControl(
+          [
+            { value: "balanced", label: "Balanced" },
+            { value: "pear", label: "Pear" },
+            { value: "bust", label: "Bust" },
+            { value: "all-around", label: "All" }
+          ],
+          c.growthProfile ?? "balanced",
+          (growthProfile) => updateChar({ growthProfile })
         ),
-        statTileInput(
-          "Weight (kg)",
-          state.character.weightKg,
-          0.5,
-          (v) => onSaveState({ ...state, character: { ...state.character, weightKg: Math.max(1, v) } })
-        ),
-        statTileInput(
-          "Hips",
-          state.character.hipSize,
-          0.5,
-          (v) => onSaveState({ ...state, character: { ...state.character, hipSize: v } })
-        ),
-        statTileInput(
-          "Breasts",
-          state.character.breastSize,
+        numberRow(
+          "Stomach ratio (\xD7 weight)",
+          state.capacityRatio,
           0.1,
-          (v) => onSaveState({ ...state, character: { ...state.character, breastSize: v } })
+          (v) => onSaveState({ ...state, capacityRatio: Math.max(0.1, v) })
+        ),
+        numberRow(
+          "Metabolism speed (\xD7)",
+          c.metabolismMult ?? 1,
+          0.1,
+          (v) => updateChar({ metabolismMult: Math.max(0.25, Math.min(4, v)) })
         )
       ])
-    ])
-  );
-  const capCard = h("div", { className: "bt2-card" }, [
-    h("div", { className: "bt2-card-title", text: "Organ Capacities" }),
-    numberRow(
-      "Stomach ratio (\xD7 body wt)",
-      state.capacityRatio,
-      0.1,
-      (v) => onSaveState({ ...state, capacityRatio: Math.max(0.1, v) })
-    ),
-    progressBar(
-      `Stomach (${cap.toFixed(1)}L max \xB7 Mobility ${t.mobilityPct}%)`,
-      `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)}L`,
-      t.fillPct,
-      t.fillPct > 100 ? "crit" : "accent"
-    )
-  ]);
-  if (settings.unbirthEngine) {
-    capCard.append(
-      numberRow(
-        "Womb capacity (L)",
-        state.wombCapacity,
-        1,
-        (v) => onSaveState({ ...state, wombCapacity: Math.max(1, v) })
-      )
     );
+    if (settings.unbirthEngine || settings.cockVoreEngine) {
+      const orgCard = h("div", { className: "bt2-card" }, [
+        h("div", { className: "bt2-card-title", text: "Extra Organ Capacities (L)" })
+      ]);
+      if (settings.unbirthEngine) {
+        orgCard.append(
+          numberRow(
+            "Womb capacity (L)",
+            state.wombCapacity,
+            1,
+            (v) => onSaveState({ ...state, wombCapacity: Math.max(1, v) })
+          )
+        );
+      }
+      if (settings.cockVoreEngine) {
+        orgCard.append(
+          numberRow(
+            "Balls capacity (L)",
+            state.ballsCapacity,
+            1,
+            (v) => onSaveState({ ...state, ballsCapacity: Math.max(1, v) })
+          )
+        );
+      }
+      wrap.append(orgCard);
+    }
+    if (isNpc && activeActor) {
+      const delBtn = h("button", { className: "bt2-btn danger full", text: `Delete NPC "${c.name || activeActor.id}"` });
+      delBtn.addEventListener("click", () => {
+        if (!confirm(`Delete NPC "${c.name || activeActor.id}"?`)) return;
+        isEditingChar = false;
+        onSaveState(removeNpcActor(state, activeActor.id));
+      });
+      wrap.append(delBtn);
+    }
   }
-  if (settings.cockVoreEngine) {
-    capCard.append(
-      numberRow(
-        "Balls capacity (L)",
-        state.ballsCapacity,
-        1,
-        (v) => onSaveState({ ...state, ballsCapacity: Math.max(1, v) })
-      )
-    );
-  }
-  wrap.append(capCard);
   if (state.recentEvents.length > 0) {
     const list = h("div", { className: "bt2-event-list" });
     for (const evt of state.recentEvents.slice(-6).reverse()) {
@@ -3291,6 +3701,7 @@ function setup(ctx) {
   fab.id = "bt2-fab";
   fab.style.opacity = String(settings.ui.btnOpacity);
   const titleEl = h("span", { className: "bt2-title", text: "Bio-Tracker" });
+  const rosterBar = h("div", { className: "bt2-roster-bar" });
   const statusStrip = h("div", { className: "bt2-status-strip" });
   const closeBtn = h("button", { className: "bt2-close", text: "\u2715", title: "Close" });
   const header = h("div", { className: "bt2-header" }, [
@@ -3298,6 +3709,7 @@ function setup(ctx) {
       h("div", { className: "bt2-brand" }, [h("span", { className: "bt2-brand-dot" }), titleEl]),
       closeBtn
     ]),
+    rosterBar,
     statusStrip
   ]);
   const tabBar = h("div", { className: "bt2-tabs" });
@@ -3324,8 +3736,39 @@ function setup(ctx) {
   contentHost.style.flex = "1";
   const panel = h("div", {}, [header, tabBar, contentHost]);
   panel.id = "bt2-panel";
+  const applySkinVars = () => {
+    const stops = resolveSkinPalette(state.character.skinTone ?? "light", state.character.skinCustomHex);
+    stops.forEach((col, i) => panel.style.setProperty(`--bt2-skin-${i}`, col));
+  };
   const updateHeader = () => {
-    titleEl.textContent = state.character.name ? state.character.name : "Bio-Tracker";
+    applySkinVars();
+    const activeSlot = state.actors.find((a) => a.id === state.activeActorId);
+    const fallbackName = activeSlot?.role === "npc" ? "NPC" : "Bio-Tracker";
+    titleEl.textContent = state.character.name ? state.character.name : fallbackName;
+    rosterBar.innerHTML = "";
+    for (const actor of state.actors) {
+      const label = actor.character.name || (actor.role === "player" ? "You" : actor.id);
+      const badge = actor.role === "npc" && !actor.inScene ? " (off)" : "";
+      const pill = h("button", {
+        className: `bt2-actor-pill${actor.id === state.activeActorId ? " active" : ""}`,
+        text: `${actor.role === "player" ? "\u{1F464}" : "\u{1F3AD}"} ${label}${badge}`
+      });
+      pill.type = "button";
+      pill.addEventListener("click", () => {
+        if (actor.id === state.activeActorId) return;
+        saveState(switchActiveActor(state, actor.id));
+      });
+      rosterBar.append(pill);
+    }
+    const addNpcBtn = h("button", { className: "bt2-actor-pill add", text: "+ NPC", title: "Add an NPC tracker" });
+    addNpcBtn.type = "button";
+    addNpcBtn.addEventListener("click", () => {
+      const npcName = prompt("New NPC name:");
+      if (npcName === null) return;
+      activeTab = "character";
+      saveState(addNpcActor(state, npcName));
+    });
+    rosterBar.append(addNpcBtn);
     const t = computeBellyTelemetry(state);
     const stomOver = t.fillPct > 100;
     const indTone = state.indigestion >= 75 ? " crit" : state.indigestion >= 40 ? " warn" : "";
@@ -3349,9 +3792,9 @@ function setup(ctx) {
     }
   };
   const saveState = (next) => {
-    state = next;
+    state = syncActiveActorToRoster(next);
     render();
-    send({ type: "UPDATE_STATE", state: next });
+    send({ type: "UPDATE_STATE", state });
   };
   const saveSettings = (next) => {
     settings = next;
@@ -3379,7 +3822,7 @@ function setup(ctx) {
     } else if (activeTab === "contents") {
       nextBody = renderContentsTab(state, settings, saveState, render);
     } else if (activeTab === "character") {
-      nextBody = renderCharacterTab(state, settings, saveState);
+      nextBody = renderCharacterTab(state, settings, saveState, render);
     } else {
       nextBody = renderSettingsTab(
         settings,

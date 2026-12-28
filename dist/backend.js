@@ -1,4 +1,71 @@
 // src/shared/defaults.ts
+function createDefaultCharacter(name = "") {
+  return {
+    name,
+    species: "Human",
+    gender: "",
+    pronouns: "",
+    age: "",
+    skinTone: "light",
+    hair: "",
+    eyes: "",
+    build: "",
+    features: "",
+    outfit: "",
+    heightCm: 165,
+    weightKg: 60,
+    breastSize: 2,
+    hipSize: 90,
+    growthProfile: "balanced",
+    metabolismMult: 1
+  };
+}
+function createDefaultActor(id, role, name = "") {
+  return {
+    id,
+    role,
+    inScene: true,
+    character: createDefaultCharacter(name),
+    activity: "normal",
+    capacityRatio: 1.2,
+    acid: 25,
+    acidPotency: 1,
+    slurryL: 0,
+    gasL: 0,
+    airL: 2,
+    oxygenPct: 100,
+    alcoholBoost: 0,
+    indigestion: 0,
+    suppressing: false,
+    smallIntestineL: 0,
+    smallIntestineGear: [],
+    colonWasteL: 0,
+    colonRemains: [],
+    colonGear: [],
+    wombCapacity: 40,
+    ballsCapacity: 30,
+    ballsFluidL: 0,
+    totalDigestedVol: 0,
+    items: []
+  };
+}
+function cloneActor(a) {
+  return {
+    ...a,
+    character: { ...a.character },
+    items: a.items.map((item) => ({
+      ...item,
+      zones: { ...item.zones },
+      gear: item.gear.map((g) => ({ ...g }))
+    })),
+    smallIntestineGear: a.smallIntestineGear.map((t) => ({
+      transitPct: t.transitPct,
+      item: { ...t.item }
+    })),
+    colonRemains: a.colonRemains.map((r) => ({ ...r })),
+    colonGear: a.colonGear.map((g) => ({ ...g }))
+  };
+}
 function createDefaultSettings() {
   return {
     protocol: "auto",
@@ -25,41 +92,93 @@ function createDefaultSettings() {
   };
 }
 function createDefaultState() {
+  const player = createDefaultActor("player", "player", "");
   return {
     version: 2,
     time: "12:00",
     turn: 0,
-    character: {
-      name: "",
-      heightCm: 165,
-      weightKg: 60,
-      breastSize: 2,
-      hipSize: 90
-    },
-    activity: "normal",
-    capacityRatio: 1.2,
-    acid: 25,
-    acidPotency: 1,
-    slurryL: 0,
-    gasL: 0,
-    airL: 2,
-    oxygenPct: 100,
-    alcoholBoost: 0,
-    indigestion: 0,
-    suppressing: false,
-    smallIntestineL: 0,
-    smallIntestineGear: [],
-    colonWasteL: 0,
-    colonRemains: [],
-    colonGear: [],
-    wombCapacity: 40,
-    ballsCapacity: 30,
-    ballsFluidL: 0,
-    totalDigestedVol: 0,
-    items: [],
+    activeActorId: "player",
+    actors: [cloneActor(player)],
+    ...extractActorFields(player),
     nextItemId: 1,
     pendingActions: [],
     recentEvents: []
+  };
+}
+function extractActorFields(a) {
+  return {
+    character: { ...a.character },
+    activity: a.activity,
+    capacityRatio: a.capacityRatio,
+    acid: a.acid,
+    acidPotency: a.acidPotency,
+    slurryL: a.slurryL,
+    gasL: a.gasL,
+    airL: a.airL,
+    oxygenPct: a.oxygenPct,
+    alcoholBoost: a.alcoholBoost,
+    indigestion: a.indigestion,
+    suppressing: a.suppressing,
+    smallIntestineL: a.smallIntestineL,
+    smallIntestineGear: a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct, item: { ...t.item } })),
+    colonWasteL: a.colonWasteL,
+    colonRemains: a.colonRemains.map((r) => ({ ...r })),
+    colonGear: a.colonGear.map((g) => ({ ...g })),
+    wombCapacity: a.wombCapacity,
+    ballsCapacity: a.ballsCapacity,
+    ballsFluidL: a.ballsFluidL,
+    totalDigestedVol: a.totalDigestedVol,
+    items: a.items.map((item) => ({
+      ...item,
+      zones: { ...item.zones },
+      gear: item.gear.map((g) => ({ ...g }))
+    }))
+  };
+}
+function syncActiveActorToRoster(state) {
+  const next = cloneState(state);
+  const idx = next.actors.findIndex((a) => a.id === next.activeActorId);
+  const existing = idx !== -1 ? next.actors[idx] : createDefaultActor(next.activeActorId || "player", "player");
+  const updated = {
+    ...existing,
+    ...extractActorFields({
+      ...existing,
+      character: next.character,
+      activity: next.activity,
+      capacityRatio: next.capacityRatio,
+      acid: next.acid,
+      acidPotency: next.acidPotency,
+      slurryL: next.slurryL,
+      gasL: next.gasL,
+      airL: next.airL,
+      oxygenPct: next.oxygenPct,
+      alcoholBoost: next.alcoholBoost,
+      indigestion: next.indigestion,
+      suppressing: next.suppressing,
+      smallIntestineL: next.smallIntestineL,
+      smallIntestineGear: next.smallIntestineGear,
+      colonWasteL: next.colonWasteL,
+      colonRemains: next.colonRemains,
+      colonGear: next.colonGear,
+      wombCapacity: next.wombCapacity,
+      ballsCapacity: next.ballsCapacity,
+      ballsFluidL: next.ballsFluidL,
+      totalDigestedVol: next.totalDigestedVol,
+      items: next.items
+    })
+  };
+  if (idx !== -1) next.actors[idx] = updated;
+  else next.actors.unshift(updated);
+  return next;
+}
+function switchActiveActor(state, targetActorId) {
+  const synced = syncActiveActorToRoster(state);
+  const target = synced.actors.find((a) => a.id === targetActorId);
+  if (!target) return synced;
+  return {
+    ...synced,
+    activeActorId: target.id,
+    ...extractActorFields(target)
   };
 }
 function getStomachCapacity(state) {
@@ -67,10 +186,9 @@ function getStomachCapacity(state) {
   const ratio = Math.max(0.1, state.capacityRatio || 1.2);
   return Number((wt * ratio).toFixed(2));
 }
-function hydrateState(raw) {
-  const base = createDefaultState();
-  if (!raw || raw.version !== 2) return base;
-  const items = Array.isArray(raw.items) ? raw.items.map((i) => ({
+function hydrateItems(rawItems) {
+  if (!Array.isArray(rawItems)) return [];
+  return rawItems.map((i) => ({
     ...i,
     initialVolume: typeof i.initialVolume === "number" ? i.initialVolume : i.volume,
     remainsFraction: typeof i.remainsFraction === "number" ? i.remainsFraction : i.type === "Prey" ? 0.08 : 0,
@@ -84,24 +202,78 @@ function hydrateState(raw) {
     breath: typeof i.breath === "number" ? i.breath : 100,
     gear: Array.isArray(i.gear) ? i.gear.map((g) => ({ ...g })) : [],
     zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
-    morale: i.morale ?? (i.willingness === "willing" || i.willingness === "eager" ? "Calm" : "Defiant")
-  })) : [];
-  return {
+    morale: i.morale ?? (i.willingness === "willing" || i.willingness === "eager" ? "Calm / Content" : "Defiant")
+  }));
+}
+function hydrateState(raw) {
+  const base = createDefaultState();
+  if (!raw || raw.version !== 2) return base;
+  const character = { ...createDefaultCharacter(), ...raw.character ?? {} };
+  const items = hydrateItems(raw.items);
+  const smallIntestineGear = Array.isArray(raw.smallIntestineGear) ? raw.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [];
+  const colonRemains = Array.isArray(raw.colonRemains) ? raw.colonRemains.map((r) => ({ ...r })) : [];
+  const colonGear = Array.isArray(raw.colonGear) ? raw.colonGear.map((g) => ({ ...g })) : [];
+  const activeActorId = typeof raw.activeActorId === "string" && raw.activeActorId ? raw.activeActorId : "player";
+  let actors;
+  if (Array.isArray(raw.actors) && raw.actors.length > 0) {
+    actors = raw.actors.map((a) => ({
+      ...createDefaultActor(a.id || "player", a.role === "npc" ? "npc" : "player"),
+      ...a,
+      character: { ...createDefaultCharacter(), ...a.character ?? {} },
+      items: hydrateItems(a.items),
+      smallIntestineGear: Array.isArray(a.smallIntestineGear) ? a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [],
+      colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
+      colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : []
+    }));
+  } else {
+    actors = [
+      {
+        ...createDefaultActor("player", "player"),
+        character,
+        activity: raw.activity ?? "normal",
+        capacityRatio: raw.capacityRatio ?? 1.2,
+        acid: raw.acid ?? 25,
+        acidPotency: raw.acidPotency ?? 1,
+        slurryL: raw.slurryL ?? 0,
+        gasL: raw.gasL ?? 0,
+        airL: raw.airL ?? 2,
+        oxygenPct: raw.oxygenPct ?? 100,
+        alcoholBoost: raw.alcoholBoost ?? 0,
+        indigestion: raw.indigestion ?? 0,
+        suppressing: Boolean(raw.suppressing),
+        smallIntestineL: raw.smallIntestineL ?? 0,
+        smallIntestineGear,
+        colonWasteL: raw.colonWasteL ?? 0,
+        colonRemains,
+        colonGear,
+        wombCapacity: raw.wombCapacity ?? 40,
+        ballsCapacity: raw.ballsCapacity ?? 30,
+        ballsFluidL: raw.ballsFluidL ?? 0,
+        totalDigestedVol: raw.totalDigestedVol ?? 0,
+        items
+      }
+    ];
+  }
+  const hydrated = {
     ...base,
     ...raw,
-    character: { ...base.character, ...raw.character ?? {} },
+    activeActorId,
+    actors,
+    character,
     items,
-    smallIntestineGear: Array.isArray(raw.smallIntestineGear) ? raw.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [],
-    colonRemains: Array.isArray(raw.colonRemains) ? raw.colonRemains.map((r) => ({ ...r })) : [],
-    colonGear: Array.isArray(raw.colonGear) ? raw.colonGear.map((g) => ({ ...g })) : [],
+    smallIntestineGear,
+    colonRemains,
+    colonGear,
     pendingActions: Array.isArray(raw.pendingActions) ? raw.pendingActions.map((a) => ({ ...a })) : [],
     recentEvents: Array.isArray(raw.recentEvents) ? [...raw.recentEvents] : []
   };
+  return syncActiveActorToRoster(hydrated);
 }
 function cloneState(state) {
   return {
     ...state,
     character: { ...state.character },
+    actors: state.actors.map(cloneActor),
     items: state.items.map((item) => ({
       ...item,
       zones: { ...item.zones },
@@ -258,6 +430,11 @@ function extractJsonPatches(content) {
 function normalizePatch(raw) {
   const patch = {};
   let hasAnything = false;
+  const actorTarget = shortStr(raw.actor, 60);
+  if (actorTarget) {
+    patch.actor = actorTarget;
+    hasAnything = true;
+  }
   if (typeof raw.time === "string" && parseClock(raw.time) !== null) {
     patch.time = raw.time.trim();
     hasAnything = true;
@@ -279,10 +456,23 @@ function normalizePatch(raw) {
     const c = raw.character;
     const out = {};
     if (typeof c.name === "string") out.name = c.name.trim().slice(0, 80);
-    if (typeof c.heightCm === "number" && Number.isFinite(c.heightCm)) out.heightCm = clamp(c.heightCm, 20, 500);
-    if (typeof c.weightKg === "number" && Number.isFinite(c.weightKg)) out.weightKg = clamp(c.weightKg, 1, 5e3);
-    if (typeof c.breastSize === "number" && Number.isFinite(c.breastSize)) out.breastSize = clamp(c.breastSize, 0, 50);
-    if (typeof c.hipSize === "number" && Number.isFinite(c.hipSize)) out.hipSize = clamp(c.hipSize, 20, 500);
+    if (typeof c.species === "string") out.species = c.species.trim().slice(0, 40);
+    if (typeof c.gender === "string") out.gender = c.gender.trim().slice(0, 30);
+    if (typeof c.pronouns === "string") out.pronouns = c.pronouns.trim().slice(0, 30);
+    if (typeof c.age === "string" || typeof c.age === "number") out.age = String(c.age).trim().slice(0, 20);
+    if (typeof c.hair === "string") out.hair = c.hair.trim().slice(0, 60);
+    if (typeof c.eyes === "string") out.eyes = c.eyes.trim().slice(0, 40);
+    if (typeof c.build === "string") out.build = c.build.trim().slice(0, 60);
+    if (typeof c.features === "string") out.features = c.features.trim().slice(0, 120);
+    if (typeof c.outfit === "string") out.outfit = c.outfit.trim().slice(0, 120);
+    const ht = parseNum(c.heightCm);
+    if (ht !== null) out.heightCm = clamp(ht, 20, 500);
+    const wt = parseNum(c.weightKg);
+    if (wt !== null) out.weightKg = clamp(wt, 1, 5e3);
+    const bs = parseNum(c.breastSize);
+    if (bs !== null) out.breastSize = clamp(bs, 0, 50);
+    const hs = parseNum(c.hipSize);
+    if (hs !== null) out.hipSize = clamp(hs, 20, 500);
     if (Object.keys(out).length > 0) {
       patch.character = out;
       hasAnything = true;
@@ -410,7 +600,17 @@ function normalizePatch(raw) {
   return hasAnything ? patch : null;
 }
 function applyPatch(base, patch) {
-  const next = cloneState(base);
+  let next = cloneState(base);
+  const originalActorId = next.activeActorId;
+  if (patch.actor) {
+    const needle = patch.actor.toLowerCase();
+    const match = next.actors.find(
+      (a) => a.id.toLowerCase() === needle || a.character.name.toLowerCase() === needle
+    );
+    if (match && match.id !== next.activeActorId) {
+      next = switchActiveActor(next, match.id);
+    }
+  }
   const clockNow = parseClock(patch.time ?? next.time) ?? 12;
   if (patch.character) next.character = { ...next.character, ...patch.character };
   if (patch.activity) next.activity = patch.activity;
@@ -525,6 +725,10 @@ function applyPatch(base, patch) {
   if (patch.note) {
     next.recentEvents = [...next.recentEvents.slice(-11), patch.note];
   }
+  next = syncActiveActorToRoster(next);
+  if (next.activeActorId !== originalActorId) {
+    next = switchActiveActor(next, originalActorId);
+  }
   return { state: next, newTime: patch.time ?? null, actions: patch.actions ?? [] };
 }
 
@@ -532,7 +736,7 @@ function applyPatch(base, patch) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`time`, `activity`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, depth?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `time`, `activity`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name if updating an in-scene NPC (omit for active character)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, depth?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed, end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nInclude only fields that changed this turn. Omit the block entirely if nothing changed.\n';
@@ -674,8 +878,9 @@ function buildCompactPrompt(state, settings) {
   const t = computeBellyTelemetry(state);
   const lines = [base_default.trim()];
   const charName = state.character.name || "Character";
+  const speciesStr = state.character.species ? ` ${state.character.species}` : "";
   lines.push(
-    `State (${charName}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
   lines.push(
     `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
@@ -700,6 +905,17 @@ function buildCompactPrompt(state, settings) {
     lines.push(
       `Balls (cap ${state.ballsCapacity}L, fluid ${state.ballsFluidL.toFixed(1)}L): ${formatOrganList(state, "balls", settings.includePreyAppearance)}`
     );
+  }
+  const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene);
+  if (otherNpcs.length > 0) {
+    const npcLines = otherNpcs.map((npc) => {
+      const npcView = switchActiveActor(state, npc.id);
+      const nt = computeBellyTelemetry(npcView);
+      const itemSummary = formatOrganList(npcView, "stomach", false);
+      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Items: ${itemSummary}`;
+    });
+    lines.push(`Other in-scene characters:
+${npcLines.join("\n")}`);
   }
   if (state.pendingActions.length > 0) {
     const acts = state.pendingActions.map((a) => `${a.actorName} -> ${a.label}`).join(" | ");
@@ -904,7 +1120,8 @@ function runGiPipeline(state, settings, elapsedHours) {
   const events = [];
   const cap = getStomachCapacity(state);
   const actMult = ACTIVITY_DIGEST_MULT[state.activity] ?? 1;
-  const speedMult = clamp(settings.digestionSpeed || 1, 0.25, 5);
+  const metaMult = clamp(state.character.metabolismMult || 1, 0.25, 4);
+  const speedMult = clamp((settings.digestionSpeed || 1) * metaMult, 0.25, 6);
   const stomachItems = state.items.filter((i) => i.organ === "stomach");
   let hasAlcohol = false;
   let hasSpicy = false;
@@ -1111,9 +1328,15 @@ function runGiPipeline(state, settings, elapsedHours) {
       const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1);
       const weightGain = Number((processed * retention).toFixed(3));
       if (weightGain > 1e-3) {
+        const profile = state.character.growthProfile ?? "balanced";
+        const hipMult = profile === "pear" ? 0.55 : profile === "all-around" ? 0.4 : profile === "bust" ? 0.12 : 0.25;
+        const bustMult = profile === "bust" ? 0.28 : profile === "all-around" ? 0.2 : profile === "pear" ? 0.04 : 0.08;
         state.character.weightKg = Number((state.character.weightKg + weightGain).toFixed(2));
-        state.character.hipSize = Number((state.character.hipSize + weightGain * 0.25).toFixed(2));
-        state.character.breastSize = Number((state.character.breastSize + weightGain * 0.08).toFixed(2));
+        state.character.hipSize = Number((state.character.hipSize + weightGain * hipMult).toFixed(2));
+        state.character.breastSize = Number((state.character.breastSize + weightGain * bustMult).toFixed(2));
+        if (profile === "all-around") {
+          state.character.heightCm = Number((state.character.heightCm + weightGain * 0.04).toFixed(2));
+        }
         if (weightGain >= 0.05) {
           events.push({
             category: "absorption",
@@ -1345,15 +1568,7 @@ function runStruggleAndVitality(state, elapsedHours) {
 }
 
 // src/backend/sim/tick.ts
-function runTick(inputState, newTime, settings, patchActions = []) {
-  const state = cloneState(inputState);
-  const events = [];
-  const elapsedHours = newTime ? clockDelta(state.time, newTime) : 0;
-  if (newTime) state.time = newTime;
-  state.turn += 1;
-  if (state.pendingActions.length > 0 || patchActions.length > 0) {
-    events.push(...runActions(state, state.pendingActions, patchActions));
-  }
+function tickSingleActive(state, elapsedHours, settings, events) {
   if (elapsedHours > 0) {
     if (settings.digestionEngine) {
       events.push(...runGiPipeline(state, settings, elapsedHours));
@@ -1366,6 +1581,33 @@ function runTick(inputState, newTime, settings, patchActions = []) {
     }
   } else {
     updateSubmersion(state);
+  }
+}
+function runTick(inputState, newTime, settings, patchActions = []) {
+  let state = syncActiveActorToRoster(cloneState(inputState));
+  const events = [];
+  const elapsedHours = newTime ? clockDelta(state.time, newTime) : 0;
+  if (newTime) state.time = newTime;
+  state.turn += 1;
+  if (state.pendingActions.length > 0 || patchActions.length > 0) {
+    events.push(...runActions(state, state.pendingActions, patchActions));
+  }
+  const primaryId = state.activeActorId;
+  tickSingleActive(state, elapsedHours, settings, events);
+  state = syncActiveActorToRoster(state);
+  if (elapsedHours > 0 && state.actors.length > 1) {
+    const otherIds = state.actors.filter((a) => a.id !== primaryId && a.inScene && (a.items.length > 0 || a.slurryL > 0 || a.smallIntestineL > 0)).map((a) => a.id);
+    for (const npcId of otherIds) {
+      state = switchActiveActor(state, npcId);
+      const npcEvents = [];
+      tickSingleActive(state, elapsedHours, settings, npcEvents);
+      const npcLabel = state.character.name || npcId;
+      for (const e of npcEvents) {
+        events.push({ category: e.category, message: `[${npcLabel}] ${e.message}` });
+      }
+      state = syncActiveActorToRoster(state);
+    }
+    state = switchActiveActor(state, primaryId);
   }
   if (events.length > 0) {
     state.recentEvents = [
@@ -1607,6 +1849,7 @@ spindle.registerTool({
   parameters: {
     type: "object",
     properties: {
+      actor: { type: "string", description: "Optional character id or name to target (defaults to active character)." },
       time: { type: "string", description: "New story clock in HH:MM format." },
       activity: { type: "string", enum: ["resting", "normal", "active", "strenuous"] },
       suppressing: { type: "boolean" },

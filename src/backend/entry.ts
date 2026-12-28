@@ -73,6 +73,7 @@ spindle.registerTool({
   parameters: {
     type: 'object',
     properties: {
+      actor: { type: 'string', description: 'Optional character id or name to target (defaults to active character).' },
       time: { type: 'string', description: 'New story clock in HH:MM format.' },
       activity: { type: 'string', enum: ['resting', 'normal', 'active', 'strenuous'] },
       suppressing: { type: 'boolean' },

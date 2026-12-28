@@ -2,6 +2,7 @@ import basePrompt from '../prompts/base.txt'
 import toolsPrompt from '../prompts/protocol-tools.txt'
 import jsonPrompt from '../prompts/protocol-json.txt'
 import organsPrompt from '../prompts/organs.txt'
+import { switchActiveActor } from '../shared/defaults.ts'
 import { computeBellyTelemetry } from '../shared/telemetry.ts'
 import type { BioSettings, BioState, Organ, OrganItem } from '../shared/schema'
 
@@ -64,8 +65,9 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
   const lines: string[] = [basePrompt.trim()]
 
   const charName = state.character.name || 'Character'
+  const speciesStr = state.character.species ? ` ${state.character.species}` : ''
   lines.push(
-    `State (${charName}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
+    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
   lines.push(
     `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,
@@ -101,6 +103,18 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     lines.push(
       `Balls (cap ${state.ballsCapacity}L, fluid ${state.ballsFluidL.toFixed(1)}L): ${formatOrganList(state, 'balls', settings.includePreyAppearance)}`,
     )
+  }
+
+  // Compact 1-line summaries ONLY for other in-scene NPCs (0 tokens for off-screen NPCs!)
+  const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene)
+  if (otherNpcs.length > 0) {
+    const npcLines = otherNpcs.map((npc) => {
+      const npcView = switchActiveActor(state, npc.id)
+      const nt = computeBellyTelemetry(npcView)
+      const itemSummary = formatOrganList(npcView, 'stomach', false)
+      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Items: ${itemSummary}`
+    })
+    lines.push(`Other in-scene characters:\n${npcLines.join('\n')}`)
   }
 
   if (state.pendingActions.length > 0) {

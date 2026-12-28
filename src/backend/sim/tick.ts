@@ -1,16 +1,36 @@
-import { clockDelta, cloneState } from '../../shared/defaults.ts'
+import { clockDelta, cloneState, switchActiveActor, syncActiveActorToRoster } from '../../shared/defaults.ts'
 import type { BioSettings, BioState, PatchAction, TickEvent, TickResult } from '../../shared/schema'
 import { runActions } from './actions.ts'
 import { runGiPipeline, updateSubmersion } from './digestion.ts'
 import { runExtraOrgans } from './organs.ts'
 import { runStruggleAndVitality } from './struggle.ts'
 
+function tickSingleActive(
+  state: BioState,
+  elapsedHours: number,
+  settings: BioSettings,
+  events: TickEvent[],
+): void {
+  if (elapsedHours > 0) {
+    if (settings.digestionEngine) {
+      events.push(...runGiPipeline(state, settings, elapsedHours))
+    }
+    if (settings.unbirthEngine || settings.cockVoreEngine) {
+      events.push(...runExtraOrgans(state, settings, elapsedHours))
+    }
+    if (settings.struggleEngine) {
+      events.push(...runStruggleAndVitality(state, elapsedHours))
+    }
+  } else {
+    updateSubmersion(state)
+  }
+}
+
 /**
  * Pure simulation tick runner:
- * 1. Executes any queued UI actions + LLM patch actions
- * 2. Advances the 3-stage GI pipeline (Stomach -> Small Intestine -> Colon)
- * 3. Runs optional Womb / Balls engines
- * 4. Resolves shared air, head submersion, vitality, struggle & regurgitation
+ * 1. Executes queued UI actions + LLM patch actions on the active actor
+ * 2. Advances the active actor's 3-stage GI, extra organs, and vitality
+ * 3. Advances any other `inScene` NPCs on the same shared story clock
  */
 export function runTick(
   inputState: BioState,
@@ -18,32 +38,41 @@ export function runTick(
   settings: BioSettings,
   patchActions: PatchAction[] = [],
 ): TickResult {
-  const state = cloneState(inputState)
+  let state = syncActiveActorToRoster(cloneState(inputState))
   const events: TickEvent[] = []
   const elapsedHours = newTime ? clockDelta(state.time, newTime) : 0
 
   if (newTime) state.time = newTime
   state.turn += 1
 
-  // Always execute queued UI actions & inline patch actions even if clock didn't move
   if (state.pendingActions.length > 0 || patchActions.length > 0) {
     events.push(...runActions(state, state.pendingActions, patchActions))
   }
 
-  if (elapsedHours > 0) {
-    if (settings.digestionEngine) {
-      events.push(...runGiPipeline(state, settings, elapsedHours))
+  // Tick active character
+  const primaryId = state.activeActorId
+  tickSingleActive(state, elapsedHours, settings, events)
+  state = syncActiveActorToRoster(state)
+
+  // Tick any other in-scene NPCs so their bellies progress on the same clock
+  if (elapsedHours > 0 && state.actors.length > 1) {
+    const otherIds = state.actors
+      .filter((a) => a.id !== primaryId && a.inScene && (a.items.length > 0 || a.slurryL > 0 || a.smallIntestineL > 0))
+      .map((a) => a.id)
+
+    for (const npcId of otherIds) {
+      state = switchActiveActor(state, npcId)
+      const npcEvents: TickEvent[] = []
+      tickSingleActive(state, elapsedHours, settings, npcEvents)
+      const npcLabel = state.character.name || npcId
+      for (const e of npcEvents) {
+        events.push({ category: e.category, message: `[${npcLabel}] ${e.message}` })
+      }
+      state = syncActiveActorToRoster(state)
     }
 
-    if (settings.unbirthEngine || settings.cockVoreEngine) {
-      events.push(...runExtraOrgans(state, settings, elapsedHours))
-    }
-
-    if (settings.struggleEngine) {
-      events.push(...runStruggleAndVitality(state, elapsedHours))
-    }
-  } else {
-    updateSubmersion(state)
+    // Restore original active character
+    state = switchActiveActor(state, primaryId)
   }
 
   if (events.length > 0) {

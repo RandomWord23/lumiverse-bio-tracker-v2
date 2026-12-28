@@ -1,4 +1,4 @@
-import { clamp, cloneState, parseClock } from '../shared/defaults.ts'
+import { clamp, cloneState, parseClock, switchActiveActor, syncActiveActorToRoster } from '../shared/defaults.ts'
 import type {
   ActivityLevel,
   BioPatch,
@@ -154,6 +154,12 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
   const patch: BioPatch = {}
   let hasAnything = false
 
+  const actorTarget = shortStr(raw.actor, 60)
+  if (actorTarget) {
+    patch.actor = actorTarget
+    hasAnything = true
+  }
+
   if (typeof raw.time === 'string' && parseClock(raw.time) !== null) {
     patch.time = raw.time.trim()
     hasAnything = true
@@ -179,10 +185,23 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     const c = raw.character as Record<string, unknown>
     const out: BioPatch['character'] = {}
     if (typeof c.name === 'string') out.name = c.name.trim().slice(0, 80)
-    if (typeof c.heightCm === 'number' && Number.isFinite(c.heightCm)) out.heightCm = clamp(c.heightCm, 20, 500)
-    if (typeof c.weightKg === 'number' && Number.isFinite(c.weightKg)) out.weightKg = clamp(c.weightKg, 1, 5000)
-    if (typeof c.breastSize === 'number' && Number.isFinite(c.breastSize)) out.breastSize = clamp(c.breastSize, 0, 50)
-    if (typeof c.hipSize === 'number' && Number.isFinite(c.hipSize)) out.hipSize = clamp(c.hipSize, 20, 500)
+    if (typeof c.species === 'string') out.species = c.species.trim().slice(0, 40)
+    if (typeof c.gender === 'string') out.gender = c.gender.trim().slice(0, 30)
+    if (typeof c.pronouns === 'string') out.pronouns = c.pronouns.trim().slice(0, 30)
+    if (typeof c.age === 'string' || typeof c.age === 'number') out.age = String(c.age).trim().slice(0, 20)
+    if (typeof c.hair === 'string') out.hair = c.hair.trim().slice(0, 60)
+    if (typeof c.eyes === 'string') out.eyes = c.eyes.trim().slice(0, 40)
+    if (typeof c.build === 'string') out.build = c.build.trim().slice(0, 60)
+    if (typeof c.features === 'string') out.features = c.features.trim().slice(0, 120)
+    if (typeof c.outfit === 'string') out.outfit = c.outfit.trim().slice(0, 120)
+    const ht = parseNum(c.heightCm)
+    if (ht !== null) out.heightCm = clamp(ht, 20, 500)
+    const wt = parseNum(c.weightKg)
+    if (wt !== null) out.weightKg = clamp(wt, 1, 5000)
+    const bs = parseNum(c.breastSize)
+    if (bs !== null) out.breastSize = clamp(bs, 0, 50)
+    const hs = parseNum(c.hipSize)
+    if (hs !== null) out.hipSize = clamp(hs, 20, 500)
     if (Object.keys(out).length > 0) {
       patch.character = out
       hasAnything = true
@@ -326,7 +345,17 @@ export function applyPatch(
   base: BioState,
   patch: BioPatch,
 ): { state: BioState; newTime: string | null; actions: PatchAction[] } {
-  const next = cloneState(base)
+  let next = cloneState(base)
+  const originalActorId = next.activeActorId
+  if (patch.actor) {
+    const needle = patch.actor.toLowerCase()
+    const match = next.actors.find(
+      (a) => a.id.toLowerCase() === needle || a.character.name.toLowerCase() === needle,
+    )
+    if (match && match.id !== next.activeActorId) {
+      next = switchActiveActor(next, match.id)
+    }
+  }
   const clockNow = parseClock(patch.time ?? next.time) ?? 12
 
   if (patch.character) next.character = { ...next.character, ...patch.character }
@@ -446,6 +475,11 @@ export function applyPatch(
 
   if (patch.note) {
     next.recentEvents = [...next.recentEvents.slice(-11), patch.note]
+  }
+
+  next = syncActiveActorToRoster(next)
+  if (next.activeActorId !== originalActorId) {
+    next = switchActiveActor(next, originalActorId)
   }
 
   return { state: next, newTime: patch.time ?? null, actions: patch.actions ?? [] }

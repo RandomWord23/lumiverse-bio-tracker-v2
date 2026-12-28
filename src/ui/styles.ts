@@ -787,6 +787,66 @@ export const bioStyles = `
   to   { stroke-dashoffset: 0; }
 }
 
+/* Character Switcher Bar & Skin Tone Swatches */
+.bt2-roster-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+.bt2-roster-bar::-webkit-scrollbar { display: none; }
+.bt2-actor-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--bt2-surface, rgba(255,255,255,0.06));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.12));
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: all 0.15s ease;
+}
+.bt2-actor-pill:hover { opacity: 0.95; }
+.bt2-actor-pill.active {
+  opacity: 1;
+  color: #fff;
+  background: linear-gradient(135deg, var(--bt2-accent, #5b8def), var(--bt2-accent-2, #8b5cf6));
+  border-color: rgba(255,255,255,0.22);
+}
+.bt2-actor-pill.add {
+  border-style: dashed;
+  opacity: 0.78;
+}
+.bt2-skin-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+.bt2-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid rgba(255,255,255,0.2);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+.bt2-swatch:hover { transform: scale(1.1); }
+.bt2-swatch.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--bt2-accent, #5b8def);
+  transform: scale(1.12);
+}
+
 @media (max-width: 600px) {
   #bt2-panel {
     top: calc(env(safe-area-inset-top, 0px) + 8px);
