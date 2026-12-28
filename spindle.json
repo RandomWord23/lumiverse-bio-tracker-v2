@@ -9,6 +9,7 @@
     "interceptor",
     "tools",
     "chat_mutation",
+    "chats",
     "generation",
     "ui_panels"
   ],
