@@ -1,7 +1,24 @@
-export type Organ = 'stomach' | 'bowels' | 'womb' | 'balls'
-export type ItemType = 'Food' | 'Drink' | 'Prey' | 'Waste' | 'Fluid'
-export type Willingness = 'willing' | 'reluctant' | 'fighting'
+export type Organ = 'stomach' | 'womb' | 'balls'
+export type ItemType = 'Food' | 'Drink' | 'Prey' | 'Fluid'
+export type Willingness = 'eager' | 'willing' | 'reluctant' | 'fighting'
+export type EntryOrientation = 'head-first' | 'feet-first'
+export type StackDepth = 'bottom' | 'middle' | 'top'
+export type LifeState = 'alert' | 'dazed' | 'unconscious' | 'dead'
+export type ConsumableEffect = 'none' | 'alcohol' | 'water' | 'spicy' | 'soothing' | 'fatty' | 'sedative'
+export type ActivityLevel = 'resting' | 'normal' | 'active' | 'strenuous'
 export type ProtocolMode = 'auto' | 'tools' | 'json'
+
+export type PredActionKind = 'rub' | 'squeeze' | 'burp' | 'swallowAir' | 'expelColon'
+export type PreyActionKind = 'thrash' | 'pushUp' | 'settle'
+
+export interface QueuedAction {
+  id: string
+  actor: 'pred' | string // 'pred' or OrganItem.id
+  actorName: string
+  kind: PredActionKind | PreyActionKind
+  label: string
+  volume?: number
+}
 
 export interface CharacterStats {
   name: string
@@ -11,22 +28,66 @@ export interface CharacterStats {
   hipSize: number
 }
 
+export interface PreyZones {
+  head: number
+  torso: number
+  legs: number
+}
+
 export interface OrganItem {
   id: string
   organ: Organ
   name: string
   type: ItemType
+  /** Original volume when swallowed (liters, 1 kg ≈ 1 L). */
+  initialVolume: number
+  /** Remaining solid/un-liquefied volume in liters. */
   volume: number
-  /** Progress 0..100 (digestion in stomach, transit in bowels, absorption in womb, conversion in balls). */
+  /** Indigestible remains (bones/metal) fraction of initialVolume (0..0.3). */
+  remainsFraction: number
+  /** Breakdown progress 0..100 (solid -> slurry in stomach, absorption in womb, conversion in balls). */
   progress: number
+  effect: ConsumableEffect
+  /** When true, pauses breakdown and air drain for this item. */
+  hold: boolean
+
+  // ── Prey-specific physical & vitality state ──
   willingness: Willingness
-  /** Prey stamina 0..100 (only meaningful for live Prey). */
+  entry: EntryOrientation
+  depth: StackDepth
+  /** Dynamically computed submersion (0..100%) from liquid pool + stack depth. */
+  submersion: number
+  headSubmerged: boolean
+  lifeState: LifeState
+  /** Stamina 0..100 (drops with struggle/acid; 0 when dead). */
   stamina: number
+  /** Personal breath reserve 0..100 (drops fast when headSubmerged or oxygen=0). */
+  breath: number
+  /** Clothing/armor integrity 0..100 (acid chews through gear first). */
+  gearIntegrity: number
+  /** Auto-derived zone integrity 0..100. */
+  zones: PreyZones
+  /** Current morale label (derived). */
+  morale: string
   /** Effective struggle rate shown in UI. */
   struggleRate: number
-  /** Story clock (decimal hours) when the item entered this organ. */
+  /** Story clock (decimal hours) when added. */
   addedAt: number
+
+  // ── Descriptive & live RP fields ──
+  heightCm?: number
+  build?: string
+  appearance?: string
+  pose?: string
+  doing?: string
+  speech?: string
   note?: string
+}
+
+export interface ColonRemains {
+  id: string
+  name: string
+  volume: number
 }
 
 export interface BioSettings {
@@ -36,6 +97,14 @@ export interface BioSettings {
   nutrientAbsorption: boolean
   unbirthEngine: boolean
   cockVoreEngine: boolean
+  /** Percentage of absorbed slurry retained as permanent body mass (default 5%). */
+  massRetentionPct: number
+  /** Percentage of stomach capacity drained into small intestine per hour (default 15%). */
+  emptyingRatePct: number
+  /** Global digestion speed multiplier (0.5..4, default 1.0). */
+  digestionSpeed: number
+  /** Whether to include static prey appearance text in prompt snapshot. */
+  includePreyAppearance: boolean
   toasts: {
     digestion: boolean
     struggle: boolean
@@ -53,36 +122,91 @@ export interface BioState {
   version: 2
   /** Story clock formatted as HH:MM (e.g. "14:30"). */
   time: string
-  /** Monotonic counter incremented every processed turn. */
   turn: number
   character: CharacterStats
-  /** Stomach base capacity in liters. */
-  stomachCapacity: number
+  activity: ActivityLevel
+
+  // ── Stomach (Stage 1: Liquefaction) ──
+  /** Stomach capacity multiplier applied to weightKg (default 1.2). */
+  capacityRatio: number
   /** Current stomach acid level (0..100). */
   acid: number
-  /** Current indigestion level (0..100). */
+  /** Current stomach acid potency multiplier (0.3..2.0). */
+  acidPotency: number
+  /** Liquefied slurry still occupying stomach space (liters). */
+  slurryL: number
+  /** Trapped fermentation gas occupying stomach space (liters). */
+  gasL: number
+  /** Shared trapped air pocket occupying stomach space (liters). */
+  airL: number
+  /** Oxygen quality of the shared air pocket (0..100%). */
+  oxygenPct: number
+  /** Active alcohol boost remaining (0..100). */
+  alcoholBoost: number
+  /** Active indigestion level (0..100). */
   indigestion: number
-  /** Whether the character is actively suppressing struggling prey. */
+  /** Whether pred is actively suppressing struggling prey. */
   suppressing: boolean
-  /** Womb capacity in liters (used when unbirthEngine is on). */
+
+  // ── Small Intestine (Stage 2: Drain & Absorption) ──
+  smallIntestineL: number
+
+  // ── Colon / Large Intestine (Stage 3: Holding) ──
+  colonWasteL: number
+  colonRemains: ColonRemains[]
+
+  // ── Optional Extra Organs ──
   wombCapacity: number
-  /** Balls capacity in liters (used when cockVoreEngine is on). */
   ballsCapacity: number
+  ballsFluidL: number
+
   /** Cumulative absorbed volume in liters. */
   totalDigestedVol: number
   items: OrganItem[]
   nextItemId: number
+  /** Actions queued by the user in UI to be narrated & executed on next Generate. */
+  pendingActions: QueuedAction[]
   /** Short log of recent engine events (capped). */
   recentEvents: string[]
+}
+
+export interface BellyTelemetry {
+  capacityL: number
+  solidL: number
+  slurryL: number
+  gasL: number
+  airL: number
+  totalBellyL: number
+  fillPct: number
+  slurryRatio: number
+  mobilityPct: number
+  mobilityLabel: string
+  shape: string
+  feel: string
+  loudnessPct: number
+  loudnessLabel: string
 }
 
 export interface PatchAddItem {
   organ: Organ
   name: string
   type?: ItemType
-  volume: number
+  volume?: number
+  weightKg?: number
+  effect?: ConsumableEffect
   willingness?: Willingness
+  entry?: EntryOrientation
+  depth?: StackDepth
   stamina?: number
+  gearIntegrity?: number
+  remainsFraction?: number
+  hold?: boolean
+  heightCm?: number
+  build?: string
+  appearance?: string
+  pose?: string
+  doing?: string
+  speech?: string
   note?: string
 }
 
@@ -93,9 +217,26 @@ export interface PatchUpdateItem {
   type?: ItemType
   volume?: number
   progress?: number
+  effect?: ConsumableEffect
   willingness?: Willingness
+  entry?: EntryOrientation
+  depth?: StackDepth
   stamina?: number
+  gearIntegrity?: number
+  hold?: boolean
+  heightCm?: number
+  build?: string
+  appearance?: string
+  pose?: string
+  doing?: string
+  speech?: string
   note?: string
+}
+
+export interface PatchAction {
+  kind: PredActionKind | PreyActionKind
+  targetId?: string
+  volume?: number
 }
 
 /**
@@ -103,16 +244,14 @@ export interface PatchUpdateItem {
  * `<bio_patch>{...}</bio_patch>` inline JSON fallback.
  */
 export interface BioPatch {
-  /** New in-story clock (HH:MM). If omitted, no elapsed-time tick runs. */
   time?: string
-  /** Optional body/character updates. */
+  activity?: ActivityLevel
   character?: Partial<CharacterStats>
   suppressing?: boolean
+  actions?: PatchAction[]
   add?: PatchAddItem[]
   update?: PatchUpdateItem[]
-  /** Item IDs to remove (e.g. released, regurgitated, expelled). */
   remove?: string[]
-  /** Short narrative note from the model (not parsed as state). */
   note?: string
 }
 

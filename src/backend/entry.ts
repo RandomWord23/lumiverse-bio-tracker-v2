@@ -1,20 +1,17 @@
-import { applyPatch, extractJsonPatches, normalizePatch } from './patch'
-import { buildCompactPrompt } from './prompt-builder'
-import { runTick } from './sim/tick'
-import { bioStore } from './store'
+import { applyPatch, extractJsonPatches, normalizePatch } from './patch.ts'
+import { buildCompactPrompt } from './prompt-builder.ts'
+import { runTick } from './sim/tick.ts'
+import { bioStore } from './store.ts'
 import type {
   BioPatch,
   BioSettings,
   FrontendToBackendMessage,
+  PatchAction,
   TickEvent,
 } from '../shared/schema'
 
 declare const spindle: import('lumiverse-spindle-types').SpindleAPI
 
-/**
- * Tool-call patches staged during the current generation.
- * Flushed when `contentProcessor` or `GENERATION_ENDED` commits the turn.
- */
 const pendingToolPatches = new Map<string, BioPatch[]>()
 
 function emitToasts(settings: BioSettings, events: TickEvent[]): void {
@@ -39,14 +36,16 @@ async function commitTurn(
   const settings = await bioStore.loadSettings()
   let state = await bioStore.getBaselineForMessage(chatId, messageId)
   let latestTime: string | null = null
+  const patchActions: PatchAction[] = []
 
   for (const patch of patches) {
     const applied = applyPatch(state, patch)
     state = applied.state
     if (applied.newTime) latestTime = applied.newTime
+    if (applied.actions.length) patchActions.push(...applied.actions)
   }
 
-  const result = runTick(state, latestTime, settings)
+  const result = runTick(state, latestTime, settings, patchActions)
   await bioStore.commitState(chatId, result.state, messageId)
 
   emitToasts(settings, result.events)
@@ -64,27 +63,51 @@ spindle.registerTool({
   name: 'bio_patch',
   display_name: 'Bio-Tracker Update',
   description:
-    'Record only what changed this turn in the character tracker (time, added/updated/removed items, suppressing state).',
+    'Record only what changed this turn in the character tracker (time, activity, added/updated/removed items, pred/prey actions, suppressing).',
   inline_available: true,
   parameters: {
     type: 'object',
     properties: {
       time: { type: 'string', description: 'New story clock in HH:MM format.' },
-      suppressing: { type: 'boolean', description: 'Whether actively suppressing prey.' },
-      note: { type: 'string', description: 'Short one-line note of what happened.' },
+      activity: { type: 'string', enum: ['resting', 'normal', 'active', 'strenuous'] },
+      suppressing: { type: 'boolean' },
+      note: { type: 'string' },
+      actions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['kind'],
+          properties: {
+            kind: {
+              type: 'string',
+              enum: ['rub', 'squeeze', 'burp', 'swallowAir', 'expelColon', 'thrash', 'pushUp', 'settle'],
+            },
+            targetId: { type: 'string' },
+            volume: { type: 'number' },
+          },
+        },
+      },
       add: {
         type: 'array',
         items: {
           type: 'object',
-          required: ['organ', 'name', 'volume'],
+          required: ['organ', 'name'],
           properties: {
-            organ: { type: 'string', enum: ['stomach', 'bowels', 'womb', 'balls'] },
+            organ: { type: 'string', enum: ['stomach', 'womb', 'balls'] },
             name: { type: 'string' },
-            type: { type: 'string', enum: ['Food', 'Drink', 'Prey', 'Waste', 'Fluid'] },
-            volume: { type: 'number', description: 'Volume in liters.' },
-            willingness: { type: 'string', enum: ['willing', 'reluctant', 'fighting'] },
-            stamina: { type: 'number' },
-            note: { type: 'string' },
+            type: { type: 'string', enum: ['Food', 'Drink', 'Prey', 'Fluid'] },
+            volume: { type: 'number', description: 'Volume in liters (1 kg ≈ 1 L).' },
+            weightKg: { type: 'number', description: 'Weight in kg (converted 1:1 to liters).' },
+            effect: { type: 'string', enum: ['none', 'alcohol', 'water', 'spicy', 'soothing', 'fatty', 'sedative'] },
+            willingness: { type: 'string', enum: ['eager', 'willing', 'reluctant', 'fighting'] },
+            entry: { type: 'string', enum: ['head-first', 'feet-first'] },
+            depth: { type: 'string', enum: ['bottom', 'middle', 'top'] },
+            heightCm: { type: 'number' },
+            build: { type: 'string' },
+            appearance: { type: 'string' },
+            pose: { type: 'string' },
+            doing: { type: 'string' },
+            speech: { type: 'string' },
           },
         },
       },
@@ -95,20 +118,19 @@ spindle.registerTool({
           required: ['id'],
           properties: {
             id: { type: 'string' },
-            organ: { type: 'string', enum: ['stomach', 'bowels', 'womb', 'balls'] },
-            name: { type: 'string' },
-            type: { type: 'string', enum: ['Food', 'Drink', 'Prey', 'Waste', 'Fluid'] },
-            volume: { type: 'number' },
-            willingness: { type: 'string', enum: ['willing', 'reluctant', 'fighting'] },
-            stamina: { type: 'number' },
-            note: { type: 'string' },
+            willingness: { type: 'string', enum: ['eager', 'willing', 'reluctant', 'fighting'] },
+            entry: { type: 'string', enum: ['head-first', 'feet-first'] },
+            depth: { type: 'string', enum: ['bottom', 'middle', 'top'] },
+            hold: { type: 'boolean' },
+            pose: { type: 'string' },
+            doing: { type: 'string' },
+            speech: { type: 'string' },
           },
         },
       },
       remove: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Item IDs removed/released/regurgitated.',
       },
     },
   },
@@ -128,7 +150,7 @@ spindle.on('TOOL_INVOCATION', async (payload): Promise<string> => {
   return 'Bio-Tracker patch staged.'
 })
 
-// ── Pre-generation prompt interceptor (lean compact snapshot) ───────────────
+// ── Pre-generation prompt interceptor ───────────────────────────────────────
 spindle.registerInterceptor(async (messages, context) => {
   const ctx = context as { chatId?: string }
   const chatId = ctx?.chatId
@@ -139,7 +161,6 @@ spindle.registerInterceptor(async (messages, context) => {
   const state = await bioStore.getState(chatId)
   const promptText = buildCompactPrompt(state, settings)
 
-  // Strip any leftover <bio_patch> tags from history copies
   const cleaned = messages.map((msg) => {
     if (typeof msg.content === 'string' && msg.content.includes('<bio_patch>')) {
       return { ...msg, content: msg.content.replace(/<bio_patch>[\s\S]*?<\/bio_patch>/gi, '').trimEnd() }
@@ -153,13 +174,16 @@ spindle.registerInterceptor(async (messages, context) => {
   }
 }, 50)
 
-// ── Content processor: extract/strip JSON fallback + commit turn ────────────
+// ── Content processor: strip JSON fallback + execute queued actions/ticks ───
 spindle.registerMessageContentProcessor(async (ctx) => {
   if (ctx.origin === 'render' || ctx.origin === 'update') return
 
   const hasJsonBlock = ctx.content.includes('<bio_patch>')
-  const queued = pendingToolPatches.get(ctx.chatId) ?? []
-  if (!hasJsonBlock && queued.length === 0) return
+  const queuedTools = pendingToolPatches.get(ctx.chatId) ?? []
+  const currentState = await bioStore.getState(ctx.chatId)
+  const hasQueuedUiActions = currentState.pendingActions.length > 0
+
+  if (!hasJsonBlock && queuedTools.length === 0 && !hasQueuedUiActions) return
 
   pendingToolPatches.delete(ctx.chatId)
 
@@ -167,21 +191,22 @@ spindle.registerMessageContentProcessor(async (ctx) => {
     ? extractJsonPatches(ctx.content)
     : { patches: [], cleanedContent: ctx.content }
 
-  const allPatches = [...queued, ...jsonPatches]
-  if (allPatches.length > 0) {
-    await commitTurn(ctx.chatId, ctx.messageId, allPatches)
-  }
+  const allPatches = [...queuedTools, ...jsonPatches]
+  await commitTurn(ctx.chatId, ctx.messageId, allPatches)
 
   return hasJsonBlock ? { content: cleanedContent } : undefined
 }, 50)
 
-// ── Safety net if tool patches arrived without contentProcessor committing ──
-spindle.on('GENERATION_ENDED', async (payload: { chatId?: string; messageId?: string; error?: unknown }) => {
+// ── Safety net if tool patches or queued UI actions weren't committed ───────
+spindle.on('GENERATION_ENDED', async (raw) => {
+  const payload = raw as { chatId?: string; messageId?: string; error?: unknown }
   if (payload?.error || !payload?.chatId) return
-  const queued = pendingToolPatches.get(payload.chatId)
-  if (!queued || queued.length === 0) return
+  const queuedTools = pendingToolPatches.get(payload.chatId) ?? []
+  const currentState = await bioStore.getState(payload.chatId)
+  if (queuedTools.length === 0 && currentState.pendingActions.length === 0) return
+
   pendingToolPatches.delete(payload.chatId)
-  await commitTurn(payload.chatId, payload.messageId, queued)
+  await commitTurn(payload.chatId, payload.messageId, queuedTools)
 })
 
 // ── Chat switch ─────────────────────────────────────────────────────────────

@@ -7,6 +7,10 @@ function createDefaultSettings() {
     nutrientAbsorption: true,
     unbirthEngine: false,
     cockVoreEngine: false,
+    massRetentionPct: 5,
+    emptyingRatePct: 15,
+    digestionSpeed: 1,
+    includePreyAppearance: false,
     toasts: {
       digestion: true,
       struggle: true,
@@ -16,7 +20,7 @@ function createDefaultSettings() {
     },
     ui: {
       btnOpacity: 0.55,
-      panelWidth: 360
+      panelWidth: 370
     }
   };
 }
@@ -32,16 +36,117 @@ function createDefaultState() {
       breastSize: 2,
       hipSize: 90
     },
-    stomachCapacity: 5,
+    activity: "normal",
+    capacityRatio: 1.2,
     acid: 25,
+    acidPotency: 1,
+    slurryL: 0,
+    gasL: 0,
+    airL: 2,
+    oxygenPct: 100,
+    alcoholBoost: 0,
     indigestion: 0,
     suppressing: false,
-    wombCapacity: 3,
-    ballsCapacity: 2,
+    smallIntestineL: 0,
+    colonWasteL: 0,
+    colonRemains: [],
+    wombCapacity: 40,
+    ballsCapacity: 30,
+    ballsFluidL: 0,
     totalDigestedVol: 0,
     items: [],
     nextItemId: 1,
+    pendingActions: [],
     recentEvents: []
+  };
+}
+function getStomachCapacity(state) {
+  const wt = Math.max(1, state.character.weightKg || 60);
+  const ratio = Math.max(0.1, state.capacityRatio || 1.2);
+  return Number((wt * ratio).toFixed(2));
+}
+function clamp(val, min, max) {
+  return Math.max(min, Math.min(max, val));
+}
+
+// src/shared/telemetry.ts
+var ACTIVITY_SLOSH = {
+  resting: 0.65,
+  normal: 1,
+  active: 1.35,
+  strenuous: 1.75
+};
+function computeBellyTelemetry(state) {
+  const capacityL = getStomachCapacity(state);
+  const solidL = state.items.filter((i) => i.organ === "stomach").reduce((acc, i) => acc + i.volume, 0);
+  const slurryL = Math.max(0, state.slurryL);
+  const gasL = Math.max(0, state.gasL);
+  const airL = Math.max(0, state.airL);
+  const totalBellyL = Number((solidL + slurryL + gasL + airL).toFixed(2));
+  const fillPct = capacityL > 0 ? totalBellyL / capacityL * 100 : 0;
+  const contentsL = solidL + slurryL;
+  const slurryRatio = contentsL > 0.01 ? slurryL / contentsL : 0;
+  const gasRatio = totalBellyL > 0.01 ? (gasL + airL) / totalBellyL : 0;
+  let mobilityPct = 100;
+  let mobilityLabel = "Normal";
+  if (fillPct > 100) {
+    const over = fillPct - 100;
+    mobilityPct = Math.round(clamp(100 - over * 1.8, 0, 100));
+    if (over < 20) mobilityLabel = "Heavy / Sluggish";
+    else if (over < 40) mobilityLabel = "Strained / Waddling";
+    else mobilityLabel = "Immobile / Critical";
+  }
+  let shape = "Flat";
+  if (fillPct < 10) {
+    shape = "Flat";
+  } else if (fillPct < 25) {
+    shape = "Slight curve";
+  } else if (gasRatio > 0.25 && fillPct >= 40) {
+    shape = "Puffed & drum-tight";
+  } else if (slurryRatio < 0.35) {
+    shape = "Lumpy, shifting contours";
+  } else if (slurryRatio < 0.7) {
+    shape = "Heavy, rounded with soft bumps";
+  } else {
+    shape = "Smooth, full round dome";
+  }
+  let feel = "Soft & relaxed";
+  if (fillPct < 15) {
+    feel = "Soft & relaxed";
+  } else if (fillPct > 105 || gasRatio > 0.28) {
+    feel = "Taut, stretched tight & warm";
+  } else if (slurryRatio < 0.35) {
+    feel = "Dense & firm, distinct shapes";
+  } else if (slurryRatio < 0.7) {
+    feel = "Squishy outer layer, heavy core";
+  } else {
+    feel = "Very soft, squishy & sloshing";
+  }
+  const activeChurn = contentsL > 0.05 ? state.acid / 100 * state.acidPotency * 45 : 0;
+  const sloshNoise = slurryRatio * Math.min(1, fillPct / 80) * 28 * (ACTIVITY_SLOSH[state.activity] ?? 1);
+  const gasNoise = Math.min(25, gasL * 5);
+  const struggleNoise = state.items.filter((i) => i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead").reduce((acc, i) => acc + i.struggleRate * 0.8, 0);
+  const loudnessPct = Math.round(clamp(activeChurn + sloshNoise + gasNoise + struggleNoise, 0, 100));
+  let loudnessLabel = "Silent";
+  if (loudnessPct >= 80) loudnessLabel = "Thunderous rumbles";
+  else if (loudnessPct >= 60) loudnessLabel = "Loud sloshing & churning";
+  else if (loudnessPct >= 35) loudnessLabel = "Soft steady churning";
+  else if (loudnessPct >= 15) loudnessLabel = "Faint gurgles";
+  return {
+    capacityL,
+    solidL: Number(solidL.toFixed(2)),
+    slurryL: Number(slurryL.toFixed(2)),
+    gasL: Number(gasL.toFixed(2)),
+    airL: Number(airL.toFixed(2)),
+    totalBellyL,
+    fillPct: Number(fillPct.toFixed(1)),
+    slurryRatio: Number(slurryRatio.toFixed(2)),
+    mobilityPct,
+    mobilityLabel,
+    shape,
+    feel,
+    loudnessPct,
+    loudnessLabel
   };
 }
 
@@ -643,6 +748,81 @@ var bioStyles = `
   opacity: 0.88;
 }
 
+.bt2-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.bt2-queue-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--bt2-accent-soft, rgba(91,141,239,0.16));
+  border: 1px solid var(--bt2-accent-border, rgba(91,141,239,0.38));
+}
+.bt2-queue-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bt2-surface-strong, rgba(255,255,255,0.12));
+  border: 1px solid rgba(255,255,255,0.18);
+}
+.bt2-queue-x {
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-weight: 700;
+  opacity: 0.75;
+}
+.bt2-queue-x:hover { opacity: 1; }
+
+.bt2-life-badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+}
+.bt2-life-alert { background: rgba(16,185,129,0.2); color: #34d399; }
+.bt2-life-dazed { background: rgba(245,158,11,0.2); color: #fbbf24; }
+.bt2-life-unconscious { background: rgba(168,85,247,0.22); color: #c084fc; }
+.bt2-life-dead { background: rgba(148,163,184,0.2); color: #94a3b8; }
+
+.bt2-prey-details {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bt2-border, rgba(255,255,255,0.09));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.bt2-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 5px;
+}
+.bt2-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+.bt2-telemetry-line {
+  font-size: 11.5px;
+  line-height: 1.4;
+  opacity: 0.86;
+}
+
 @media (max-width: 600px) {
   #bt2-panel {
     top: calc(env(safe-area-inset-top, 0px) + 8px);
@@ -668,6 +848,8 @@ var bioStyles = `
 // src/ui/tabs/character-tab.ts
 function renderCharacterTab(state, settings, onSaveState) {
   const wrap = h("div", { className: "bt2-body" });
+  const cap = getStomachCapacity(state);
+  const t = computeBellyTelemetry(state);
   const nameInput = h("input", { className: "bt2-input full" });
   nameInput.type = "text";
   nameInput.placeholder = "Character name";
@@ -699,14 +881,14 @@ function renderCharacterTab(state, settings, onSaveState) {
         ]),
         h("div", { className: "bt2-stat-tile" }, [
           h("div", { className: "bt2-stat-label", text: "Total Absorbed" }),
-          h("div", { className: "bt2-stat-value", text: `${state.totalDigestedVol.toFixed(2)}L` })
+          h("div", { className: "bt2-stat-value", text: `${state.totalDigestedVol.toFixed(1)}L` })
         ])
       ])
     ])
   );
   wrap.append(
     h("div", { className: "bt2-card" }, [
-      h("div", { className: "bt2-card-title", text: "Body Measurements" }),
+      h("div", { className: "bt2-card-title", text: "Body Measurements (1 kg \u2248 1 L)" }),
       h("div", { className: "bt2-grid-2" }, [
         statTileInput(
           "Height (cm)",
@@ -717,8 +899,8 @@ function renderCharacterTab(state, settings, onSaveState) {
         statTileInput(
           "Weight (kg)",
           state.character.weightKg,
-          0.1,
-          (v) => onSaveState({ ...state, character: { ...state.character, weightKg: v } })
+          0.5,
+          (v) => onSaveState({ ...state, character: { ...state.character, weightKg: Math.max(1, v) } })
         ),
         statTileInput(
           "Hips",
@@ -735,39 +917,38 @@ function renderCharacterTab(state, settings, onSaveState) {
       ])
     ])
   );
-  const stomachUsed = state.items.filter((i) => i.organ === "stomach").reduce((acc, i) => acc + i.volume, 0);
   const capCard = h("div", { className: "bt2-card" }, [
-    h("div", { className: "bt2-card-title", text: "Organ Capacities (L)" }),
+    h("div", { className: "bt2-card-title", text: "Organ Capacities" }),
     numberRow(
-      "Stomach",
-      state.stomachCapacity,
-      0.5,
-      (v) => onSaveState({ ...state, stomachCapacity: Math.max(0.5, v) })
+      "Stomach ratio (\xD7 body wt)",
+      state.capacityRatio,
+      0.1,
+      (v) => onSaveState({ ...state, capacityRatio: Math.max(0.1, v) })
     ),
     progressBar(
-      "Stomach usage",
-      `${stomachUsed.toFixed(1)} / ${state.stomachCapacity.toFixed(1)}L`,
-      state.stomachCapacity > 0 ? stomachUsed / state.stomachCapacity * 100 : 0,
-      "accent"
+      `Stomach (${cap.toFixed(1)}L max \xB7 Mobility ${t.mobilityPct}%)`,
+      `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)}L`,
+      t.fillPct,
+      t.fillPct > 100 ? "crit" : "accent"
     )
   ]);
   if (settings.unbirthEngine) {
     capCard.append(
       numberRow(
-        "Womb",
+        "Womb capacity (L)",
         state.wombCapacity,
-        0.5,
-        (v) => onSaveState({ ...state, wombCapacity: Math.max(0.5, v) })
+        1,
+        (v) => onSaveState({ ...state, wombCapacity: Math.max(1, v) })
       )
     );
   }
   if (settings.cockVoreEngine) {
     capCard.append(
       numberRow(
-        "Balls",
+        "Balls capacity (L)",
         state.ballsCapacity,
-        0.5,
-        (v) => onSaveState({ ...state, ballsCapacity: Math.max(0.5, v) })
+        1,
+        (v) => onSaveState({ ...state, ballsCapacity: Math.max(1, v) })
       )
     );
   }
@@ -780,86 +961,194 @@ var TYPE_ICON = {
   Food: "\u{1F356}",
   Drink: "\u{1F964}",
   Prey: "\u{1F43E}",
-  Waste: "\u{1FAE7}",
   Fluid: "\u{1F4A7}"
 };
 var ORGAN_ICON = {
   stomach: "\u{1FAC3}",
-  bowels: "\u{1F300}",
   womb: "\u{1F338}",
   balls: "\u{1FAE7}"
 };
 var addFormOpen = false;
-function renderOrganCard(title, organ, capacity, state, onSaveState) {
+var expandedItems = /* @__PURE__ */ new Set();
+function queueAction(state, actor, actorName, kind, label, onSaveState, volume) {
+  const id = `qa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  onSaveState({
+    ...state,
+    pendingActions: [...state.pendingActions, { id, actor, actorName, kind, label, volume }]
+  });
+}
+function renderPreyDetails(item, state, onSaveState) {
+  const updateItem = (patch) => {
+    onSaveState({
+      ...state,
+      items: state.items.map((i) => i.id === item.id ? { ...i, ...patch } : i)
+    });
+  };
+  const box = h("div", { className: "bt2-prey-details" });
+  box.append(
+    h("div", { className: "bt2-grid-3" }, [
+      progressBar("Head", `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? "crit" : "accent"),
+      progressBar("Torso", `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? "crit" : "accent"),
+      progressBar("Legs", `${item.zones.legs}%`, item.zones.legs, "accent")
+    ])
+  );
+  const headNote = item.headSubmerged ? " \xB7 head under" : "";
+  box.append(
+    h("div", {
+      className: "bt2-telemetry-line",
+      text: `\u26A1 Stam ${Math.round(item.stamina)}% \xB7 \u{1FAC1} Breath ${Math.round(item.breath)}% \xB7 \u{1F30A} Sub ${item.submersion}%${headNote} \xB7 \u{1F455} Gear ${item.gearIntegrity}% \xB7 ${item.morale}`
+    })
+  );
+  const willSel = h("select", { className: "bt2-select" });
+  for (const w of ["eager", "willing", "reluctant", "fighting"]) {
+    const opt = h("option", { text: w });
+    opt.value = w;
+    if (item.willingness === w) opt.selected = true;
+    willSel.append(opt);
+  }
+  willSel.addEventListener("change", () => updateItem({ willingness: willSel.value }));
+  const entrySel = h("select", { className: "bt2-select" });
+  for (const e of ["head-first", "feet-first"]) {
+    const opt = h("option", { text: e });
+    opt.value = e;
+    if (item.entry === e) opt.selected = true;
+    entrySel.append(opt);
+  }
+  entrySel.addEventListener("change", () => updateItem({ entry: entrySel.value }));
+  const depthSel = h("select", { className: "bt2-select" });
+  for (const d of ["bottom", "middle", "top"]) {
+    const opt = h("option", { text: d });
+    opt.value = d;
+    if (item.depth === d) opt.selected = true;
+    depthSel.append(opt);
+  }
+  depthSel.addEventListener("change", () => updateItem({ depth: depthSel.value }));
+  box.append(h("div", { className: "bt2-grid-3" }, [willSel, entrySel, depthSel]));
+  box.append(switchRow("Hold (pause breakdown & air drain)", item.hold, (hold) => updateItem({ hold })));
+  const textInput = (label, val, placeholder, onCommit) => {
+    const inp = h("input", { className: "bt2-input full" });
+    inp.value = val ?? "";
+    inp.placeholder = placeholder;
+    inp.addEventListener("change", () => onCommit(inp.value.trim()));
+    return h("div", { className: "bt2-mini-field" }, [h("span", { text: label }), inp]);
+  };
+  box.append(
+    h("div", { className: "bt2-grid-2" }, [
+      textInput("Build / Size", item.build, "e.g. 170cm slender", (v) => updateItem({ build: v || void 0 })),
+      textInput("Pose", item.pose, "e.g. curled tight", (v) => updateItem({ pose: v || void 0 }))
+    ]),
+    textInput("Doing", item.doing, "e.g. pressing against wall", (v) => updateItem({ doing: v || void 0 })),
+    textInput("Speech / Thought", item.speech, 'e.g. "Let me out!"', (v) => updateItem({ speech: v || void 0 })),
+    textInput(
+      "Appearance",
+      item.appearance,
+      "e.g. red hair, jacket",
+      (v) => updateItem({ appearance: v || void 0 })
+    )
+  );
+  if (item.lifeState !== "dead") {
+    const actRow = h("div", { className: "bt2-action-row" });
+    const preyActs = [
+      { kind: "thrash", label: "\u{1F4A2} Thrash" },
+      { kind: "pushUp", label: "\u2B06\uFE0F Push Up" },
+      { kind: "settle", label: "\u{1F60C} Settle In" }
+    ];
+    for (const act of preyActs) {
+      const btn = h("button", { className: "bt2-btn", text: act.label });
+      btn.addEventListener(
+        "click",
+        () => queueAction(state, item.id, item.name, act.kind, act.label, onSaveState)
+      );
+      actRow.append(btn);
+    }
+    box.append(actRow);
+  }
+  return box;
+}
+function renderOrganCard(title, organ, capacity, state, onSaveState, onRerender) {
   const items = state.items.filter((i) => i.organ === organ);
-  const used = items.reduce((acc, i) => acc + i.volume, 0);
+  const solidUsed = items.reduce((acc, i) => acc + i.volume, 0);
+  const t = computeBellyTelemetry(state);
+  const displayUsed = organ === "stomach" ? t.totalBellyL : solidUsed;
   const card = h("div", { className: "bt2-card" });
   card.append(
     h("div", { className: "bt2-card-head" }, [
       h("div", { className: "bt2-card-title", text: `${ORGAN_ICON[organ]} ${title}` }),
       h("span", {
         className: "bt2-count-badge",
-        text: capacity !== null ? `${used.toFixed(1)} / ${capacity.toFixed(1)}L` : `${items.length}`
+        text: capacity !== null ? `${displayUsed.toFixed(1)} / ${capacity.toFixed(1)}L` : `${items.length}`
       })
     ])
   );
   if (capacity !== null) {
-    const pct = capacity > 0 ? used / capacity * 100 : 0;
+    const pct = capacity > 0 ? displayUsed / capacity * 100 : 0;
     card.append(
       progressBar(
-        pct > 100 ? "Overcapacity!" : "Fullness",
+        pct > 100 ? `Overcapacity (${t.mobilityLabel})` : "Fullness",
         `${Math.round(pct)}%`,
         pct,
         pct > 100 ? "crit" : pct >= 75 ? "warn" : "accent"
       )
     );
   }
+  if (organ === "stomach") {
+    card.append(
+      h("div", {
+        className: "bt2-telemetry-line",
+        text: `Solid ${t.solidL}L \xB7 Slurry ${t.slurryL}L \xB7 Gas ${t.gasL}L \xB7 Air ${t.airL}L (O\u2082 ${Math.round(state.oxygenPct)}%)`
+      })
+    );
+  }
+  if (organ === "balls" && state.ballsFluidL > 0) {
+    card.append(
+      h("div", { className: "bt2-telemetry-line", text: `Stored fluid: ${state.ballsFluidL.toFixed(1)}L` })
+    );
+  }
   if (items.length === 0) {
-    card.append(h("div", { className: "bt2-empty", text: "Nothing inside right now." }));
+    card.append(h("div", { className: "bt2-empty", text: "No solid items inside right now." }));
   } else {
     for (const item of items) {
+      const isPrey = item.type === "Prey";
+      const isOpen = expandedItems.has(item.id);
       const rmBtn = h("button", { className: "bt2-btn icon danger", text: "\xD7", title: "Remove item" });
       rmBtn.addEventListener("click", () => {
+        expandedItems.delete(item.id);
         onSaveState({ ...state, items: state.items.filter((i) => i.id !== item.id) });
       });
+      const rightControls = [h("span", { text: `${item.volume.toFixed(1)}L` })];
+      if (isPrey) {
+        rightControls.unshift(
+          h("span", { className: `bt2-life-badge bt2-life-${item.lifeState}`, text: item.lifeState })
+        );
+        const expBtn = h("button", {
+          className: "bt2-btn icon",
+          text: isOpen ? "\u25B4" : "\u25BE",
+          title: isOpen ? "Collapse details" : "Expand details"
+        });
+        expBtn.addEventListener("click", () => {
+          if (isOpen) expandedItems.delete(item.id);
+          else expandedItems.add(item.id);
+          onRerender();
+        });
+        rightControls.push(expBtn);
+      }
+      rightControls.push(rmBtn);
+      const effLabel = item.effect !== "none" ? ` \xB7 ${item.effect}` : "";
+      const holdLabel = item.hold ? " \xB7 HELD" : "";
       const itemCard = h("div", { className: `bt2-item type-${item.type}` }, [
         h("div", { className: "bt2-item-head" }, [
-          h("span", {
-            className: "bt2-item-name",
-            text: `${TYPE_ICON[item.type]} ${item.name}`
-          }),
-          h("div", { className: "bt2-item-meta" }, [
-            h("span", { text: `${item.volume.toFixed(1)}L` }),
-            rmBtn
-          ])
+          h("span", { className: "bt2-item-name", text: `${TYPE_ICON[item.type]} ${item.name}` }),
+          h("div", { className: "bt2-item-meta" }, rightControls)
         ]),
-        progressBar(item.type, `${Math.round(item.progress)}%`, item.progress, "accent")
+        progressBar(
+          `${item.type}${effLabel}${holdLabel}`,
+          `${Math.round(item.progress)}%`,
+          item.progress,
+          "accent"
+        )
       ]);
-      if (item.type === "Prey") {
-        const willSel = h("select", { className: "bt2-select" });
-        for (const w of ["willing", "reluctant", "fighting"]) {
-          const opt = h("option", { text: w });
-          opt.value = w;
-          if (item.willingness === w) opt.selected = true;
-          willSel.append(opt);
-        }
-        willSel.addEventListener("change", () => {
-          onSaveState({
-            ...state,
-            items: state.items.map(
-              (i) => i.id === item.id ? { ...i, willingness: willSel.value } : i
-            )
-          });
-        });
-        itemCard.append(
-          h("div", { className: "bt2-row" }, [
-            h("span", {
-              className: "bt2-item-meta",
-              text: `\u26A1 ${Math.round(item.stamina)}% \xB7 Struggle ${item.struggleRate}`
-            }),
-            willSel
-          ])
-        );
+      if (isPrey && isOpen) {
+        itemCard.append(renderPreyDetails(item, state, onSaveState));
       }
       card.append(itemCard);
     }
@@ -868,13 +1157,47 @@ function renderOrganCard(title, organ, capacity, state, onSaveState) {
 }
 function renderMetabolismTab(state, settings, onSaveState, onRerender) {
   const wrap = h("div", { className: "bt2-body" });
+  const t = computeBellyTelemetry(state);
+  const cap = getStomachCapacity(state);
+  if (state.pendingActions.length > 0) {
+    const tray = h("div", { className: "bt2-queue-tray" });
+    tray.append(h("div", { className: "bt2-card-title", text: "Queued for next Generate:" }));
+    for (const act of state.pendingActions) {
+      const cancelBtn = h("button", { className: "bt2-queue-x", text: "\xD7", title: "Cancel action" });
+      cancelBtn.addEventListener("click", () => {
+        onSaveState({
+          ...state,
+          pendingActions: state.pendingActions.filter((a) => a.id !== act.id)
+        });
+      });
+      tray.append(
+        h("span", { className: "bt2-queue-chip" }, [`${act.actorName}: ${act.label}`, cancelBtn])
+      );
+    }
+    wrap.append(tray);
+  }
+  const predRow = h("div", { className: "bt2-action-row" });
+  const predActs = [
+    { kind: "rub", label: "\u270B Rub" },
+    { kind: "squeeze", label: "\u270A Squeeze" },
+    { kind: "burp", label: "\u{1F4A8} Burp" },
+    { kind: "swallowAir", label: "\u{1F32C}\uFE0F +Air" }
+  ];
+  for (const act of predActs) {
+    const btn = h("button", { className: "bt2-btn", text: act.label });
+    btn.addEventListener(
+      "click",
+      () => queueAction(state, "pred", state.character.name || "Pred", act.kind, act.label, onSaveState)
+    );
+    predRow.append(btn);
+  }
   wrap.append(
     h("div", { className: "bt2-card" }, [
-      h("div", { className: "bt2-card-title", text: "Vitals" }),
+      h("div", { className: "bt2-card-title", text: "Vitals & Belly Feel" }),
       h("div", { className: "bt2-grid-2" }, [
         h("div", { className: "bt2-stat-tile" }, [
           progressBar(
-            "Acid",
+            `Acid (${state.acidPotency}x)`,
             `${Math.round(state.acid)}%`,
             state.acid,
             state.acid >= 80 ? "crit" : state.acid >= 50 ? "warn" : "accent"
@@ -889,24 +1212,57 @@ function renderMetabolismTab(state, settings, onSaveState, onRerender) {
           )
         ])
       ]),
+      h("div", {
+        className: "bt2-telemetry-line",
+        text: `Shape: ${t.shape} \xB7 Feel: ${t.feel} \xB7 Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
+      }),
+      segmentedControl(
+        [
+          { value: "resting", label: "Rest" },
+          { value: "normal", label: "Normal" },
+          { value: "active", label: "Active" },
+          { value: "strenuous", label: "Hard" }
+        ],
+        state.activity,
+        (activity) => onSaveState({ ...state, activity })
+      ),
       switchRow(
         "Actively suppressing prey",
         state.suppressing,
         (checked) => onSaveState({ ...state, suppressing: checked })
-      )
+      ),
+      predRow
     ])
   );
-  wrap.append(renderOrganCard("Stomach", "stomach", state.stomachCapacity, state, onSaveState));
-  wrap.append(renderOrganCard("Bowels", "bowels", null, state, onSaveState));
+  wrap.append(renderOrganCard("Stomach", "stomach", cap, state, onSaveState, onRerender));
+  const expelBtn = h("button", { className: "bt2-btn", text: "Queue Expel" });
+  expelBtn.addEventListener(
+    "click",
+    () => queueAction(state, "pred", state.character.name || "Pred", "expelColon", "Expel Colon", onSaveState)
+  );
+  const colonInfo = state.colonRemains.length > 0 ? `${state.colonWasteL.toFixed(1)}L waste + ${state.colonRemains.map((r) => r.name).join(", ")}` : `${state.colonWasteL.toFixed(1)}L waste`;
+  wrap.append(
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-head" }, [
+        h("div", { className: "bt2-card-title", text: "\u{1F300} Lower GI Pipeline" }),
+        expelBtn
+      ]),
+      h("div", {
+        className: "bt2-telemetry-line",
+        text: `Small Intestine: ${state.smallIntestineL.toFixed(1)}L absorbing (${settings.emptyingRatePct}%/hr drain \xB7 ${settings.massRetentionPct}% retention)`
+      }),
+      h("div", { className: "bt2-telemetry-line", text: `Colon (holding): ${colonInfo}` })
+    ])
+  );
   if (settings.unbirthEngine) {
-    wrap.append(renderOrganCard("Womb", "womb", state.wombCapacity, state, onSaveState));
+    wrap.append(renderOrganCard("Womb", "womb", state.wombCapacity, state, onSaveState, onRerender));
   }
   if (settings.cockVoreEngine) {
-    wrap.append(renderOrganCard("Balls", "balls", state.ballsCapacity, state, onSaveState));
+    wrap.append(renderOrganCard("Balls", "balls", state.ballsCapacity, state, onSaveState, onRerender));
   }
   const toggleAddBtn = h("button", {
     className: "bt2-btn",
-    text: addFormOpen ? "Hide" : "+ Add Item"
+    text: addFormOpen ? "Close" : "+ Add Item"
   });
   toggleAddBtn.addEventListener("click", () => {
     addFormOpen = !addFormOpen;
@@ -920,14 +1276,15 @@ function renderMetabolismTab(state, settings, onSaveState, onRerender) {
   ]);
   if (addFormOpen) {
     const nameIn = h("input", { className: "bt2-input full" });
-    nameIn.placeholder = "Item name (e.g. Apple, Fox)";
+    nameIn.placeholder = "Item name (e.g. Fox, Wine, Steak)";
     const volIn = h("input", { className: "bt2-input" });
     volIn.type = "number";
-    volIn.step = "0.1";
-    volIn.value = "0.5";
-    volIn.style.width = "72px";
+    volIn.step = "0.5";
+    volIn.value = "1";
+    volIn.title = "Volume in liters (1 kg \u2248 1 L)";
+    volIn.style.width = "70px";
     const organSel = h("select", { className: "bt2-select" });
-    const availableOrgans = ["stomach", "bowels"];
+    const availableOrgans = ["stomach"];
     if (settings.unbirthEngine) availableOrgans.push("womb");
     if (settings.cockVoreEngine) availableOrgans.push("balls");
     for (const o of availableOrgans) {
@@ -936,38 +1293,70 @@ function renderMetabolismTab(state, settings, onSaveState, onRerender) {
       organSel.append(opt);
     }
     const typeSel = h("select", { className: "bt2-select" });
-    for (const t of ["Food", "Drink", "Prey"]) {
-      const opt = h("option", { text: t });
-      opt.value = t;
+    for (const tp of ["Prey", "Food", "Drink"]) {
+      const opt = h("option", { text: tp });
+      opt.value = tp;
       typeSel.append(opt);
+    }
+    const effSel = h("select", { className: "bt2-select" });
+    for (const ef of ["none", "alcohol", "water", "spicy", "soothing", "fatty", "sedative"]) {
+      const opt = h("option", { text: ef === "none" ? "Effect: none" : ef });
+      opt.value = ef;
+      effSel.append(opt);
+    }
+    const entrySel = h("select", { className: "bt2-select" });
+    for (const en of ["head-first", "feet-first"]) {
+      const opt = h("option", { text: en });
+      opt.value = en;
+      entrySel.append(opt);
     }
     const addBtn = h("button", { className: "bt2-btn primary", text: "Add" });
     addBtn.addEventListener("click", () => {
       const name = nameIn.value.trim();
       const volume = Number(volIn.value);
       if (!name || !Number.isFinite(volume) || volume <= 0) return;
+      const tp = typeSel.value;
       addFormOpen = false;
+      const newId = `i${state.nextItemId}`;
+      if (tp === "Prey") expandedItems.add(newId);
       onSaveState({
         ...state,
         nextItemId: state.nextItemId + 1,
         items: [
           ...state.items,
           {
-            id: `i${state.nextItemId}`,
+            id: newId,
             organ: organSel.value,
             name,
-            type: typeSel.value,
+            type: tp,
+            initialVolume: volume,
             volume,
+            remainsFraction: tp === "Prey" ? 0.08 : 0,
             progress: 0,
+            effect: effSel.value,
+            hold: false,
             willingness: "reluctant",
+            entry: entrySel.value,
+            depth: "middle",
+            submersion: 25,
+            headSubmerged: false,
+            lifeState: tp === "Prey" ? "alert" : "dead",
             stamina: 100,
+            breath: 100,
+            gearIntegrity: tp === "Prey" ? 100 : 0,
+            zones: { head: 100, torso: 100, legs: 100 },
+            morale: "Defiant",
             struggleRate: 0,
             addedAt: 0
           }
         ]
       });
     });
-    addCard.append(nameIn, h("div", { className: "bt2-row" }, [organSel, typeSel, volIn, addBtn]));
+    addCard.append(
+      nameIn,
+      h("div", { className: "bt2-row" }, [organSel, typeSel, volIn]),
+      h("div", { className: "bt2-row" }, [effSel, entrySel, addBtn])
+    );
   }
   wrap.append(addCard);
   if (state.recentEvents.length > 0) {
@@ -1003,19 +1392,52 @@ function renderSettingsTab(settings, onSaveSettings, onPreviewUi, onResetState) 
       h("div", {
         className: "bt2-empty",
         text: settings.protocol === "auto" ? "Uses tool calls when available, with compact JSON fallback." : settings.protocol === "tools" ? "Uses inline `bio_patch` tool calls only." : "Uses stripped `<bio_patch>{...}</bio_patch>` JSON blocks."
-      })
+      }),
+      switchRow(
+        "Include prey appearance in prompt",
+        settings.includePreyAppearance,
+        (v) => onSaveSettings({ ...settings, includePreyAppearance: v })
+      )
+    ])
+  );
+  wrap.append(
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Digestion Tuning" }),
+      numberRow(
+        "Mass retention (%)",
+        settings.massRetentionPct,
+        1,
+        (v) => onSaveSettings({ ...settings, massRetentionPct: Math.max(0, Math.min(100, v)) })
+      ),
+      numberRow(
+        "Stomach emptying (%/hr)",
+        settings.emptyingRatePct,
+        1,
+        (v) => onSaveSettings({ ...settings, emptyingRatePct: Math.max(2, Math.min(80, v)) })
+      ),
+      rangeRow(
+        "Digestion speed multiplier",
+        settings.digestionSpeed,
+        0.5,
+        3,
+        0.25,
+        (v) => `${v.toFixed(2)}\xD7`,
+        () => {
+        },
+        (digestionSpeed) => onSaveSettings({ ...settings, digestionSpeed })
+      )
     ])
   );
   wrap.append(
     h("div", { className: "bt2-card" }, [
       h("div", { className: "bt2-card-title", text: "Simulation Modules" }),
       switchRow(
-        "Digestion & Bowels",
+        "3-Stage GI Pipeline",
         settings.digestionEngine,
         (v) => onSaveSettings({ ...settings, digestionEngine: v })
       ),
       switchRow(
-        "Struggle / Vomit / Escape",
+        "Struggle, Air & Vitality",
         settings.struggleEngine,
         (v) => onSaveSettings({ ...settings, struggleEngine: v })
       ),
@@ -1045,7 +1467,7 @@ function renderSettingsTab(settings, onSaveSettings, onPreviewUi, onResetState) 
         (v) => onSaveSettings({ ...settings, toasts: { ...settings.toasts, digestion: v } })
       ),
       switchRow(
-        "Struggle toasts",
+        "Struggle & vitality toasts",
         settings.toasts.struggle,
         (v) => onSaveSettings({ ...settings, toasts: { ...settings.toasts, struggle: v } })
       ),
@@ -1144,15 +1566,15 @@ function setup(ctx) {
   panel.id = "bt2-panel";
   const updateHeader = () => {
     titleEl.textContent = state.character.name ? state.character.name : "Bio-Tracker";
-    const stomUsed = state.items.filter((i) => i.organ === "stomach").reduce((acc, i) => acc + i.volume, 0);
-    const stomOver = stomUsed > state.stomachCapacity;
+    const t = computeBellyTelemetry(state);
+    const stomOver = t.fillPct > 100;
     const indTone = state.indigestion >= 75 ? " crit" : state.indigestion >= 40 ? " warn" : "";
     statusStrip.innerHTML = "";
     statusStrip.append(
       h("span", { className: "bt2-pill accent", text: `\u{1F552} ${state.time}` }),
       h("span", {
         className: `bt2-pill${stomOver ? " crit" : ""}`,
-        text: `\u{1FAC3} ${stomUsed.toFixed(1)}/${state.stomachCapacity.toFixed(1)}L`
+        text: `\u{1FAC3} ${t.totalBellyL.toFixed(1)}/${t.capacityL.toFixed(1)}L`
       }),
       h("span", { className: "bt2-pill", text: `\u{1F9EA} Acid ${Math.round(state.acid)}%` }),
       h("span", {
@@ -1160,6 +1582,11 @@ function setup(ctx) {
         text: `\u26A1 Ind ${Math.round(state.indigestion)}%`
       })
     );
+    if (stomOver) {
+      statusStrip.append(
+        h("span", { className: "bt2-pill crit", text: `\u{1F6B6} ${t.mobilityPct}%` })
+      );
+    }
   };
   const saveState = (next) => {
     state = next;

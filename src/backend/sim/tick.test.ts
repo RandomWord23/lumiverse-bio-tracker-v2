@@ -1,38 +1,115 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDefaultSettings, createDefaultState } from '../../shared/defaults.ts'
+import { createDefaultSettings, createDefaultState, getStomachCapacity } from '../../shared/defaults.ts'
+import { computeBellyTelemetry } from '../../shared/telemetry.ts'
 import { applyPatch } from '../patch.ts'
 import { runTick } from './tick.ts'
 
-test('runTick digests food into bowels and grows weight via absorption', () => {
+test('3-stage GI pipeline liquefies into slurry, drains to small intestine, and grows weight at ~5%', () => {
   const settings = createDefaultSettings()
-  const base = createDefaultState()
-  const { state: withFood } = applyPatch(base, {
-    add: [{ organ: 'stomach', name: 'Steak', type: 'Food', volume: 1.0 }],
+  const base = createDefaultState() // 60kg -> 72L stomach
+  assert.equal(getStomachCapacity(base), 72)
+
+  const { state: withMeal } = applyPatch(base, {
+    add: [{ organ: 'stomach', name: 'Roast', type: 'Food', weightKg: 20 }],
   })
 
-  // Jump 8 hours forward — plenty to fully digest 1L of food
-  const res = runTick(withFood, '20:00', settings)
-  assert.equal(res.elapsedHours, 8)
-  assert.ok(res.state.totalDigestedVol >= 1.0)
-  assert.ok(res.state.character.weightKg > base.character.weightKg)
-  assert.ok(res.events.some((e) => e.category === 'digestion'))
-  assert.ok(res.events.some((e) => e.category === 'absorption'))
+  // Step 1: 3 hours -> partial liquefaction into slurry + partial drain/absorption
+  const mid = runTick(withMeal, '15:00', settings)
+  assert.equal(mid.elapsedHours, 3)
+  assert.ok(mid.state.slurryL > 0 || mid.state.smallIntestineL > 0 || mid.state.totalDigestedVol > 0)
+
+  // Step 2: another 6 hours -> fully absorbed, realistic ~5% retention (~1kg on 20L), colon waste present
+  const end = runTick(mid.state, '21:00', settings)
+  assert.ok(end.state.character.weightKg > base.character.weightKg)
+  assert.ok(end.state.character.weightKg < base.character.weightKg + 2.5) // realistic low gain!
+  assert.ok(end.state.colonWasteL > 0)
 })
 
-test('runTick runs womb absorption only when unbirthEngine is enabled', () => {
+test('mobility penalty only kicks in strictly above 100% stomach capacity', () => {
+  const base = createDefaultState() // 72L cap, 2L air
+  const { state: under } = applyPatch(base, {
+    add: [{ organ: 'stomach', name: 'Guest', type: 'Prey', weightKg: 60 }],
+  })
+  assert.equal(computeBellyTelemetry(under).mobilityPct, 100)
+
+  const { state: over } = applyPatch(under, {
+    add: [{ organ: 'stomach', name: 'Extra', type: 'Food', weightKg: 25 }],
+  })
+  const t = computeBellyTelemetry(over)
+  assert.ok(t.fillPct > 100)
+  assert.ok(t.mobilityPct < 100)
+})
+
+test('alcohol speeds up digestion and queued actions execute & clear on tick', () => {
+  const settings = createDefaultSettings()
+  const base = createDefaultState()
+
+  const { state: plain } = applyPatch(base, {
+    add: [{ organ: 'stomach', name: 'Steak', type: 'Food', weightKg: 10 }],
+  })
+  const { state: withAlcohol } = applyPatch(plain, {
+    add: [{ organ: 'stomach', name: 'Wine', type: 'Drink', volume: 1, effect: 'alcohol' }],
+  })
+
+  const plainRes = runTick(plain, '14:00', settings)
+  const alcRes = runTick(withAlcohol, '14:00', settings)
+  assert.ok(alcRes.state.alcoholBoost > 0)
+  assert.ok(alcRes.state.items[0].progress > plainRes.state.items[0].progress)
+
+  // Queued swallowAir + burp actions execute and clear pendingActions
+  const withQueued = {
+    ...alcRes.state,
+    pendingActions: [
+      { id: 'q1', actor: 'pred' as const, actorName: 'Pred', kind: 'swallowAir' as const, label: '+Air', volume: 3 },
+    ],
+  }
+  const afterQueue = runTick(withQueued, null, settings)
+  assert.equal(afterQueue.state.pendingActions.length, 0)
+  assert.ok(afterQueue.state.airL > alcRes.state.airL)
+})
+
+test('head-first prey submerges earlier and transitions through vitality states', () => {
+  const settings = createDefaultSettings()
+  const base = createDefaultState()
+  base.acid = 70
+  base.slurryL = 20
+
+  const { state: withPrey } = applyPatch(base, {
+    add: [
+      {
+        organ: 'stomach',
+        name: 'Fox',
+        type: 'Prey',
+        weightKg: 40,
+        entry: 'head-first',
+        depth: 'bottom',
+        pose: 'curled tight',
+        speech: 'Hey!',
+      },
+    ],
+  })
+
+  // 1 hour submerged head-first -> expires, clears speech & stamina
+  const res = runTick(withPrey, '13:00', settings)
+  const fox = res.state.items[0]
+  assert.equal(fox.headSubmerged, true)
+  assert.equal(fox.lifeState, 'dead')
+  assert.equal(fox.stamina, 0)
+  assert.equal(fox.speech, undefined)
+})
+
+test('womb absorption only runs when unbirthEngine is enabled', () => {
   const base = createDefaultState()
   const { state: withPrey } = applyPatch(base, {
-    add: [{ organ: 'womb', name: 'Guest', type: 'Prey', volume: 1.0 }],
+    add: [{ organ: 'womb', name: 'Guest', type: 'Prey', volume: 10 }],
   })
 
   const offSettings = createDefaultSettings()
   offSettings.unbirthEngine = false
-  const offRes = runTick(withPrey, '16:00', offSettings)
-  assert.equal(offRes.state.items[0].progress, 0)
+  assert.equal(runTick(withPrey, '16:00', offSettings).state.items[0].progress, 0)
 
   const onSettings = createDefaultSettings()
   onSettings.unbirthEngine = true
-  const onRes = runTick(withPrey, '16:00', onSettings)
-  assert.ok(onRes.state.items[0].progress > 0)
+  assert.ok(runTick(withPrey, '16:00', onSettings).state.items[0].progress > 0)
 })

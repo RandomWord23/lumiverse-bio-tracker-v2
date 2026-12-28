@@ -1,5 +1,5 @@
 import type { BioSettings, ProtocolMode } from '../../shared/schema'
-import { h, rangeRow, segmentedControl, switchRow } from '../components'
+import { h, numberRow, rangeRow, segmentedControl, switchRow } from '../components'
 
 export function renderSettingsTab(
   settings: BioSettings,
@@ -30,16 +30,41 @@ export function renderSettingsTab(
               ? 'Uses inline `bio_patch` tool calls only.'
               : 'Uses stripped `<bio_patch>{...}</bio_patch>` JSON blocks.',
       }),
+      switchRow('Include prey appearance in prompt', settings.includePreyAppearance, (v) =>
+        onSaveSettings({ ...settings, includePreyAppearance: v }),
+      ),
+    ]),
+  )
+
+  wrap.append(
+    h('div', { className: 'bt2-card' }, [
+      h('div', { className: 'bt2-card-title', text: 'Digestion Tuning' }),
+      numberRow('Mass retention (%)', settings.massRetentionPct, 1, (v) =>
+        onSaveSettings({ ...settings, massRetentionPct: Math.max(0, Math.min(100, v)) }),
+      ),
+      numberRow('Stomach emptying (%/hr)', settings.emptyingRatePct, 1, (v) =>
+        onSaveSettings({ ...settings, emptyingRatePct: Math.max(2, Math.min(80, v)) }),
+      ),
+      rangeRow(
+        'Digestion speed multiplier',
+        settings.digestionSpeed,
+        0.5,
+        3.0,
+        0.25,
+        (v) => `${v.toFixed(2)}×`,
+        () => {},
+        (digestionSpeed) => onSaveSettings({ ...settings, digestionSpeed }),
+      ),
     ]),
   )
 
   wrap.append(
     h('div', { className: 'bt2-card' }, [
       h('div', { className: 'bt2-card-title', text: 'Simulation Modules' }),
-      switchRow('Digestion & Bowels', settings.digestionEngine, (v) =>
+      switchRow('3-Stage GI Pipeline', settings.digestionEngine, (v) =>
         onSaveSettings({ ...settings, digestionEngine: v }),
       ),
-      switchRow('Struggle / Vomit / Escape', settings.struggleEngine, (v) =>
+      switchRow('Struggle, Air & Vitality', settings.struggleEngine, (v) =>
         onSaveSettings({ ...settings, struggleEngine: v }),
       ),
       switchRow('Nutrient Absorption & Growth', settings.nutrientAbsorption, (v) =>
@@ -60,7 +85,7 @@ export function renderSettingsTab(
       switchRow('Digestion toasts', settings.toasts.digestion, (v) =>
         onSaveSettings({ ...settings, toasts: { ...settings.toasts, digestion: v } }),
       ),
-      switchRow('Struggle toasts', settings.toasts.struggle, (v) =>
+      switchRow('Struggle & vitality toasts', settings.toasts.struggle, (v) =>
         onSaveSettings({ ...settings, toasts: { ...settings.toasts, struggle: v } }),
       ),
       switchRow('Absorption toasts', settings.toasts.absorption, (v) =>

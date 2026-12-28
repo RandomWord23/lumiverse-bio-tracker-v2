@@ -1,0 +1,104 @@
+import { clamp, getStomachCapacity } from './defaults.ts'
+import type { BellyTelemetry, BioState } from './schema'
+
+const ACTIVITY_SLOSH: Record<BioState['activity'], number> = {
+  resting: 0.65,
+  normal: 1.0,
+  active: 1.35,
+  strenuous: 1.75,
+}
+
+/**
+ * Pure derived telemetry for the stomach: capacity, fill %, mobility penalty
+ * (strictly above 100%), dynamic belly shape, feel, and loudness.
+ * Shared by both backend prompt-builder and frontend UI.
+ */
+export function computeBellyTelemetry(state: BioState): BellyTelemetry {
+  const capacityL = getStomachCapacity(state)
+  const solidL = state.items
+    .filter((i) => i.organ === 'stomach')
+    .reduce((acc, i) => acc + i.volume, 0)
+  const slurryL = Math.max(0, state.slurryL)
+  const gasL = Math.max(0, state.gasL)
+  const airL = Math.max(0, state.airL)
+
+  const totalBellyL = Number((solidL + slurryL + gasL + airL).toFixed(2))
+  const fillPct = capacityL > 0 ? (totalBellyL / capacityL) * 100 : 0
+
+  const contentsL = solidL + slurryL
+  const slurryRatio = contentsL > 0.01 ? slurryL / contentsL : 0
+  const gasRatio = totalBellyL > 0.01 ? (gasL + airL) / totalBellyL : 0
+
+  // Mobility penalty strictly above 100% capacity
+  let mobilityPct = 100
+  let mobilityLabel = 'Normal'
+  if (fillPct > 100) {
+    const over = fillPct - 100
+    mobilityPct = Math.round(clamp(100 - over * 1.8, 0, 100))
+    if (over < 20) mobilityLabel = 'Heavy / Sluggish'
+    else if (over < 40) mobilityLabel = 'Strained / Waddling'
+    else mobilityLabel = 'Immobile / Critical'
+  }
+
+  // Dynamic shape
+  let shape = 'Flat'
+  if (fillPct < 10) {
+    shape = 'Flat'
+  } else if (fillPct < 25) {
+    shape = 'Slight curve'
+  } else if (gasRatio > 0.25 && fillPct >= 40) {
+    shape = 'Puffed & drum-tight'
+  } else if (slurryRatio < 0.35) {
+    shape = 'Lumpy, shifting contours'
+  } else if (slurryRatio < 0.7) {
+    shape = 'Heavy, rounded with soft bumps'
+  } else {
+    shape = 'Smooth, full round dome'
+  }
+
+  // Dynamic feel / firmness
+  let feel = 'Soft & relaxed'
+  if (fillPct < 15) {
+    feel = 'Soft & relaxed'
+  } else if (fillPct > 105 || gasRatio > 0.28) {
+    feel = 'Taut, stretched tight & warm'
+  } else if (slurryRatio < 0.35) {
+    feel = 'Dense & firm, distinct shapes'
+  } else if (slurryRatio < 0.7) {
+    feel = 'Squishy outer layer, heavy core'
+  } else {
+    feel = 'Very soft, squishy & sloshing'
+  }
+
+  // Loudness (0..100%)
+  const activeChurn = contentsL > 0.05 ? (state.acid / 100) * state.acidPotency * 45 : 0
+  const sloshNoise = slurryRatio * Math.min(1, fillPct / 80) * 28 * (ACTIVITY_SLOSH[state.activity] ?? 1)
+  const gasNoise = Math.min(25, gasL * 5)
+  const struggleNoise = state.items
+    .filter((i) => i.organ === 'stomach' && i.type === 'Prey' && i.lifeState !== 'dead')
+    .reduce((acc, i) => acc + i.struggleRate * 0.8, 0)
+
+  const loudnessPct = Math.round(clamp(activeChurn + sloshNoise + gasNoise + struggleNoise, 0, 100))
+  let loudnessLabel = 'Silent'
+  if (loudnessPct >= 80) loudnessLabel = 'Thunderous rumbles'
+  else if (loudnessPct >= 60) loudnessLabel = 'Loud sloshing & churning'
+  else if (loudnessPct >= 35) loudnessLabel = 'Soft steady churning'
+  else if (loudnessPct >= 15) loudnessLabel = 'Faint gurgles'
+
+  return {
+    capacityL,
+    solidL: Number(solidL.toFixed(2)),
+    slurryL: Number(slurryL.toFixed(2)),
+    gasL: Number(gasL.toFixed(2)),
+    airL: Number(airL.toFixed(2)),
+    totalBellyL,
+    fillPct: Number(fillPct.toFixed(1)),
+    slurryRatio: Number(slurryRatio.toFixed(2)),
+    mobilityPct,
+    mobilityLabel,
+    shape,
+    feel,
+    loudnessPct,
+    loudnessLabel,
+  }
+}

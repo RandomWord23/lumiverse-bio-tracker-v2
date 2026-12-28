@@ -492,6 +492,81 @@ export const bioStyles = `
   opacity: 0.88;
 }
 
+.bt2-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.bt2-queue-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--bt2-accent-soft, rgba(91,141,239,0.16));
+  border: 1px solid var(--bt2-accent-border, rgba(91,141,239,0.38));
+}
+.bt2-queue-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bt2-surface-strong, rgba(255,255,255,0.12));
+  border: 1px solid rgba(255,255,255,0.18);
+}
+.bt2-queue-x {
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-weight: 700;
+  opacity: 0.75;
+}
+.bt2-queue-x:hover { opacity: 1; }
+
+.bt2-life-badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+}
+.bt2-life-alert { background: rgba(16,185,129,0.2); color: #34d399; }
+.bt2-life-dazed { background: rgba(245,158,11,0.2); color: #fbbf24; }
+.bt2-life-unconscious { background: rgba(168,85,247,0.22); color: #c084fc; }
+.bt2-life-dead { background: rgba(148,163,184,0.2); color: #94a3b8; }
+
+.bt2-prey-details {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bt2-border, rgba(255,255,255,0.09));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.bt2-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 5px;
+}
+.bt2-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+.bt2-telemetry-line {
+  font-size: 11.5px;
+  line-height: 1.4;
+  opacity: 0.86;
+}
+
 @media (max-width: 600px) {
   #bt2-panel {
     top: calc(env(safe-area-inset-top, 0px) + 8px);

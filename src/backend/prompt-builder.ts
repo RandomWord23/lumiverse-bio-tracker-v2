@@ -2,58 +2,89 @@ import basePrompt from '../prompts/base.txt'
 import toolsPrompt from '../prompts/protocol-tools.txt'
 import jsonPrompt from '../prompts/protocol-json.txt'
 import organsPrompt from '../prompts/organs.txt'
-import type { BioSettings, BioState, Organ } from '../shared/schema'
+import { computeBellyTelemetry } from '../shared/telemetry.ts'
+import type { BioSettings, BioState, Organ, OrganItem } from '../shared/schema'
 
-function sumOrgan(state: BioState, organ: Organ): number {
-  return state.items
-    .filter((i) => i.organ === organ)
-    .reduce((acc, i) => acc + i.volume, 0)
+function formatItem(item: OrganItem, includeAppearance: boolean): string {
+  if (item.type !== 'Prey') {
+    const eff = item.effect !== 'none' ? ` ${item.effect}` : ''
+    return `[${item.id} "${item.name}" ${item.type} ${item.volume.toFixed(1)}L ${Math.round(item.progress)}%${eff}]`
+  }
+
+  // Ultra-compact once dead (~8 tokens)
+  if (item.lifeState === 'dead') {
+    return `[${item.id} "${item.name}" ${item.volume.toFixed(1)}L dead ${Math.round(item.progress)}%]`
+  }
+
+  const headFlag = item.headSubmerged ? ' head-under' : ''
+  const holdFlag = item.hold ? ' HELD' : ''
+  const parts: string[] = [
+    `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState} ${Math.round(item.progress)}%`,
+    `${item.entry}/${item.depth} sub:${item.submersion}%${headFlag}${holdFlag}`,
+    `H:${item.zones.head}% T:${item.zones.torso}% L:${item.zones.legs}%`,
+    `stam:${Math.round(item.stamina)}% ${item.willingness}`,
+  ]
+
+  const profileBits: string[] = []
+  if (item.heightCm) profileBits.push(`${item.heightCm}cm`)
+  if (item.build) profileBits.push(item.build)
+  if (includeAppearance && item.appearance) profileBits.push(item.appearance)
+  if (profileBits.length) parts.push(`desc:${profileBits.join(' ')}`)
+
+  if (item.pose) parts.push(`pose:"${item.pose}"`)
+  if (item.doing) parts.push(`doing:"${item.doing}"`)
+  if (item.speech && item.lifeState !== 'unconscious') parts.push(`says:"${item.speech}"`)
+
+  return `[${parts.join(' | ')}]`
 }
 
-function formatItems(state: BioState, organ: Organ): string {
+function formatOrganList(state: BioState, organ: Organ, includeAppearance: boolean): string {
   const list = state.items.filter((i) => i.organ === organ)
   if (list.length === 0) return 'none'
-  return list
-    .map((i) => {
-      const extras =
-        i.type === 'Prey'
-          ? ` ${i.willingness} stam:${Math.round(i.stamina)}%`
-          : ''
-      return `[${i.id} "${i.name}" ${i.type} ${i.volume.toFixed(1)}L ${Math.round(i.progress)}%${extras}]`
-    })
-    .join(', ')
+  return list.map((i) => formatItem(i, includeAppearance)).join(', ')
 }
 
 /**
- * Builds a lean (~180–350 token) state snapshot + protocol instruction.
- * Only active organs and the chosen protocol fragment are included.
+ * Builds a lean, tactile prompt snapshot (~250–450 tokens).
+ * Only enabled organs, live prey details, and queued actions are included.
  */
 export function buildCompactPrompt(state: BioState, settings: BioSettings): string {
+  const t = computeBellyTelemetry(state)
   const lines: string[] = [basePrompt.trim()]
 
   const charName = state.character.name || 'Character'
   lines.push(
-    `State (${charName}) | Time: ${state.time} | Wt: ${state.character.weightKg.toFixed(1)}kg | ` +
-      `Stomach: ${sumOrgan(state, 'stomach').toFixed(1)}/${state.stomachCapacity.toFixed(1)}L ` +
-      `(acid ${Math.round(state.acid)}%, indigestion ${Math.round(state.indigestion)}%, ` +
-      `suppressing: ${state.suppressing ? 'yes' : 'no'})`,
+    `State (${charName}) | Time: ${state.time} | Wt: ${state.character.weightKg.toFixed(1)}kg | Act: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
+  lines.push(
+    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Ind: ${Math.round(state.indigestion)}% | Suppress: ${state.suppressing ? 'yes' : 'no'}`,
+  )
+  lines.push(`Belly feel: ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`)
+  lines.push(`Stomach items: ${formatOrganList(state, 'stomach', settings.includePreyAppearance)}`)
 
-  lines.push(`Stomach items: ${formatItems(state, 'stomach')}`)
-  lines.push(`Bowels: ${formatItems(state, 'bowels')}`)
+  const colonRemStr =
+    state.colonRemains.length > 0
+      ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L`).join(', ')}`
+      : ''
+  lines.push(
+    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing | Colon ${state.colonWasteL.toFixed(1)}L waste${colonRemStr}`,
+  )
 
   const extraOrgans: string[] = []
   if (settings.unbirthEngine) {
     extraOrgans.push('womb')
-    lines.push(
-      `Womb (${sumOrgan(state, 'womb').toFixed(1)}/${state.wombCapacity.toFixed(1)}L): ${formatItems(state, 'womb')}`,
-    )
+    lines.push(`Womb (cap ${state.wombCapacity}L): ${formatOrganList(state, 'womb', settings.includePreyAppearance)}`)
   }
   if (settings.cockVoreEngine) {
     extraOrgans.push('balls')
     lines.push(
-      `Balls (${sumOrgan(state, 'balls').toFixed(1)}/${state.ballsCapacity.toFixed(1)}L): ${formatItems(state, 'balls')}`,
+      `Balls (cap ${state.ballsCapacity}L, fluid ${state.ballsFluidL.toFixed(1)}L): ${formatOrganList(state, 'balls', settings.includePreyAppearance)}`,
     )
+  }
+
+  if (state.pendingActions.length > 0) {
+    const acts = state.pendingActions.map((a) => `${a.actorName} -> ${a.label}`).join(' | ')
+    lines.push(`Pending actions this turn (weave naturally into narration): ${acts}`)
   }
 
   if (state.recentEvents.length > 0) {
@@ -69,7 +100,6 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
   } else if (settings.protocol === 'json') {
     lines.push(jsonPrompt.trim())
   } else {
-    // auto: advertise tool first, brief JSON fallback in one line
     lines.push(toolsPrompt.trim())
     lines.push('If tool calls are unavailable, emit <bio_patch>{...}</bio_patch> with the same JSON fields instead.')
   }

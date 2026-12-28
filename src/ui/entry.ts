@@ -1,5 +1,6 @@
 import type { SpindleFrontendContext } from 'lumiverse-spindle-types'
-import { createDefaultSettings, createDefaultState } from '../shared/defaults'
+import { createDefaultSettings, createDefaultState } from '../shared/defaults.ts'
+import { computeBellyTelemetry } from '../shared/telemetry.ts'
 import type {
   BackendToFrontendMessage,
   BioSettings,
@@ -67,10 +68,8 @@ export function setup(ctx: SpindleFrontendContext) {
 
   const updateHeader = () => {
     titleEl.textContent = state.character.name ? state.character.name : 'Bio-Tracker'
-    const stomUsed = state.items
-      .filter((i) => i.organ === 'stomach')
-      .reduce((acc, i) => acc + i.volume, 0)
-    const stomOver = stomUsed > state.stomachCapacity
+    const t = computeBellyTelemetry(state)
+    const stomOver = t.fillPct > 100
     const indTone = state.indigestion >= 75 ? ' crit' : state.indigestion >= 40 ? ' warn' : ''
 
     statusStrip.innerHTML = ''
@@ -78,7 +77,7 @@ export function setup(ctx: SpindleFrontendContext) {
       h('span', { className: 'bt2-pill accent', text: `🕒 ${state.time}` }),
       h('span', {
         className: `bt2-pill${stomOver ? ' crit' : ''}`,
-        text: `🫃 ${stomUsed.toFixed(1)}/${state.stomachCapacity.toFixed(1)}L`,
+        text: `🫃 ${t.totalBellyL.toFixed(1)}/${t.capacityL.toFixed(1)}L`,
       }),
       h('span', { className: 'bt2-pill', text: `🧪 Acid ${Math.round(state.acid)}%` }),
       h('span', {
@@ -86,6 +85,11 @@ export function setup(ctx: SpindleFrontendContext) {
         text: `⚡ Ind ${Math.round(state.indigestion)}%`,
       }),
     )
+    if (stomOver) {
+      statusStrip.append(
+        h('span', { className: 'bt2-pill crit', text: `🚶 ${t.mobilityPct}%` }),
+      )
+    }
   }
 
   const saveState = (next: BioState) => {

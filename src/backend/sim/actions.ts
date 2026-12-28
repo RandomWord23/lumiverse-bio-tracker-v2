@@ -1,0 +1,132 @@
+import { clamp } from '../../shared/defaults.ts'
+import type { BioState, PatchAction, QueuedAction, TickEvent } from '../../shared/schema'
+
+function runSingleAction(
+  state: BioState,
+  kind: PatchAction['kind'],
+  targetId: string | undefined,
+  volume: number | undefined,
+  events: TickEvent[],
+): void {
+  if (kind === 'rub') {
+    state.indigestion = clamp(state.indigestion - 16, 0, 100)
+    state.gasL = Math.max(0, Number((state.gasL * 0.85).toFixed(2)))
+    for (const item of state.items) {
+      if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
+        if (item.willingness === 'willing' || item.willingness === 'eager') {
+          item.morale = 'Content'
+        }
+      }
+    }
+    events.push({ category: 'digestion', message: 'Gentle belly rub settled indigestion and gas.' })
+    return
+  }
+
+  if (kind === 'squeeze') {
+    state.acid = clamp(state.acid + 6, 0, 100)
+    for (const item of state.items) {
+      if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
+        item.stamina = clamp(item.stamina - 14, 0, 100)
+        item.submersion = clamp(item.submersion + 18, 0, 100)
+        if (item.depth === 'top') item.depth = 'middle'
+      }
+    }
+    events.push({ category: 'struggle', message: 'Firm belly squeeze compressed prey and drained stamina.' })
+    return
+  }
+
+  if (kind === 'burp') {
+    const ventedGas = Number((state.gasL * 0.75).toFixed(2))
+    const ventedAir = Number((state.airL * 0.35).toFixed(2))
+    state.gasL = Math.max(0, Number((state.gasL - ventedGas).toFixed(2)))
+    state.airL = Math.max(0.2, Number((state.airL - ventedAir).toFixed(2)))
+    state.indigestion = clamp(state.indigestion - 8, 0, 100)
+    events.push({
+      category: 'digestion',
+      message: `Relieved ${ventedGas.toFixed(1)}L gas (+${ventedAir.toFixed(1)}L air).`,
+    })
+    return
+  }
+
+  if (kind === 'swallowAir') {
+    const added = clamp(volume ?? 2.0, 0.5, 10)
+    state.airL = Number((state.airL + added).toFixed(2))
+    state.oxygenPct = clamp(state.oxygenPct + 35, 0, 100)
+    events.push({
+      category: 'digestion',
+      message: `Swallowed ${added.toFixed(1)}L fresh air (oxygen ${Math.round(state.oxygenPct)}%).`,
+    })
+    return
+  }
+
+  if (kind === 'expelColon') {
+    const waste = state.colonWasteL
+    const remCount = state.colonRemains.length
+    state.colonWasteL = 0
+    state.colonRemains = []
+    if (waste > 0.01 || remCount > 0) {
+      events.push({
+        category: 'digestion',
+        message: `Expelled ${waste.toFixed(1)}L waste${remCount > 0 ? ` and ${remCount} remains` : ''}.`,
+      })
+    }
+    return
+  }
+
+  // Prey actions require a live prey item
+  const prey = state.items.find(
+    (i) => i.id === targetId && i.organ === 'stomach' && i.type === 'Prey' && i.lifeState !== 'dead',
+  )
+  if (!prey) return
+
+  if (kind === 'thrash') {
+    const power = clamp((prey.stamina / 100) * (prey.zones.legs / 100), 0.15, 1)
+    const indGain = Math.round(18 * power * (state.suppressing ? 0.45 : 1))
+    state.indigestion = clamp(state.indigestion + indGain, 0, 100)
+    prey.stamina = clamp(prey.stamina - 16, 0, 100)
+    state.oxygenPct = clamp(state.oxygenPct - 10, 0, 100)
+    prey.doing = 'thrashing hard'
+    events.push({ category: 'struggle', message: `${prey.name} thrashed violently (+${indGain}% indigestion).` })
+    return
+  }
+
+  if (kind === 'pushUp') {
+    prey.stamina = clamp(prey.stamina - 12, 0, 100)
+    state.oxygenPct = clamp(state.oxygenPct - 6, 0, 100)
+    if (!state.suppressing) {
+      prey.depth = prey.depth === 'bottom' ? 'middle' : 'top'
+      prey.doing = 'pushing toward throat'
+      events.push({ category: 'struggle', message: `${prey.name} pushed higher (${prey.depth}).` })
+    } else {
+      prey.doing = 'pinned down while pushing'
+      events.push({ category: 'struggle', message: `${prey.name} tried to push up, held down by suppression.` })
+    }
+    return
+  }
+
+  if (kind === 'settle') {
+    state.indigestion = clamp(state.indigestion - 6, 0, 100)
+    prey.doing = 'settling in calmly'
+    prey.morale = 'Content'
+    events.push({ category: 'struggle', message: `${prey.name} settled in comfortably.` })
+  }
+}
+
+/** Execute all queued UI actions + any inline LLM patch actions, then clear queue. */
+export function runActions(
+  state: BioState,
+  queued: QueuedAction[],
+  patchActions: PatchAction[],
+): TickEvent[] {
+  const events: TickEvent[] = []
+
+  for (const q of queued) {
+    runSingleAction(state, q.kind, q.actor === 'pred' ? undefined : q.actor, q.volume, events)
+  }
+  for (const a of patchActions) {
+    runSingleAction(state, a.kind, a.targetId, a.volume, events)
+  }
+
+  state.pendingActions = []
+  return events
+}

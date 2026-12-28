@@ -1,4 +1,4 @@
-import { cloneState, createDefaultSettings, createDefaultState } from '../shared/defaults'
+import { cloneState, createDefaultSettings, createDefaultState, hydrateState } from '../shared/defaults.ts'
 import type { BioSettings, BioState, StateSnapshot } from '../shared/schema'
 
 declare const spindle: import('lumiverse-spindle-types').SpindleAPI
@@ -16,14 +16,6 @@ function chatPath(chatId: string): string {
   return `chats/${safe}.json`
 }
 
-/**
- * Backend-owned JSON store for Bio-Tracker v2.
- *
- * Each chat has:
- * - `current`: the latest committed BioState
- * - `snapshots`: a bounded ring of `{ messageId, state }` snapshots so
- *   swipes, regenerations, and edits roll back cleanly without parsing chat text.
- */
 export class BioStore {
   private activeChatId: string | null = null
   private settings: BioSettings = createDefaultSettings()
@@ -39,7 +31,7 @@ export class BioStore {
   }
 
   async loadSettings(): Promise<BioSettings> {
-    if (this.settingsLoaded) return { ...this.settings }
+    if (this.settingsLoaded) return this.getSettings()
     try {
       const saved = await spindle.storage.getJson<Partial<BioSettings>>(SETTINGS_PATH, { fallback: {} })
       const defaults = createDefaultSettings()
@@ -53,7 +45,7 @@ export class BioStore {
       this.settings = createDefaultSettings()
     }
     this.settingsLoaded = true
-    return { ...this.settings }
+    return this.getSettings()
   }
 
   getSettings(): BioSettings {
@@ -65,10 +57,12 @@ export class BioStore {
   }
 
   async saveSettings(next: BioSettings): Promise<BioSettings> {
+    const defaults = createDefaultSettings()
     this.settings = {
+      ...defaults,
       ...next,
-      toasts: { ...next.toasts },
-      ui: { ...next.ui },
+      toasts: { ...defaults.toasts, ...(next.toasts ?? {}) },
+      ui: { ...defaults.ui, ...(next.ui ?? {}) },
     }
     this.settingsLoaded = true
     await spindle.storage.setJson(SETTINGS_PATH, this.settings, { indent: 2 })
@@ -81,8 +75,10 @@ export class BioStore {
     try {
       const loaded = await spindle.storage.getJson<Partial<ChatRecord>>(chatPath(chatId), { fallback: {} })
       const record: ChatRecord = {
-        current: loaded?.current?.version === 2 ? cloneState(loaded.current) : createDefaultState(),
-        snapshots: Array.isArray(loaded?.snapshots) ? loaded.snapshots : [],
+        current: hydrateState(loaded?.current),
+        snapshots: Array.isArray(loaded?.snapshots)
+          ? loaded.snapshots.map((s) => ({ messageId: s.messageId, state: hydrateState(s.state) }))
+          : [],
       }
       this.chats.set(chatId, record)
       return record
@@ -98,12 +94,6 @@ export class BioStore {
     return cloneState(rec.current)
   }
 
-  /**
-   * Returns the baseline state for a message:
-   * - If we're regenerating/swiping an existing `messageId`, return the snapshot
-   *   from immediately BEFORE that message (so the tick is idempotent).
-   * - Otherwise return `current`.
-   */
   async getBaselineForMessage(chatId: string, messageId?: string): Promise<BioState> {
     const rec = await this.ensureChat(chatId)
     if (!messageId) return cloneState(rec.current)
@@ -121,7 +111,6 @@ export class BioStore {
       const idx = rec.snapshots.findIndex((s) => s.messageId === messageId)
       if (idx !== -1) {
         rec.snapshots[idx] = { messageId, state: cloneState(cloned) }
-        // Drop any snapshots after a rewritten message
         rec.snapshots = rec.snapshots.slice(0, idx + 1)
       } else {
         rec.snapshots.push({ messageId, state: cloneState(cloned) })

@@ -1,88 +1,301 @@
-import { clamp } from '../../shared/defaults.ts'
-import type { BioState, OrganItem, TickEvent } from '../../shared/schema'
+import { clamp, getStomachCapacity } from '../../shared/defaults.ts'
+import type { BioSettings, BioState, OrganItem, PreyZones, TickEvent } from '../../shared/schema'
 
-const BASE_RATE_PER_HOUR = 18 // %/hr for normal food at mid acid
+const BASE_BREAKDOWN_PER_HOUR = 16 // %/hr baseline solid -> slurry
 const WILL_SPEED: Record<string, number> = {
-  willing: 1.25,
+  eager: 1.35,
+  willing: 1.2,
   reluctant: 1.0,
-  fighting: 0.75,
+  fighting: 0.78,
+}
+const ACTIVITY_DIGEST_MULT: Record<BioState['activity'], number> = {
+  resting: 1.25,
+  normal: 1.0,
+  active: 0.85,
+  strenuous: 0.65,
+}
+const DEPTH_HEIGHT: Record<OrganItem['depth'], number> = {
+  bottom: 0.1,
+  middle: 0.45,
+  top: 0.75,
 }
 
-export interface DigestionStepOutput {
-  digestedVolume: number
-  events: TickEvent[]
+/** Auto-derive 3-zone integrity from overall progress, entry orientation, and submersion. */
+export function computePreyZones(item: OrganItem): PreyZones {
+  const p = item.progress
+  const bias = 14 + (item.submersion / 100) * 14 // stronger gradient when partially submerged
+  if (item.entry === 'head-first') {
+    return {
+      head: Math.round(clamp(100 - (p + bias), 0, 100)),
+      torso: Math.round(clamp(100 - p, 0, 100)),
+      legs: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100)),
+    }
+  }
+  return {
+    head: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100)),
+    torso: Math.round(clamp(100 - p, 0, 100)),
+    legs: Math.round(clamp(100 - (p + bias), 0, 100)),
+  }
 }
 
 /**
- * Updates stomach acid, advances digestion progress on stomach items,
- * and moves fully digested items to bowels as waste.
+ * Recompute dynamic submersion (0..100%) and headSubmerged for every stomach item
+ * from the actual liquid pool height (acid + slurry) and each item's stack depth.
  */
-export function runDigestion(state: BioState, elapsedHours: number): DigestionStepOutput {
+export function updateSubmersion(state: BioState): void {
+  const cap = getStomachCapacity(state)
+  const slurryFill = cap > 0 ? clamp(state.slurryL / cap, 0, 1.2) : 0
+  // Liquid height in 0..1 space: acid forms the base pool, slurry raises it further
+  const fluidHeight = clamp((state.acid / 100) * 0.45 + slurryFill * 0.75, 0.05, 1.15)
+
+  for (const item of state.items) {
+    if (item.organ !== 'stomach') continue
+    const baseHeight = DEPTH_HEIGHT[item.depth] ?? 0.45
+    const sub = clamp(((fluidHeight - baseHeight * 0.65) / 0.65) * 100, 10, 100)
+    item.submersion = Math.round(sub)
+    item.headSubmerged =
+      item.entry === 'head-first' ? item.submersion >= 30 : item.submersion >= 80
+  }
+}
+
+/**
+ * Stage 1 (Stomach liquefaction → slurry + gas + remains)
+ * + Stage 2 (Gastric emptying at emptyingRatePct%/hr into Small Intestine,
+ *            then tick-by-tick absorption at massRetentionPct% + waste to Colon).
+ */
+export function runGiPipeline(
+  state: BioState,
+  settings: BioSettings,
+  elapsedHours: number,
+): TickEvent[] {
   const events: TickEvent[] = []
-  let digestedVolume = 0
+  const cap = getStomachCapacity(state)
+  const actMult = ACTIVITY_DIGEST_MULT[state.activity] ?? 1.0
+  const speedMult = clamp(settings.digestionSpeed || 1.0, 0.25, 5.0)
 
+  // ── 1. Consumable effects & acid chemistry ──
   const stomachItems = state.items.filter((i) => i.organ === 'stomach')
-  const stomachVol = stomachItems.reduce((acc, i) => acc + i.volume, 0)
-  const fillRatio = state.stomachCapacity > 0 ? stomachVol / state.stomachCapacity : 0
+  let hasAlcohol = false
+  let hasSpicy = false
+  let hasSoothing = false
+  let hasFatty = false
+  let hasWater = false
+  for (const item of stomachItems) {
+    if (item.effect === 'alcohol') hasAlcohol = true
+    if (item.effect === 'spicy') hasSpicy = true
+    if (item.effect === 'soothing') hasSoothing = true
+    if (item.effect === 'fatty') hasFatty = true
+    if (item.effect === 'water') hasWater = true
+  }
 
-  // Acid rises when full, gently decays toward baseline (25) when empty
-  if (stomachItems.length > 0) {
-    const rise = (8 + fillRatio * 14) * elapsedHours
-    state.acid = clamp(state.acid + rise, 0, 100)
+  if (hasAlcohol) {
+    state.alcoholBoost = clamp(state.alcoholBoost + 25 * elapsedHours, 0, 100)
+  } else {
+    state.alcoholBoost = clamp(state.alcoholBoost - 15 * elapsedHours, 0, 100)
+  }
+
+  const solidVol = stomachItems.reduce((acc, i) => acc + i.volume, 0)
+  const fillRatio = cap > 0 ? (solidVol + state.slurryL) / cap : 0
+
+  // Acid level rises with fullness/alcohol/spicy; settles toward 25% when empty
+  if (stomachItems.length > 0 || state.slurryL > 0.2) {
+    const boost = (hasAlcohol ? 6 : 0) + (hasSpicy ? 8 : 0)
+    state.acid = clamp(state.acid + (8 + fillRatio * 14 + boost) * elapsedHours, 15, 100)
   } else {
     state.acid = clamp(state.acid - 10 * elapsedHours, 20, 100)
   }
 
-  const acidMult = 0.5 + state.acid / 100 // 0.5x..1.5x
-  const updated: OrganItem[] = []
+  // Acid potency: water/soothing dilute briefly; glands rebuild toward 1.0..1.4
+  let targetPotency = 1.0 + (state.alcoholBoost / 100) * 0.35 + (hasSpicy ? 0.15 : 0)
+  if (hasWater) targetPotency -= 0.25
+  if (hasSoothing) targetPotency -= 0.3
+  targetPotency = clamp(targetPotency, 0.4, 1.8)
+  state.acidPotency = Number(
+    clamp(state.acidPotency + (targetPotency - state.acidPotency) * Math.min(1, 0.6 * elapsedHours), 0.3, 2.0).toFixed(2),
+  )
+
+  if (hasSoothing) {
+    state.indigestion = clamp(state.indigestion - 10 * elapsedHours, 0, 100)
+  }
+  if (hasSpicy && fillRatio > 0.85) {
+    state.indigestion = clamp(state.indigestion + 4 * elapsedHours, 0, 100)
+  }
+
+  // Update dynamic submersion before computing item breakdown
+  updateSubmersion(state)
+
+  // ── 2. Stage 1: Stomach solid → slurry liquefaction ──
+  const alcoholMult = 1 + (state.alcoholBoost / 100) * 0.35
+  const acidMult = (0.5 + state.acid / 100) * state.acidPotency * alcoholMult
+  const surviving: OrganItem[] = []
+  let newlyLiquefied = 0
 
   for (const item of state.items) {
-    if (item.organ === 'stomach') {
-      const typeMult = item.type === 'Drink' ? 1.8 : item.type === 'Prey' ? 0.8 : 1.0
-      const willMult = item.type === 'Prey' ? (WILL_SPEED[item.willingness] ?? 1.0) : 1.0
-      const delta = BASE_RATE_PER_HOUR * acidMult * typeMult * willMult * elapsedHours
-      const nextProgress = clamp(item.progress + delta, 0, 100)
+    if (item.organ !== 'stomach') {
+      surviving.push(item)
+      continue
+    }
 
-      if (nextProgress >= 100) {
-        digestedVolume += item.volume
-        if (item.type === 'Drink') {
-          events.push({ category: 'digestion', message: `${item.name} fully absorbed.` })
-          continue
-        }
-        updated.push({
-          ...item,
-          organ: 'bowels',
-          name: item.type === 'Prey' ? `${item.name} (remains)` : `${item.name} (waste)`,
-          type: 'Waste',
-          progress: 0,
-          volume: Math.max(0.05, Number((item.volume * 0.25).toFixed(2))),
-          stamina: 0,
-          struggleRate: 0,
+    if (item.hold) {
+      surviving.push(item)
+      continue
+    }
+
+    // Drinks turn to liquid/slurry almost immediately
+    if (item.type === 'Drink') {
+      const rate = 65 * actMult * speedMult * elapsedHours
+      const prevProg = item.progress
+      const nextProg = clamp(prevProg + rate, 0, 100)
+      const deltaFrac = (nextProg - prevProg) / 100
+      const movedVol = item.initialVolume * deltaFrac
+      item.volume = Math.max(0, Number((item.volume - movedVol).toFixed(3)))
+      item.progress = nextProg
+
+      if (item.effect === 'water') {
+        // Pure water drains straight through without adding mass
+        state.slurryL = Number((state.slurryL + movedVol * 0.4).toFixed(3))
+      } else {
+        state.slurryL = Number((state.slurryL + movedVol).toFixed(3))
+      }
+      if (item.effect === 'alcohol') {
+        state.gasL = Number((state.gasL + movedVol * 0.15).toFixed(3))
+      }
+
+      if (nextProg >= 100) {
+        events.push({ category: 'digestion', message: `${item.name} absorbed into stomach liquid.` })
+        continue
+      }
+      surviving.push(item)
+      continue
+    }
+
+    // Submersion & surface-area scaling
+    const subMult = 0.25 + (item.submersion / 100) * 1.0 // 0.25x dry -> 1.25x submerged
+    const sizeMult = clamp(Math.pow(Math.max(0.2, cap / Math.max(0.5, item.initialVolume)), 0.18), 0.7, 1.4)
+    const typeMult = item.type === 'Prey' ? 0.78 : 1.0
+    const willMult =
+      item.type === 'Prey'
+        ? item.lifeState === 'dead'
+          ? 1.25
+          : (WILL_SPEED[item.willingness] ?? 1.0)
+        : 1.0
+
+    // Gear integrity wears down first for clothed/armored prey
+    let gearGate = 1.0
+    if (item.type === 'Prey' && item.gearIntegrity > 0) {
+      const gearLoss = 28 * acidMult * subMult * speedMult * elapsedHours
+      item.gearIntegrity = Math.round(clamp(item.gearIntegrity - gearLoss, 0, 100))
+      gearGate = item.gearIntegrity > 30 ? 0.55 : 0.85
+    }
+
+    // High stamina resists breakdown slightly until tired/dead
+    const staminaGate =
+      item.type === 'Prey' && item.lifeState !== 'dead' && item.stamina > 50 && item.willingness !== 'eager'
+        ? 0.75
+        : 1.0
+
+    const deltaProg =
+      BASE_BREAKDOWN_PER_HOUR *
+      acidMult *
+      subMult *
+      sizeMult *
+      typeMult *
+      willMult *
+      gearGate *
+      staminaGate *
+      actMult *
+      speedMult *
+      elapsedHours
+
+    const prevProg = item.progress
+    const nextProg = clamp(prevProg + deltaProg, 0, 100)
+    const deltaFrac = (nextProg - prevProg) / 100
+
+    // Only digestible portion becomes slurry; remains stay separate until complete
+    const digestibleTotal = item.initialVolume * (1 - item.remainsFraction)
+    const liquefiedNow = digestibleTotal * deltaFrac
+    newlyLiquefied += liquefiedNow
+
+    item.progress = Number(nextProg.toFixed(1))
+    item.volume = Math.max(0, Number((item.initialVolume * (1 - (nextProg / 100) * (1 - item.remainsFraction))).toFixed(2)))
+    state.slurryL = Number((state.slurryL + liquefiedNow).toFixed(2))
+
+    if (item.type === 'Prey') {
+      item.zones = computePreyZones(item)
+    }
+
+    if (nextProg >= 100) {
+      const remainsL = Number((item.initialVolume * item.remainsFraction).toFixed(2))
+      if (remainsL >= 0.1) {
+        state.colonRemains.push({
+          id: `rem_${item.id}`,
+          name: `${item.name} (remains)`,
+          volume: remainsL,
         })
         events.push({
           category: 'digestion',
-          message: `${item.name} finished digesting and moved to bowels.`,
+          message: `${item.name} fully liquefied into slurry (${remainsL.toFixed(1)}L remains moved to colon).`,
         })
       } else {
-        updated.push({ ...item, progress: nextProgress })
+        events.push({
+          category: 'digestion',
+          message: `${item.name} fully liquefied into stomach slurry.`,
+        })
       }
       continue
     }
 
-    if (item.organ === 'bowels') {
-      const transit = 15 * elapsedHours
-      const nextProgress = clamp(item.progress + transit, 0, 100)
-      if (nextProgress >= 100) {
-        events.push({ category: 'digestion', message: `${item.name} passed through bowels.` })
-        continue
-      }
-      updated.push({ ...item, progress: nextProgress })
-      continue
-    }
-
-    updated.push(item)
+    surviving.push(item)
   }
 
-  state.items = updated
-  return { digestedVolume, events }
+  state.items = surviving
+
+  // Active breakdown generates subtle fermentation gas; resting slowly vents gas
+  if (newlyLiquefied > 0) {
+    state.gasL = Number(clamp(state.gasL + newlyLiquefied * 0.08, 0, cap * 0.45).toFixed(2))
+  }
+  const passiveVent = (state.activity === 'resting' ? 0.8 : 0.3) * elapsedHours
+  state.gasL = Math.max(0, Number((state.gasL - passiveVent).toFixed(2)))
+
+  // ── 3. Stage 2: Gastric Emptying (Stomach slurry → Small Intestine at 15%/hr) ──
+  if (state.slurryL > 0) {
+    const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8)
+    const fattyMult = hasFatty ? 0.7 : 1.0
+    const maxDrain = cap * emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours
+    const drained = Math.min(state.slurryL, maxDrain)
+    state.slurryL = Math.max(0, Number((state.slurryL - drained).toFixed(2)))
+    state.smallIntestineL = Number((state.smallIntestineL + drained).toFixed(2))
+  }
+
+  // ── 4. Small Intestine Absorption → Body Growth (default 5% retention) + Colon Waste ──
+  if (state.smallIntestineL > 0) {
+    const absorbMax = cap * 0.1 * speedMult * elapsedHours
+    const processed = Math.min(state.smallIntestineL, absorbMax)
+    state.smallIntestineL = Math.max(0, Number((state.smallIntestineL - processed).toFixed(2)))
+    state.totalDigestedVol = Number((state.totalDigestedVol + processed).toFixed(2))
+
+    // ~12% becomes colon waste; water/energy burn off naturally
+    const wasteAdded = Number((processed * 0.12).toFixed(2))
+    state.colonWasteL = Number((state.colonWasteL + wasteAdded).toFixed(2))
+
+    if (settings.nutrientAbsorption && processed > 0) {
+      const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1)
+      const weightGain = Number((processed * retention).toFixed(3))
+      if (weightGain > 0.001) {
+        state.character.weightKg = Number((state.character.weightKg + weightGain).toFixed(2))
+        state.character.hipSize = Number((state.character.hipSize + weightGain * 0.25).toFixed(2))
+        state.character.breastSize = Number((state.character.breastSize + weightGain * 0.08).toFixed(2))
+        if (weightGain >= 0.05) {
+          events.push({
+            category: 'absorption',
+            message: `Absorbed ${processed.toFixed(1)}L slurry (+${weightGain.toFixed(2)}kg).`,
+          })
+        }
+      }
+    }
+  }
+
+  // Refresh submersion after slurry drained
+  updateSubmersion(state)
+  return events
 }
