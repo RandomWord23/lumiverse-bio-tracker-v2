@@ -122,10 +122,11 @@ export function rangeRow(
   min: number,
   max: number,
   step: number,
-  displayText: string,
+  format: (next: number) => string,
   onInput: (next: number) => void,
+  onCommit: (next: number) => void,
 ): HTMLElement {
-  const valSpan = h('span', { className: 'bt2-bar-pct', text: displayText })
+  const valSpan = h('span', { className: 'bt2-bar-pct', text: format(value) })
   const input = h('input', { className: 'bt2-range' })
   input.type = 'range'
   input.min = String(min)
@@ -134,7 +135,13 @@ export function rangeRow(
   input.value = String(value)
   input.addEventListener('input', () => {
     const next = Number(input.value)
-    if (Number.isFinite(next)) onInput(next)
+    if (!Number.isFinite(next)) return
+    valSpan.textContent = format(next)
+    onInput(next)
+  })
+  input.addEventListener('change', () => {
+    const next = Number(input.value)
+    if (Number.isFinite(next)) onCommit(next)
   })
   return h('div', { className: 'bt2-bar-wrap' }, [
     h('div', { className: 'bt2-bar-label' }, [h('span', { text: label }), valSpan]),

@@ -102,21 +102,34 @@ export function setup(ctx: SpindleFrontendContext) {
     send({ type: 'UPDATE_SETTINGS', settings: next })
   }
 
+  const previewUi = (partial: Partial<BioSettings['ui']>) => {
+    settings = { ...settings, ui: { ...settings.ui, ...partial } }
+    panel.style.setProperty('--bt2-width', `${settings.ui.panelWidth}px`)
+    fab.style.opacity = String(settings.ui.btnOpacity)
+  }
+
   const render = () => {
     updateHeader()
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle('active', id === activeTab)
     }
+    const prevBody = contentHost.querySelector('.bt2-body') as HTMLElement | null
+    const prevScroll = prevBody?.dataset.tab === activeTab ? prevBody.scrollTop : 0
+
     contentHost.innerHTML = ''
+    let nextBody: HTMLElement
     if (activeTab === 'character') {
-      contentHost.append(renderCharacterTab(state, settings, saveState))
+      nextBody = renderCharacterTab(state, settings, saveState)
     } else if (activeTab === 'metabolism') {
-      contentHost.append(renderMetabolismTab(state, settings, saveState, render))
+      nextBody = renderMetabolismTab(state, settings, saveState, render)
     } else {
-      contentHost.append(
-        renderSettingsTab(settings, saveSettings, () => send({ type: 'RESET_STATE' })),
+      nextBody = renderSettingsTab(settings, saveSettings, previewUi, () =>
+        send({ type: 'RESET_STATE' }),
       )
     }
+    nextBody.dataset.tab = activeTab
+    contentHost.append(nextBody)
+    if (prevScroll > 0) nextBody.scrollTop = prevScroll
   }
 
   // ── Draggable floating button (touch + mouse, saved position) ──

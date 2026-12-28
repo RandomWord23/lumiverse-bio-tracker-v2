@@ -124,8 +124,8 @@ function segmentedControl(options, selected, onChange) {
   }
   return group;
 }
-function rangeRow(label, value, min, max, step, displayText, onInput) {
-  const valSpan = h("span", { className: "bt2-bar-pct", text: displayText });
+function rangeRow(label, value, min, max, step, format, onInput, onCommit) {
+  const valSpan = h("span", { className: "bt2-bar-pct", text: format(value) });
   const input = h("input", { className: "bt2-range" });
   input.type = "range";
   input.min = String(min);
@@ -134,7 +134,13 @@ function rangeRow(label, value, min, max, step, displayText, onInput) {
   input.value = String(value);
   input.addEventListener("input", () => {
     const next = Number(input.value);
-    if (Number.isFinite(next)) onInput(next);
+    if (!Number.isFinite(next)) return;
+    valSpan.textContent = format(next);
+    onInput(next);
+  });
+  input.addEventListener("change", () => {
+    const next = Number(input.value);
+    if (Number.isFinite(next)) onCommit(next);
   });
   return h("div", { className: "bt2-bar-wrap" }, [
     h("div", { className: "bt2-bar-label" }, [h("span", { text: label }), valSpan]),
@@ -980,7 +986,7 @@ function renderMetabolismTab(state, settings, onSaveState, onRerender) {
 }
 
 // src/ui/tabs/settings-tab.ts
-function renderSettingsTab(settings, onSaveSettings, onResetState) {
+function renderSettingsTab(settings, onSaveSettings, onPreviewUi, onResetState) {
   const wrap = h("div", { className: "bt2-body" });
   wrap.append(
     h("div", { className: "bt2-card" }, [
@@ -1064,7 +1070,8 @@ function renderSettingsTab(settings, onSaveSettings, onResetState) {
         0.2,
         1,
         0.05,
-        `${Math.round(settings.ui.btnOpacity * 100)}%`,
+        (v) => `${Math.round(v * 100)}%`,
+        (btnOpacity) => onPreviewUi({ btnOpacity }),
         (btnOpacity) => onSaveSettings({ ...settings, ui: { ...settings.ui, btnOpacity } })
       ),
       rangeRow(
@@ -1073,7 +1080,8 @@ function renderSettingsTab(settings, onSaveSettings, onResetState) {
         300,
         520,
         10,
-        `${settings.ui.panelWidth}px`,
+        (v) => `${v}px`,
+        (panelWidth) => onPreviewUi({ panelWidth }),
         (panelWidth) => onSaveSettings({ ...settings, ui: { ...settings.ui, panelWidth } })
       )
     ])
@@ -1165,21 +1173,35 @@ function setup(ctx) {
     render();
     send({ type: "UPDATE_SETTINGS", settings: next });
   };
+  const previewUi = (partial) => {
+    settings = { ...settings, ui: { ...settings.ui, ...partial } };
+    panel.style.setProperty("--bt2-width", `${settings.ui.panelWidth}px`);
+    fab.style.opacity = String(settings.ui.btnOpacity);
+  };
   const render = () => {
     updateHeader();
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle("active", id === activeTab);
     }
+    const prevBody = contentHost.querySelector(".bt2-body");
+    const prevScroll = prevBody?.dataset.tab === activeTab ? prevBody.scrollTop : 0;
     contentHost.innerHTML = "";
+    let nextBody;
     if (activeTab === "character") {
-      contentHost.append(renderCharacterTab(state, settings, saveState));
+      nextBody = renderCharacterTab(state, settings, saveState);
     } else if (activeTab === "metabolism") {
-      contentHost.append(renderMetabolismTab(state, settings, saveState, render));
+      nextBody = renderMetabolismTab(state, settings, saveState, render);
     } else {
-      contentHost.append(
-        renderSettingsTab(settings, saveSettings, () => send({ type: "RESET_STATE" }))
+      nextBody = renderSettingsTab(
+        settings,
+        saveSettings,
+        previewUi,
+        () => send({ type: "RESET_STATE" })
       );
     }
+    nextBody.dataset.tab = activeTab;
+    contentHost.append(nextBody);
+    if (prevScroll > 0) nextBody.scrollTop = prevScroll;
   };
   const FAB_POS_KEY = "bt2-fab-pos";
   const FAB_SIZE = 48;

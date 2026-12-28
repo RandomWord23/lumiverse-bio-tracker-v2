@@ -4,6 +4,7 @@ import { h, rangeRow, segmentedControl, switchRow } from '../components'
 export function renderSettingsTab(
   settings: BioSettings,
   onSaveSettings: (next: BioSettings) => void,
+  onPreviewUi: (partial: Partial<BioSettings['ui']>) => void,
   onResetState: () => void,
 ): HTMLElement {
   const wrap = h('div', { className: 'bt2-body' })
@@ -80,7 +81,8 @@ export function renderSettingsTab(
         0.2,
         1,
         0.05,
-        `${Math.round(settings.ui.btnOpacity * 100)}%`,
+        (v) => `${Math.round(v * 100)}%`,
+        (btnOpacity) => onPreviewUi({ btnOpacity }),
         (btnOpacity) => onSaveSettings({ ...settings, ui: { ...settings.ui, btnOpacity } }),
       ),
       rangeRow(
@@ -89,7 +91,8 @@ export function renderSettingsTab(
         300,
         520,
         10,
-        `${settings.ui.panelWidth}px`,
+        (v) => `${v}px`,
+        (panelWidth) => onPreviewUi({ panelWidth }),
         (panelWidth) => onSaveSettings({ ...settings, ui: { ...settings.ui, panelWidth } }),
       ),
     ]),
