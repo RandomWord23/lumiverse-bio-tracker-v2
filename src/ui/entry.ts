@@ -89,10 +89,88 @@ export function setup(ctx: SpindleFrontendContext) {
     }
   }
 
-  fab.addEventListener('click', () => {
-    panel.classList.toggle('open')
-    if (panel.classList.contains('open')) send({ type: 'GET_STATE' })
+  const FAB_POS_KEY = 'bt2-fab-pos'
+  const FAB_SIZE = 44
+
+  const clampFabPos = (left: number, top: number) => ({
+    left: Math.max(8, Math.min(window.innerWidth - FAB_SIZE - 8, left)),
+    top: Math.max(8, Math.min(window.innerHeight - FAB_SIZE - 8, top)),
   })
+
+  const applyFabPos = (left: number, top: number) => {
+    const pos = clampFabPos(left, top)
+    fab.style.left = `${pos.left}px`
+    fab.style.top = `${pos.top}px`
+    fab.style.right = 'auto'
+    fab.style.bottom = 'auto'
+    return pos
+  }
+
+  try {
+    const savedPos = JSON.parse(localStorage.getItem(FAB_POS_KEY) || 'null') as { left?: number; top?: number } | null
+    if (savedPos && typeof savedPos.left === 'number' && typeof savedPos.top === 'number') {
+      applyFabPos(savedPos.left, savedPos.top)
+    }
+  } catch {
+    // ignore invalid saved position
+  }
+
+  let dragPointerId: number | null = null
+  let dragStartX = 0
+  let dragStartY = 0
+  let origLeft = 0
+  let origTop = 0
+  let moved = false
+
+  fab.addEventListener('pointerdown', (e) => {
+    dragPointerId = e.pointerId
+    fab.setPointerCapture(e.pointerId)
+    const rect = fab.getBoundingClientRect()
+    dragStartX = e.clientX
+    dragStartY = e.clientY
+    origLeft = rect.left
+    origTop = rect.top
+    moved = false
+    fab.classList.add('dragging')
+  })
+
+  fab.addEventListener('pointermove', (e) => {
+    if (dragPointerId !== e.pointerId) return
+    const dx = e.clientX - dragStartX
+    const dy = e.clientY - dragStartY
+    if (Math.hypot(dx, dy) > 6) moved = true
+    if (moved) applyFabPos(origLeft + dx, origTop + dy)
+  })
+
+  const endDrag = (e: PointerEvent) => {
+    if (dragPointerId !== e.pointerId) return
+    dragPointerId = null
+    fab.classList.remove('dragging')
+    if (moved) {
+      const rect = fab.getBoundingClientRect()
+      const pos = applyFabPos(rect.left, rect.top)
+      try {
+        localStorage.setItem(FAB_POS_KEY, JSON.stringify(pos))
+      } catch {
+        // ignore storage errors
+      }
+    } else {
+      panel.classList.toggle('open')
+      if (panel.classList.contains('open')) send({ type: 'GET_STATE' })
+    }
+  }
+
+  fab.addEventListener('pointerup', endDrag)
+  fab.addEventListener('pointercancel', endDrag)
+
+  const onResize = () => {
+    if (fab.style.left) {
+      const rect = fab.getBoundingClientRect()
+      applyFabPos(rect.left, rect.top)
+    }
+  }
+  window.addEventListener('resize', onResize)
+
   closeBtn.addEventListener('click', () => panel.classList.remove('open'))
 
   document.body.append(fab, panel)
@@ -128,6 +206,7 @@ export function setup(ctx: SpindleFrontendContext) {
   send({ type: 'GET_STATE' })
 
   return () => {
+    window.removeEventListener('resize', onResize)
     unsub?.()
     removeStyle?.()
     fab.remove()

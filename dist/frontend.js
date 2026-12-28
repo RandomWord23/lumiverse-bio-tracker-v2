@@ -97,14 +97,17 @@ var bioStyles = `
   right: 16px;
   bottom: 84px;
   z-index: 9998;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   border: 1px solid rgba(255,255,255,0.2);
   background: var(--bt2-accent, #5b8def);
   color: #fff;
   font-size: 18px;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -112,6 +115,7 @@ var bioStyles = `
   transition: opacity 0.2s, transform 0.15s;
 }
 #bt2-fab:hover { opacity: 1 !important; transform: scale(1.06); }
+#bt2-fab.dragging { cursor: grabbing; opacity: 1 !important; transform: scale(1.08); transition: none; }
 
 #bt2-panel {
   position: fixed;
@@ -120,6 +124,7 @@ var bioStyles = `
   width: var(--bt2-width, 360px);
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 100px);
+  max-height: calc(100dvh - 100px);
   z-index: 9999;
   display: none;
   flex-direction: column;
@@ -131,6 +136,7 @@ var bioStyles = `
   font-family: system-ui, -apple-system, sans-serif;
   font-size: 13px;
   overflow: hidden;
+  box-sizing: border-box;
 }
 #bt2-panel.open { display: flex; }
 
@@ -139,6 +145,7 @@ var bioStyles = `
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
+  flex-shrink: 0;
   border-bottom: 1px solid var(--bt2-border, rgba(255,255,255,0.12));
   font-weight: 600;
 }
@@ -147,20 +154,25 @@ var bioStyles = `
   border: none;
   color: inherit;
   cursor: pointer;
-  font-size: 15px;
+  font-size: 16px;
+  padding: 4px 8px;
   opacity: 0.7;
 }
 .bt2-close:hover { opacity: 1; }
 
 .bt2-tabs {
   display: flex;
+  flex-shrink: 0;
   gap: 2px;
   padding: 6px 8px 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-bottom: 1px solid var(--bt2-border, rgba(255,255,255,0.12));
 }
 .bt2-tab-btn {
-  flex: 1;
-  padding: 7px 6px;
+  flex: 1 0 auto;
+  padding: 8px 10px;
+  white-space: nowrap;
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
@@ -168,6 +180,7 @@ var bioStyles = `
   opacity: 0.65;
   cursor: pointer;
   font-weight: 500;
+  font-size: 13px;
 }
 .bt2-tab-btn.active {
   opacity: 1;
@@ -176,10 +189,32 @@ var bioStyles = `
 
 .bt2-body {
   padding: 12px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+@media (max-width: 600px) {
+  #bt2-panel {
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    border-radius: 14px;
+  }
+  .bt2-input, .bt2-select {
+    font-size: 14px;
+    padding: 7px 9px;
+  }
+  .bt2-tab-btn {
+    padding: 10px 8px;
+  }
 }
 
 .bt2-section {
@@ -649,10 +684,76 @@ function setup(ctx) {
       );
     }
   };
-  fab.addEventListener("click", () => {
-    panel.classList.toggle("open");
-    if (panel.classList.contains("open")) send({ type: "GET_STATE" });
+  const FAB_POS_KEY = "bt2-fab-pos";
+  const FAB_SIZE = 44;
+  const clampFabPos = (left, top) => ({
+    left: Math.max(8, Math.min(window.innerWidth - FAB_SIZE - 8, left)),
+    top: Math.max(8, Math.min(window.innerHeight - FAB_SIZE - 8, top))
   });
+  const applyFabPos = (left, top) => {
+    const pos = clampFabPos(left, top);
+    fab.style.left = `${pos.left}px`;
+    fab.style.top = `${pos.top}px`;
+    fab.style.right = "auto";
+    fab.style.bottom = "auto";
+    return pos;
+  };
+  try {
+    const savedPos = JSON.parse(localStorage.getItem(FAB_POS_KEY) || "null");
+    if (savedPos && typeof savedPos.left === "number" && typeof savedPos.top === "number") {
+      applyFabPos(savedPos.left, savedPos.top);
+    }
+  } catch {
+  }
+  let dragPointerId = null;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let origLeft = 0;
+  let origTop = 0;
+  let moved = false;
+  fab.addEventListener("pointerdown", (e) => {
+    dragPointerId = e.pointerId;
+    fab.setPointerCapture(e.pointerId);
+    const rect = fab.getBoundingClientRect();
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    origLeft = rect.left;
+    origTop = rect.top;
+    moved = false;
+    fab.classList.add("dragging");
+  });
+  fab.addEventListener("pointermove", (e) => {
+    if (dragPointerId !== e.pointerId) return;
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (Math.hypot(dx, dy) > 6) moved = true;
+    if (moved) applyFabPos(origLeft + dx, origTop + dy);
+  });
+  const endDrag = (e) => {
+    if (dragPointerId !== e.pointerId) return;
+    dragPointerId = null;
+    fab.classList.remove("dragging");
+    if (moved) {
+      const rect = fab.getBoundingClientRect();
+      const pos = applyFabPos(rect.left, rect.top);
+      try {
+        localStorage.setItem(FAB_POS_KEY, JSON.stringify(pos));
+      } catch {
+      }
+    } else {
+      panel.classList.toggle("open");
+      if (panel.classList.contains("open")) send({ type: "GET_STATE" });
+    }
+  };
+  fab.addEventListener("pointerup", endDrag);
+  fab.addEventListener("pointercancel", endDrag);
+  const onResize = () => {
+    if (fab.style.left) {
+      const rect = fab.getBoundingClientRect();
+      applyFabPos(rect.left, rect.top);
+    }
+  };
+  window.addEventListener("resize", onResize);
   closeBtn.addEventListener("click", () => panel.classList.remove("open"));
   document.body.append(fab, panel);
   render();
@@ -684,6 +785,7 @@ function setup(ctx) {
   send({ type: "GET_THEME" });
   send({ type: "GET_STATE" });
   return () => {
+    window.removeEventListener("resize", onResize);
     unsub?.();
     removeStyle?.();
     fab.remove();
