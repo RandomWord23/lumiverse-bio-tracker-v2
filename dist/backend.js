@@ -418,7 +418,7 @@ function applyPatch(base, patch) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` once with ONLY what changed this turn:\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type, weightKg|volume, effect?, willingness?, entry?, heightCm?, build?, pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, depth?, pose?, doing?, speech?, hold? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`time`, `activity`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type, weightKg|volume, effect?, willingness?, entry?, heightCm?, build?, pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, depth?, pose?, doing?, speech?, hold? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed, end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nInclude only fields that changed this turn. Omit the block entirely if nothing changed.\n';
@@ -1364,13 +1364,17 @@ spindle.registerTool({
 spindle.on("TOOL_INVOCATION", async (payload) => {
   if (payload.toolName !== "bio_patch") return "";
   const chatId = bioStore.getActiveChatId();
-  if (!chatId) return "No active chat.";
+  if (!chatId) return "No active chat. Stop calling tools and write your reply now.";
   const patch = normalizePatch(payload.args);
-  if (!patch) return "No valid changes provided.";
+  if (!patch) return "No changes needed. Do NOT call bio_patch again \u2014 write your narrative reply now.";
   const queue = pendingToolPatches.get(chatId) ?? [];
+  const alreadyCalled = queue.length > 0;
   queue.push(patch);
   pendingToolPatches.set(chatId, queue);
-  return "Bio-Tracker patch staged.";
+  if (alreadyCalled) {
+    return "Patch merged. STOP calling bio_patch \u2014 you already updated this turn. Write your narrative reply now.";
+  }
+  return "Bio-Tracker updated for this turn. Do NOT call bio_patch again \u2014 write your narrative reply now.";
 });
 spindle.registerInterceptor(async (messages, context) => {
   const ctx = context;

@@ -139,15 +139,19 @@ spindle.registerTool({
 spindle.on('TOOL_INVOCATION', async (payload): Promise<string> => {
   if (payload.toolName !== 'bio_patch') return ''
   const chatId = bioStore.getActiveChatId()
-  if (!chatId) return 'No active chat.'
+  if (!chatId) return 'No active chat. Stop calling tools and write your reply now.'
 
   const patch = normalizePatch(payload.args)
-  if (!patch) return 'No valid changes provided.'
+  if (!patch) return 'No changes needed. Do NOT call bio_patch again — write your narrative reply now.'
 
   const queue = pendingToolPatches.get(chatId) ?? []
+  const alreadyCalled = queue.length > 0
   queue.push(patch)
   pendingToolPatches.set(chatId, queue)
-  return 'Bio-Tracker patch staged.'
+  if (alreadyCalled) {
+    return 'Patch merged. STOP calling bio_patch — you already updated this turn. Write your narrative reply now.'
+  }
+  return 'Bio-Tracker updated for this turn. Do NOT call bio_patch again — write your narrative reply now.'
 })
 
 // ── Pre-generation prompt interceptor ───────────────────────────────────────
