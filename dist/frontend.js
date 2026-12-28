@@ -58,17 +58,32 @@ function h(tag, attrs, children) {
   }
   return el;
 }
-function progressBar(label, valueText, pct) {
-  const clamped = Math.max(0, Math.min(100, pct));
-  const tier = clamped >= 85 ? "crit" : clamped >= 60 ? "warn" : "safe";
-  const fill = h("div", { className: `bt2-bar-fill ${tier}` });
+function progressBar(label, valueText, pct, forceTone) {
+  const rawPct = Number.isFinite(pct) ? pct : 0;
+  const clamped = Math.max(0, Math.min(100, rawPct));
+  const tone = rawPct > 100 ? "overflow" : forceTone === "accent" ? "" : forceTone ?? (clamped >= 85 ? "crit" : clamped >= 60 ? "warn" : "safe");
+  const fill = h("div", { className: `bt2-bar-fill ${tone}`.trim() });
   fill.style.width = `${clamped}%`;
   return h("div", { className: "bt2-bar-wrap" }, [
     h("div", { className: "bt2-bar-label" }, [
       h("span", { text: label }),
-      h("span", { text: valueText })
+      h("span", { className: "bt2-bar-pct", text: valueText })
     ]),
     h("div", { className: "bt2-bar" }, [fill])
+  ]);
+}
+function statTileInput(label, value, step, onChange) {
+  const input = h("input", { className: "bt2-input" });
+  input.type = "number";
+  input.step = String(step);
+  input.value = String(value);
+  input.addEventListener("change", () => {
+    const parsed = Number(input.value);
+    if (Number.isFinite(parsed)) onChange(parsed);
+  });
+  return h("div", { className: "bt2-stat-tile" }, [
+    h("div", { className: "bt2-stat-label", text: label }),
+    input
   ]);
 }
 function numberRow(label, value, step, onChange) {
@@ -80,14 +95,51 @@ function numberRow(label, value, step, onChange) {
     const parsed = Number(input.value);
     if (Number.isFinite(parsed)) onChange(parsed);
   });
-  return h("div", { className: "bt2-row" }, [h("span", { text: label }), input]);
+  return h("div", { className: "bt2-row" }, [
+    h("span", { className: "bt2-row-label", text: label }),
+    input
+  ]);
 }
-function toggleRow(label, checked, onChange) {
+function switchRow(label, checked, onChange) {
   const input = h("input");
   input.type = "checkbox";
   input.checked = checked;
   input.addEventListener("change", () => onChange(input.checked));
-  return h("label", { className: "bt2-row" }, [h("span", { text: label }), input]);
+  const track = h("span", { className: "bt2-switch-track" });
+  return h("label", { className: "bt2-switch-row" }, [
+    h("span", { className: "bt2-row-label", text: label }),
+    h("span", { className: "bt2-switch" }, [input, track])
+  ]);
+}
+function segmentedControl(options, selected, onChange) {
+  const group = h("div", { className: "bt2-segmented" });
+  for (const opt of options) {
+    const btn = h("button", {
+      className: `bt2-seg-btn${opt.value === selected ? " active" : ""}`,
+      text: opt.label
+    });
+    btn.type = "button";
+    btn.addEventListener("click", () => onChange(opt.value));
+    group.append(btn);
+  }
+  return group;
+}
+function rangeRow(label, value, min, max, step, displayText, onInput) {
+  const valSpan = h("span", { className: "bt2-bar-pct", text: displayText });
+  const input = h("input", { className: "bt2-range" });
+  input.type = "range";
+  input.min = String(min);
+  input.max = String(max);
+  input.step = String(step);
+  input.value = String(value);
+  input.addEventListener("input", () => {
+    const next = Number(input.value);
+    if (Number.isFinite(next)) onInput(next);
+  });
+  return h("div", { className: "bt2-bar-wrap" }, [
+    h("div", { className: "bt2-bar-label" }, [h("span", { text: label }), valSpan]),
+    input
+  ]);
 }
 
 // src/ui/styles.ts
@@ -97,13 +149,13 @@ var bioStyles = `
   right: 16px;
   bottom: 84px;
   z-index: 9998;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: 999px;
-  border: 1px solid rgba(255,255,255,0.2);
-  background: var(--bt2-accent, #5b8def);
+  border: 1px solid rgba(255,255,255,0.28);
+  background: linear-gradient(135deg, var(--bt2-accent, #5b8def), var(--bt2-accent-2, #8b5cf6));
   color: #fff;
-  font-size: 18px;
+  font-size: 20px;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -111,90 +163,478 @@ var bioStyles = `
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.35);
-  transition: opacity 0.2s, transform 0.15s;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,255,255,0.3);
+  transition: opacity 0.2s, transform 0.15s, box-shadow 0.2s;
 }
-#bt2-fab:hover { opacity: 1 !important; transform: scale(1.06); }
-#bt2-fab.dragging { cursor: grabbing; opacity: 1 !important; transform: scale(1.08); transition: none; }
+#bt2-fab:hover {
+  opacity: 1 !important;
+  transform: scale(1.06);
+  box-shadow: 0 10px 28px rgba(0,0,0,0.45), 0 0 16px var(--bt2-accent-soft, rgba(91,141,239,0.45));
+}
+#bt2-fab.dragging {
+  cursor: grabbing;
+  opacity: 1 !important;
+  transform: scale(1.1);
+  transition: none;
+}
 
 #bt2-panel {
   position: fixed;
-  top: 64px;
+  top: 60px;
   right: 16px;
-  width: var(--bt2-width, 360px);
+  width: var(--bt2-width, 370px);
   max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 100px);
-  max-height: calc(100dvh - 100px);
+  max-height: calc(100vh - 90px);
+  max-height: calc(100dvh - 90px);
   z-index: 9999;
   display: none;
   flex-direction: column;
-  border-radius: 12px;
-  background: var(--bt2-bg, #181a20);
-  color: var(--bt2-fg, #e6e8ef);
-  border: 1px solid var(--bt2-border, rgba(255,255,255,0.12));
-  box-shadow: 0 12px 32px rgba(0,0,0,0.45);
-  font-family: system-ui, -apple-system, sans-serif;
+  border-radius: 18px;
+  background: var(--bt2-bg, rgba(20, 22, 30, 0.86));
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  color: var(--bt2-fg, #eef0f6);
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.14));
+  box-shadow: 0 20px 50px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 13px;
   overflow: hidden;
   box-sizing: border-box;
+  animation: bt2-pop 0.18s ease-out;
 }
 #bt2-panel.open { display: flex; }
 
+@keyframes bt2-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Header + Live Status Strip */
 .bt2-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, var(--bt2-accent-soft, rgba(91,141,239,0.14)), transparent);
+  border-bottom: 1px solid var(--bt2-border, rgba(255,255,255,0.1));
+}
+.bt2-header-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
+  gap: 8px;
+}
+.bt2-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.bt2-brand-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--bt2-accent, #5b8def), var(--bt2-accent-2, #8b5cf6));
+  box-shadow: 0 0 10px var(--bt2-accent, #5b8def);
   flex-shrink: 0;
-  border-bottom: 1px solid var(--bt2-border, rgba(255,255,255,0.12));
-  font-weight: 600;
+}
+.bt2-title {
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .bt2-close {
-  background: transparent;
-  border: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--bt2-surface, rgba(255,255,255,0.08));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.1));
   color: inherit;
   cursor: pointer;
-  font-size: 16px;
-  padding: 4px 8px;
-  opacity: 0.7;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.8;
+  transition: opacity 0.15s, background 0.15s;
 }
-.bt2-close:hover { opacity: 1; }
+.bt2-close:hover { opacity: 1; background: var(--bt2-surface-hover, rgba(255,255,255,0.14)); }
 
+.bt2-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.bt2-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bt2-surface, rgba(255,255,255,0.07));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.1));
+  color: inherit;
+  opacity: 0.92;
+}
+.bt2-pill.warn { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.4); color: #fbbf24; }
+.bt2-pill.crit { background: rgba(239, 68, 68, 0.2); border-color: rgba(239, 68, 68, 0.45); color: #f87171; }
+.bt2-pill.accent { background: var(--bt2-accent-soft, rgba(91,141,239,0.2)); border-color: var(--bt2-accent-border, rgba(91,141,239,0.4)); }
+
+/* Top Tab Bar */
 .bt2-tabs {
   display: flex;
   flex-shrink: 0;
-  gap: 2px;
-  padding: 6px 8px 0;
+  gap: 4px;
+  padding: 8px 10px 6px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border-bottom: 1px solid var(--bt2-border, rgba(255,255,255,0.12));
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--bt2-border, rgba(255,255,255,0.09));
 }
+.bt2-tabs::-webkit-scrollbar { display: none; }
 .bt2-tab-btn {
   flex: 1 0 auto;
-  padding: 8px 10px;
+  padding: 7px 12px;
   white-space: nowrap;
+  border-radius: 10px;
   background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
+  border: 1px solid transparent;
   color: inherit;
   opacity: 0.65;
   cursor: pointer;
-  font-weight: 500;
-  font-size: 13px;
+  font-weight: 600;
+  font-size: 12.5px;
+  transition: all 0.15s ease;
 }
+.bt2-tab-btn:hover { opacity: 0.92; background: var(--bt2-surface, rgba(255,255,255,0.06)); }
 .bt2-tab-btn.active {
   opacity: 1;
-  border-bottom-color: var(--bt2-accent, #5b8def);
+  color: #fff;
+  background: linear-gradient(135deg, var(--bt2-accent, #5b8def), var(--bt2-accent-2, #8b5cf6));
+  border-color: rgba(255,255,255,0.18);
+  box-shadow: 0 3px 10px var(--bt2-accent-soft, rgba(91,141,239,0.35));
 }
 
+/* Scrollable Body */
 .bt2-body {
   padding: 12px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
+  gap: 11px;
+}
+
+/* Glass Cards */
+.bt2-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--bt2-surface, rgba(255,255,255,0.045));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.09));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+}
+.bt2-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bt2-card-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.68;
+}
+.bt2-count-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bt2-surface-strong, rgba(255,255,255,0.09));
+  opacity: 0.85;
+}
+
+/* Grid helpers */
+.bt2-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.bt2-stat-tile {
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: var(--bt2-inner, rgba(0,0,0,0.2));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.07));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bt2-stat-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.6;
+}
+.bt2-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.bt2-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bt2-row-label {
+  font-size: 12.5px;
+  opacity: 0.88;
+}
+
+/* Inputs */
+.bt2-input, .bt2-select {
+  background: var(--bt2-inner, rgba(0,0,0,0.28));
+  color: inherit;
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.14));
+  border-radius: 9px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.bt2-input:focus, .bt2-select:focus {
+  border-color: var(--bt2-accent, #5b8def);
+  box-shadow: 0 0 0 2px var(--bt2-accent-soft, rgba(91,141,239,0.25));
+}
+.bt2-input[type="number"] { width: 82px; text-align: right; }
+.bt2-input.full { width: 100%; box-sizing: border-box; }
+.bt2-stat-tile .bt2-input { width: 100%; box-sizing: border-box; text-align: left; font-weight: 600; font-size: 14px; }
+
+/* Gradient Progress Bars */
+.bt2-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bt2-bar-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  opacity: 0.88;
+}
+.bt2-bar-pct {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.bt2-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bt2-inner, rgba(255,255,255,0.09));
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.04);
+}
+.bt2-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--bt2-accent, #5b8def), var(--bt2-accent-2, #8b5cf6));
+  transition: width 0.25s ease;
+}
+.bt2-bar-fill.safe { background: linear-gradient(90deg, #10b981, #34d399); }
+.bt2-bar-fill.warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.bt2-bar-fill.crit { background: linear-gradient(90deg, #ef4444, #f87171); }
+.bt2-bar-fill.overflow {
+  background: linear-gradient(90deg, #dc2626, #f43f5e);
+  box-shadow: 0 0 10px rgba(244,63,94,0.7);
+}
+
+/* Item Cards (color-coded left accent) */
+.bt2-item {
+  --item-accent: #f59e0b;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: var(--bt2-inner, rgba(0,0,0,0.22));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.08));
+  border-left: 3px solid var(--item-accent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt2-item.type-Food  { --item-accent: #f59e0b; }
+.bt2-item.type-Drink { --item-accent: #06b6d4; }
+.bt2-item.type-Prey  { --item-accent: #ec4899; }
+.bt2-item.type-Waste { --item-accent: #84cc16; }
+.bt2-item.type-Fluid { --item-accent: #818cf8; }
+
+.bt2-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.bt2-item-name {
+  font-weight: 600;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bt2-item-meta {
+  font-size: 11px;
+  opacity: 0.72;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Sliding Pill Switch */
+.bt2-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.bt2-switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  flex-shrink: 0;
+}
+.bt2-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+.bt2-switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--bt2-surface-strong, rgba(255,255,255,0.16));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.14));
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.bt2-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+  transition: transform 0.18s ease;
+}
+.bt2-switch input:checked + .bt2-switch-track {
+  background: linear-gradient(135deg, var(--bt2-accent, #5b8def), var(--bt2-accent-2, #8b5cf6));
+  border-color: transparent;
+}
+.bt2-switch input:checked + .bt2-switch-track::after {
+  transform: translateX(16px);
+}
+
+/* Segmented Control */
+.bt2-segmented {
+  display: flex;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 10px;
+  background: var(--bt2-inner, rgba(0,0,0,0.24));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.09));
+}
+.bt2-seg-btn {
+  flex: 1;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.68;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.bt2-seg-btn.active {
+  opacity: 1;
+  color: #fff;
+  background: linear-gradient(135deg, var(--bt2-accent, #5b8def), var(--bt2-accent-2, #8b5cf6));
+  box-shadow: 0 2px 8px var(--bt2-accent-soft, rgba(91,141,239,0.35));
+}
+
+/* Range Slider */
+.bt2-range {
+  width: 100%;
+  accent-color: var(--bt2-accent, #5b8def);
+  cursor: pointer;
+}
+
+/* Buttons */
+.bt2-btn {
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.14));
+  background: var(--bt2-surface-strong, rgba(255,255,255,0.09));
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s, transform 0.1s;
+}
+.bt2-btn:hover { background: var(--bt2-surface-hover, rgba(255,255,255,0.15)); }
+.bt2-btn:active { transform: scale(0.97); }
+.bt2-btn.icon {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.bt2-btn.danger { color: #f87171; border-color: rgba(239,68,68,0.35); background: rgba(239,68,68,0.1); }
+.bt2-btn.danger:hover { background: rgba(239,68,68,0.2); }
+.bt2-btn.primary {
+  background: linear-gradient(135deg, var(--bt2-accent, #5b8def), var(--bt2-accent-2, #8b5cf6));
+  color: #fff;
+  border-color: rgba(255,255,255,0.2);
+  box-shadow: 0 3px 10px var(--bt2-accent-soft, rgba(91,141,239,0.35));
+}
+
+.bt2-empty { font-size: 12px; opacity: 0.5; font-style: italic; padding: 2px 0; }
+.bt2-event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.bt2-event-chip {
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  background: var(--bt2-inner, rgba(0,0,0,0.2));
+  border: 1px solid var(--bt2-border, rgba(255,255,255,0.06));
+  opacity: 0.88;
 }
 
 @media (max-width: 600px) {
@@ -206,113 +646,21 @@ var bioStyles = `
     width: auto;
     max-width: none;
     max-height: none;
-    border-radius: 14px;
+    border-radius: 16px;
   }
   .bt2-input, .bt2-select {
     font-size: 14px;
-    padding: 7px 9px;
+    padding: 8px 10px;
   }
   .bt2-tab-btn {
-    padding: 10px 8px;
+    padding: 9px 12px;
+    font-size: 13px;
   }
 }
-
-.bt2-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  border-radius: 8px;
-  background: rgba(255,255,255,0.04);
-  border: 1px solid var(--bt2-border, rgba(255,255,255,0.08));
-}
-.bt2-section-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  opacity: 0.7;
-}
-
-.bt2-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.bt2-input, .bt2-select {
-  background: rgba(0,0,0,0.28);
-  color: inherit;
-  border: 1px solid var(--bt2-border, rgba(255,255,255,0.16));
-  border-radius: 6px;
-  padding: 5px 8px;
-  font-size: 12px;
-}
-.bt2-input[type="number"] { width: 84px; text-align: right; }
-.bt2-input.full { width: 100%; box-sizing: border-box; }
-
-.bt2-bar-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.bt2-bar-label {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  opacity: 0.85;
-}
-.bt2-bar {
-  height: 7px;
-  border-radius: 999px;
-  background: rgba(255,255,255,0.1);
-  overflow: hidden;
-}
-.bt2-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--bt2-accent, #5b8def);
-  transition: width 0.2s ease;
-}
-.bt2-bar-fill.warn { background: #e6a23c; }
-.bt2-bar-fill.crit { background: #ef5350; }
-.bt2-bar-fill.safe { background: #4caf50; }
-
-.bt2-item {
-  padding: 8px;
-  border-radius: 6px;
-  background: rgba(0,0,0,0.22);
-  border: 1px solid var(--bt2-border, rgba(255,255,255,0.08));
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.bt2-item-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-}
-.bt2-btn {
-  padding: 6px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--bt2-border, rgba(255,255,255,0.16));
-  background: rgba(255,255,255,0.08);
-  color: inherit;
-  cursor: pointer;
-  font-size: 12px;
-}
-.bt2-btn:hover { background: rgba(255,255,255,0.14); }
-.bt2-btn.danger { color: #ff8a80; border-color: rgba(239,83,80,0.4); }
-.bt2-btn.primary { background: var(--bt2-accent, #5b8def); color: #fff; border-color: transparent; }
-
-.bt2-empty { font-size: 12px; opacity: 0.55; font-style: italic; }
-.bt2-events { font-size: 11px; opacity: 0.78; line-height: 1.4; }
 `;
 
 // src/ui/tabs/character-tab.ts
-function renderCharacterTab(state, _settings, onSaveState) {
+function renderCharacterTab(state, settings, onSaveState) {
   const wrap = h("div", { className: "bt2-body" });
   const nameInput = h("input", { className: "bt2-input full" });
   nameInput.type = "text";
@@ -325,99 +673,161 @@ function renderCharacterTab(state, _settings, onSaveState) {
   timeInput.type = "text";
   timeInput.value = state.time;
   timeInput.placeholder = "HH:MM";
-  timeInput.style.width = "74px";
+  timeInput.style.width = "78px";
+  timeInput.style.textAlign = "center";
   timeInput.addEventListener("change", () => {
     onSaveState({ ...state, time: timeInput.value.trim() });
   });
   wrap.append(
-    h("div", { className: "bt2-section" }, [
-      h("div", { className: "bt2-section-title", text: "Identity & Clock" }),
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Identity & Clock" }),
       nameInput,
-      h("div", { className: "bt2-row" }, [h("span", { text: "Story Time (HH:MM)" }), timeInput]),
       h("div", { className: "bt2-row" }, [
-        h("span", { text: "Turn / Absorbed" }),
-        h("span", { text: `#${state.turn} \xB7 ${state.totalDigestedVol.toFixed(2)}L` })
+        h("span", { className: "bt2-row-label", text: "\u{1F552} Story Time (HH:MM)" }),
+        timeInput
+      ]),
+      h("div", { className: "bt2-grid-2" }, [
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Turn" }),
+          h("div", { className: "bt2-stat-value", text: `#${state.turn}` })
+        ]),
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Total Absorbed" }),
+          h("div", { className: "bt2-stat-value", text: `${state.totalDigestedVol.toFixed(2)}L` })
+        ])
       ])
     ])
   );
   wrap.append(
-    h("div", { className: "bt2-section" }, [
-      h("div", { className: "bt2-section-title", text: "Body Stats" }),
-      numberRow(
-        "Height (cm)",
-        state.character.heightCm,
-        1,
-        (v) => onSaveState({ ...state, character: { ...state.character, heightCm: v } })
-      ),
-      numberRow(
-        "Weight (kg)",
-        state.character.weightKg,
-        0.1,
-        (v) => onSaveState({ ...state, character: { ...state.character, weightKg: v } })
-      ),
-      numberRow(
-        "Hip Size",
-        state.character.hipSize,
-        0.5,
-        (v) => onSaveState({ ...state, character: { ...state.character, hipSize: v } })
-      ),
-      numberRow(
-        "Breast Size",
-        state.character.breastSize,
-        0.1,
-        (v) => onSaveState({ ...state, character: { ...state.character, breastSize: v } })
-      )
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Body Measurements" }),
+      h("div", { className: "bt2-grid-2" }, [
+        statTileInput(
+          "Height (cm)",
+          state.character.heightCm,
+          1,
+          (v) => onSaveState({ ...state, character: { ...state.character, heightCm: v } })
+        ),
+        statTileInput(
+          "Weight (kg)",
+          state.character.weightKg,
+          0.1,
+          (v) => onSaveState({ ...state, character: { ...state.character, weightKg: v } })
+        ),
+        statTileInput(
+          "Hips",
+          state.character.hipSize,
+          0.5,
+          (v) => onSaveState({ ...state, character: { ...state.character, hipSize: v } })
+        ),
+        statTileInput(
+          "Breasts",
+          state.character.breastSize,
+          0.1,
+          (v) => onSaveState({ ...state, character: { ...state.character, breastSize: v } })
+        )
+      ])
     ])
   );
-  wrap.append(
-    h("div", { className: "bt2-section" }, [
-      h("div", { className: "bt2-section-title", text: "Capacities (L)" }),
-      numberRow(
-        "Stomach",
-        state.stomachCapacity,
-        0.5,
-        (v) => onSaveState({ ...state, stomachCapacity: Math.max(0.5, v) })
-      ),
+  const stomachUsed = state.items.filter((i) => i.organ === "stomach").reduce((acc, i) => acc + i.volume, 0);
+  const capCard = h("div", { className: "bt2-card" }, [
+    h("div", { className: "bt2-card-title", text: "Organ Capacities (L)" }),
+    numberRow(
+      "Stomach",
+      state.stomachCapacity,
+      0.5,
+      (v) => onSaveState({ ...state, stomachCapacity: Math.max(0.5, v) })
+    ),
+    progressBar(
+      "Stomach usage",
+      `${stomachUsed.toFixed(1)} / ${state.stomachCapacity.toFixed(1)}L`,
+      state.stomachCapacity > 0 ? stomachUsed / state.stomachCapacity * 100 : 0,
+      "accent"
+    )
+  ]);
+  if (settings.unbirthEngine) {
+    capCard.append(
       numberRow(
         "Womb",
         state.wombCapacity,
         0.5,
         (v) => onSaveState({ ...state, wombCapacity: Math.max(0.5, v) })
-      ),
+      )
+    );
+  }
+  if (settings.cockVoreEngine) {
+    capCard.append(
       numberRow(
         "Balls",
         state.ballsCapacity,
         0.5,
         (v) => onSaveState({ ...state, ballsCapacity: Math.max(0.5, v) })
       )
-    ])
-  );
+    );
+  }
+  wrap.append(capCard);
   return wrap;
 }
 
 // src/ui/tabs/metabolism-tab.ts
-function renderOrganSection(title, organ, capacity, state, onSaveState) {
+var TYPE_ICON = {
+  Food: "\u{1F356}",
+  Drink: "\u{1F964}",
+  Prey: "\u{1F43E}",
+  Waste: "\u{1FAE7}",
+  Fluid: "\u{1F4A7}"
+};
+var ORGAN_ICON = {
+  stomach: "\u{1FAC3}",
+  bowels: "\u{1F300}",
+  womb: "\u{1F338}",
+  balls: "\u{1FAE7}"
+};
+var addFormOpen = false;
+function renderOrganCard(title, organ, capacity, state, onSaveState) {
   const items = state.items.filter((i) => i.organ === organ);
   const used = items.reduce((acc, i) => acc + i.volume, 0);
-  const sec = h("div", { className: "bt2-section" });
-  sec.append(h("div", { className: "bt2-section-title", text: title }));
+  const card = h("div", { className: "bt2-card" });
+  card.append(
+    h("div", { className: "bt2-card-head" }, [
+      h("div", { className: "bt2-card-title", text: `${ORGAN_ICON[organ]} ${title}` }),
+      h("span", {
+        className: "bt2-count-badge",
+        text: capacity !== null ? `${used.toFixed(1)} / ${capacity.toFixed(1)}L` : `${items.length}`
+      })
+    ])
+  );
   if (capacity !== null) {
-    sec.append(progressBar("Capacity", `${used.toFixed(1)} / ${capacity.toFixed(1)}L`, used / capacity * 100));
+    const pct = capacity > 0 ? used / capacity * 100 : 0;
+    card.append(
+      progressBar(
+        pct > 100 ? "Overcapacity!" : "Fullness",
+        `${Math.round(pct)}%`,
+        pct,
+        pct > 100 ? "crit" : pct >= 75 ? "warn" : "accent"
+      )
+    );
   }
   if (items.length === 0) {
-    sec.append(h("div", { className: "bt2-empty", text: "Empty" }));
+    card.append(h("div", { className: "bt2-empty", text: "Nothing inside right now." }));
   } else {
     for (const item of items) {
-      const rmBtn = h("button", { className: "bt2-btn danger", text: "\xD7", title: "Remove item" });
+      const rmBtn = h("button", { className: "bt2-btn icon danger", text: "\xD7", title: "Remove item" });
       rmBtn.addEventListener("click", () => {
         onSaveState({ ...state, items: state.items.filter((i) => i.id !== item.id) });
       });
-      const card = h("div", { className: "bt2-item" }, [
+      const itemCard = h("div", { className: `bt2-item type-${item.type}` }, [
         h("div", { className: "bt2-item-head" }, [
-          h("span", { text: `${item.name} (${item.volume.toFixed(1)}L)` }),
-          rmBtn
+          h("span", {
+            className: "bt2-item-name",
+            text: `${TYPE_ICON[item.type]} ${item.name}`
+          }),
+          h("div", { className: "bt2-item-meta" }, [
+            h("span", { text: `${item.volume.toFixed(1)}L` }),
+            rmBtn
+          ])
         ]),
-        progressBar(item.type, `${Math.round(item.progress)}%`, item.progress)
+        progressBar(item.type, `${Math.round(item.progress)}%`, item.progress, "accent")
       ]);
       if (item.type === "Prey") {
         const willSel = h("select", { className: "bt2-select" });
@@ -435,95 +845,134 @@ function renderOrganSection(title, organ, capacity, state, onSaveState) {
             )
           });
         });
-        card.append(
+        itemCard.append(
           h("div", { className: "bt2-row" }, [
-            h("span", { text: `Stamina ${Math.round(item.stamina)}% \xB7 Struggle ${item.struggleRate}` }),
+            h("span", {
+              className: "bt2-item-meta",
+              text: `\u26A1 ${Math.round(item.stamina)}% \xB7 Struggle ${item.struggleRate}`
+            }),
             willSel
           ])
         );
       }
-      sec.append(card);
+      card.append(itemCard);
     }
   }
-  return sec;
+  return card;
 }
-function renderMetabolismTab(state, settings, onSaveState) {
+function renderMetabolismTab(state, settings, onSaveState, onRerender) {
   const wrap = h("div", { className: "bt2-body" });
   wrap.append(
-    h("div", { className: "bt2-section" }, [
-      h("div", { className: "bt2-section-title", text: "Vitals" }),
-      progressBar("Stomach Acid", `${Math.round(state.acid)}%`, state.acid),
-      progressBar("Indigestion", `${Math.round(state.indigestion)}%`, state.indigestion),
-      toggleRow(
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Vitals" }),
+      h("div", { className: "bt2-grid-2" }, [
+        h("div", { className: "bt2-stat-tile" }, [
+          progressBar(
+            "Acid",
+            `${Math.round(state.acid)}%`,
+            state.acid,
+            state.acid >= 80 ? "crit" : state.acid >= 50 ? "warn" : "accent"
+          )
+        ]),
+        h("div", { className: "bt2-stat-tile" }, [
+          progressBar(
+            "Indigestion",
+            `${Math.round(state.indigestion)}%`,
+            state.indigestion,
+            state.indigestion >= 75 ? "crit" : state.indigestion >= 40 ? "warn" : "safe"
+          )
+        ])
+      ]),
+      switchRow(
         "Actively suppressing prey",
         state.suppressing,
         (checked) => onSaveState({ ...state, suppressing: checked })
       )
     ])
   );
-  wrap.append(renderOrganSection("Stomach", "stomach", state.stomachCapacity, state, onSaveState));
-  wrap.append(renderOrganSection("Bowels", "bowels", null, state, onSaveState));
+  wrap.append(renderOrganCard("Stomach", "stomach", state.stomachCapacity, state, onSaveState));
+  wrap.append(renderOrganCard("Bowels", "bowels", null, state, onSaveState));
   if (settings.unbirthEngine) {
-    wrap.append(renderOrganSection("Womb", "womb", state.wombCapacity, state, onSaveState));
+    wrap.append(renderOrganCard("Womb", "womb", state.wombCapacity, state, onSaveState));
   }
   if (settings.cockVoreEngine) {
-    wrap.append(renderOrganSection("Balls", "balls", state.ballsCapacity, state, onSaveState));
+    wrap.append(renderOrganCard("Balls", "balls", state.ballsCapacity, state, onSaveState));
   }
-  const nameIn = h("input", { className: "bt2-input full" });
-  nameIn.placeholder = "Item name";
-  const volIn = h("input", { className: "bt2-input" });
-  volIn.type = "number";
-  volIn.step = "0.1";
-  volIn.value = "0.5";
-  const organSel = h("select", { className: "bt2-select" });
-  for (const o of ["stomach", "bowels", "womb", "balls"]) {
-    const opt = h("option", { text: o });
-    opt.value = o;
-    organSel.append(opt);
-  }
-  const typeSel = h("select", { className: "bt2-select" });
-  for (const t of ["Food", "Drink", "Prey"]) {
-    const opt = h("option", { text: t });
-    opt.value = t;
-    typeSel.append(opt);
-  }
-  const addBtn = h("button", { className: "bt2-btn primary", text: "Add" });
-  addBtn.addEventListener("click", () => {
-    const name = nameIn.value.trim();
-    const volume = Number(volIn.value);
-    if (!name || !Number.isFinite(volume) || volume <= 0) return;
-    onSaveState({
-      ...state,
-      nextItemId: state.nextItemId + 1,
-      items: [
-        ...state.items,
-        {
-          id: `i${state.nextItemId}`,
-          organ: organSel.value,
-          name,
-          type: typeSel.value,
-          volume,
-          progress: 0,
-          willingness: "reluctant",
-          stamina: 100,
-          struggleRate: 0,
-          addedAt: 0
-        }
-      ]
-    });
+  const toggleAddBtn = h("button", {
+    className: "bt2-btn",
+    text: addFormOpen ? "Hide" : "+ Add Item"
   });
-  wrap.append(
-    h("div", { className: "bt2-section" }, [
-      h("div", { className: "bt2-section-title", text: "Quick Add Item" }),
-      nameIn,
-      h("div", { className: "bt2-row" }, [organSel, typeSel, volIn, addBtn])
+  toggleAddBtn.addEventListener("click", () => {
+    addFormOpen = !addFormOpen;
+    onRerender();
+  });
+  const addCard = h("div", { className: "bt2-card" }, [
+    h("div", { className: "bt2-card-head" }, [
+      h("div", { className: "bt2-card-title", text: "Manual Entry" }),
+      toggleAddBtn
     ])
-  );
+  ]);
+  if (addFormOpen) {
+    const nameIn = h("input", { className: "bt2-input full" });
+    nameIn.placeholder = "Item name (e.g. Apple, Fox)";
+    const volIn = h("input", { className: "bt2-input" });
+    volIn.type = "number";
+    volIn.step = "0.1";
+    volIn.value = "0.5";
+    volIn.style.width = "72px";
+    const organSel = h("select", { className: "bt2-select" });
+    const availableOrgans = ["stomach", "bowels"];
+    if (settings.unbirthEngine) availableOrgans.push("womb");
+    if (settings.cockVoreEngine) availableOrgans.push("balls");
+    for (const o of availableOrgans) {
+      const opt = h("option", { text: o });
+      opt.value = o;
+      organSel.append(opt);
+    }
+    const typeSel = h("select", { className: "bt2-select" });
+    for (const t of ["Food", "Drink", "Prey"]) {
+      const opt = h("option", { text: t });
+      opt.value = t;
+      typeSel.append(opt);
+    }
+    const addBtn = h("button", { className: "bt2-btn primary", text: "Add" });
+    addBtn.addEventListener("click", () => {
+      const name = nameIn.value.trim();
+      const volume = Number(volIn.value);
+      if (!name || !Number.isFinite(volume) || volume <= 0) return;
+      addFormOpen = false;
+      onSaveState({
+        ...state,
+        nextItemId: state.nextItemId + 1,
+        items: [
+          ...state.items,
+          {
+            id: `i${state.nextItemId}`,
+            organ: organSel.value,
+            name,
+            type: typeSel.value,
+            volume,
+            progress: 0,
+            willingness: "reluctant",
+            stamina: 100,
+            struggleRate: 0,
+            addedAt: 0
+          }
+        ]
+      });
+    });
+    addCard.append(nameIn, h("div", { className: "bt2-row" }, [organSel, typeSel, volIn, addBtn]));
+  }
+  wrap.append(addCard);
   if (state.recentEvents.length > 0) {
+    const list = h("div", { className: "bt2-event-list" });
+    for (const evt of state.recentEvents.slice(-5).reverse()) {
+      list.append(h("div", { className: "bt2-event-chip", text: evt }));
+    }
     wrap.append(
-      h("div", { className: "bt2-section" }, [
-        h("div", { className: "bt2-section-title", text: "Recent Events" }),
-        h("div", { className: "bt2-events", text: state.recentEvents.slice(-5).join("\n") })
+      h("div", { className: "bt2-card" }, [
+        h("div", { className: "bt2-card-title", text: "Recent Events" }),
+        list
       ])
     );
   }
@@ -533,48 +982,48 @@ function renderMetabolismTab(state, settings, onSaveState) {
 // src/ui/tabs/settings-tab.ts
 function renderSettingsTab(settings, onSaveSettings, onResetState) {
   const wrap = h("div", { className: "bt2-body" });
-  const protoSel = h("select", { className: "bt2-select" });
-  for (const mode of ["auto", "tools", "json"]) {
-    const opt = h("option", {
-      text: mode === "auto" ? "Auto (Tool + JSON fallback)" : mode === "tools" ? "Tool Calls only" : "Inline JSON only"
-    });
-    opt.value = mode;
-    if (settings.protocol === mode) opt.selected = true;
-    protoSel.append(opt);
-  }
-  protoSel.addEventListener("change", () => {
-    onSaveSettings({ ...settings, protocol: protoSel.value });
-  });
   wrap.append(
-    h("div", { className: "bt2-section" }, [
-      h("div", { className: "bt2-section-title", text: "Update Protocol" }),
-      h("div", { className: "bt2-row" }, [h("span", { text: "Mode" }), protoSel])
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "LLM Update Protocol" }),
+      segmentedControl(
+        [
+          { value: "auto", label: "Auto" },
+          { value: "tools", label: "Tools" },
+          { value: "json", label: "JSON" }
+        ],
+        settings.protocol,
+        (protocol) => onSaveSettings({ ...settings, protocol })
+      ),
+      h("div", {
+        className: "bt2-empty",
+        text: settings.protocol === "auto" ? "Uses tool calls when available, with compact JSON fallback." : settings.protocol === "tools" ? "Uses inline `bio_patch` tool calls only." : "Uses stripped `<bio_patch>{...}</bio_patch>` JSON blocks."
+      })
     ])
   );
   wrap.append(
-    h("div", { className: "bt2-section" }, [
-      h("div", { className: "bt2-section-title", text: "Simulation Modules" }),
-      toggleRow(
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Simulation Modules" }),
+      switchRow(
         "Digestion & Bowels",
         settings.digestionEngine,
         (v) => onSaveSettings({ ...settings, digestionEngine: v })
       ),
-      toggleRow(
+      switchRow(
         "Struggle / Vomit / Escape",
         settings.struggleEngine,
         (v) => onSaveSettings({ ...settings, struggleEngine: v })
       ),
-      toggleRow(
+      switchRow(
         "Nutrient Absorption & Growth",
         settings.nutrientAbsorption,
         (v) => onSaveSettings({ ...settings, nutrientAbsorption: v })
       ),
-      toggleRow(
+      switchRow(
         "Unbirth (Womb)",
         settings.unbirthEngine,
         (v) => onSaveSettings({ ...settings, unbirthEngine: v })
       ),
-      toggleRow(
+      switchRow(
         "Cock Vore (Balls)",
         settings.cockVoreEngine,
         (v) => onSaveSettings({ ...settings, cockVoreEngine: v })
@@ -582,37 +1031,60 @@ function renderSettingsTab(settings, onSaveSettings, onResetState) {
     ])
   );
   wrap.append(
-    h("div", { className: "bt2-section" }, [
-      h("div", { className: "bt2-section-title", text: "Notifications" }),
-      toggleRow(
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Notifications" }),
+      switchRow(
         "Digestion toasts",
         settings.toasts.digestion,
         (v) => onSaveSettings({ ...settings, toasts: { ...settings.toasts, digestion: v } })
       ),
-      toggleRow(
+      switchRow(
         "Struggle toasts",
         settings.toasts.struggle,
         (v) => onSaveSettings({ ...settings, toasts: { ...settings.toasts, struggle: v } })
       ),
-      toggleRow(
+      switchRow(
         "Absorption toasts",
         settings.toasts.absorption,
         (v) => onSaveSettings({ ...settings, toasts: { ...settings.toasts, absorption: v } })
       ),
-      toggleRow(
+      switchRow(
         "Womb / Balls toasts",
         settings.toasts.organs,
         (v) => onSaveSettings({ ...settings, toasts: { ...settings.toasts, organs: v } })
       )
     ])
   );
-  const resetBtn = h("button", { className: "bt2-btn danger", text: "Reset Chat State" });
+  wrap.append(
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Interface" }),
+      rangeRow(
+        "Floating button opacity",
+        settings.ui.btnOpacity,
+        0.2,
+        1,
+        0.05,
+        `${Math.round(settings.ui.btnOpacity * 100)}%`,
+        (btnOpacity) => onSaveSettings({ ...settings, ui: { ...settings.ui, btnOpacity } })
+      ),
+      rangeRow(
+        "Desktop panel width",
+        settings.ui.panelWidth,
+        300,
+        520,
+        10,
+        `${settings.ui.panelWidth}px`,
+        (panelWidth) => onSaveSettings({ ...settings, ui: { ...settings.ui, panelWidth } })
+      )
+    ])
+  );
+  const resetBtn = h("button", { className: "bt2-btn danger", text: "Reset This Chat State" });
   resetBtn.addEventListener("click", () => {
     if (confirm("Reset all Bio-Tracker data for this chat?")) onResetState();
   });
   wrap.append(
-    h("div", { className: "bt2-section" }, [
-      h("div", { className: "bt2-section-title", text: "Chat Data" }),
+    h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Chat Data" }),
       resetBtn
     ])
   );
@@ -629,10 +1101,15 @@ function setup(ctx) {
   const fab = h("button", { text: "\u{1FAC3}", title: "Bio-Tracker v2" });
   fab.id = "bt2-fab";
   fab.style.opacity = String(settings.ui.btnOpacity);
-  const closeBtn = h("button", { className: "bt2-close", text: "\u2715" });
+  const titleEl = h("span", { className: "bt2-title", text: "Bio-Tracker" });
+  const statusStrip = h("div", { className: "bt2-status-strip" });
+  const closeBtn = h("button", { className: "bt2-close", text: "\u2715", title: "Close" });
   const header = h("div", { className: "bt2-header" }, [
-    h("span", { text: "Bio-Tracker v2" }),
-    closeBtn
+    h("div", { className: "bt2-header-top" }, [
+      h("div", { className: "bt2-brand" }, [h("span", { className: "bt2-brand-dot" }), titleEl]),
+      closeBtn
+    ]),
+    statusStrip
   ]);
   const tabBar = h("div", { className: "bt2-tabs" });
   const tabDefs = [
@@ -657,6 +1134,25 @@ function setup(ctx) {
   contentHost.style.flex = "1";
   const panel = h("div", {}, [header, tabBar, contentHost]);
   panel.id = "bt2-panel";
+  const updateHeader = () => {
+    titleEl.textContent = state.character.name ? state.character.name : "Bio-Tracker";
+    const stomUsed = state.items.filter((i) => i.organ === "stomach").reduce((acc, i) => acc + i.volume, 0);
+    const stomOver = stomUsed > state.stomachCapacity;
+    const indTone = state.indigestion >= 75 ? " crit" : state.indigestion >= 40 ? " warn" : "";
+    statusStrip.innerHTML = "";
+    statusStrip.append(
+      h("span", { className: "bt2-pill accent", text: `\u{1F552} ${state.time}` }),
+      h("span", {
+        className: `bt2-pill${stomOver ? " crit" : ""}`,
+        text: `\u{1FAC3} ${stomUsed.toFixed(1)}/${state.stomachCapacity.toFixed(1)}L`
+      }),
+      h("span", { className: "bt2-pill", text: `\u{1F9EA} Acid ${Math.round(state.acid)}%` }),
+      h("span", {
+        className: `bt2-pill${indTone}`,
+        text: `\u26A1 Ind ${Math.round(state.indigestion)}%`
+      })
+    );
+  };
   const saveState = (next) => {
     state = next;
     render();
@@ -670,6 +1166,7 @@ function setup(ctx) {
     send({ type: "UPDATE_SETTINGS", settings: next });
   };
   const render = () => {
+    updateHeader();
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle("active", id === activeTab);
     }
@@ -677,7 +1174,7 @@ function setup(ctx) {
     if (activeTab === "character") {
       contentHost.append(renderCharacterTab(state, settings, saveState));
     } else if (activeTab === "metabolism") {
-      contentHost.append(renderMetabolismTab(state, settings, saveState));
+      contentHost.append(renderMetabolismTab(state, settings, saveState, render));
     } else {
       contentHost.append(
         renderSettingsTab(settings, saveSettings, () => send({ type: "RESET_STATE" }))
@@ -685,7 +1182,7 @@ function setup(ctx) {
     }
   };
   const FAB_POS_KEY = "bt2-fab-pos";
-  const FAB_SIZE = 44;
+  const FAB_SIZE = 48;
   const clampFabPos = (left, top) => ({
     left: Math.max(8, Math.min(window.innerWidth - FAB_SIZE - 8, left)),
     top: Math.max(8, Math.min(window.innerHeight - FAB_SIZE - 8, top))
@@ -757,6 +1254,37 @@ function setup(ctx) {
   closeBtn.addEventListener("click", () => panel.classList.remove("open"));
   document.body.append(fab, panel);
   render();
+  const applyTheme = (mode, accent) => {
+    const h2 = (accent.h + 28) % 360;
+    const l2 = mode === "dark" ? Math.min(72, accent.l + 6) : Math.max(38, accent.l - 4);
+    const accentCss = `hsl(${accent.h}, ${accent.s}%, ${accent.l}%)`;
+    const accent2Css = `hsl(${h2}, ${Math.min(90, accent.s + 5)}%, ${l2}%)`;
+    const accentSoft = `hsla(${accent.h}, ${accent.s}%, ${accent.l}%, 0.2)`;
+    const accentBorder = `hsla(${accent.h}, ${accent.s}%, ${accent.l}%, 0.42)`;
+    for (const target of [panel, fab]) {
+      target.style.setProperty("--bt2-accent", accentCss);
+      target.style.setProperty("--bt2-accent-2", accent2Css);
+      target.style.setProperty("--bt2-accent-soft", accentSoft);
+      target.style.setProperty("--bt2-accent-border", accentBorder);
+    }
+    if (mode === "light") {
+      panel.style.setProperty("--bt2-bg", "rgba(246, 248, 252, 0.88)");
+      panel.style.setProperty("--bt2-fg", "#1c202a");
+      panel.style.setProperty("--bt2-border", "rgba(15, 23, 42, 0.12)");
+      panel.style.setProperty("--bt2-surface", "rgba(255, 255, 255, 0.72)");
+      panel.style.setProperty("--bt2-surface-strong", "rgba(15, 23, 42, 0.08)");
+      panel.style.setProperty("--bt2-surface-hover", "rgba(15, 23, 42, 0.13)");
+      panel.style.setProperty("--bt2-inner", "rgba(15, 23, 42, 0.05)");
+    } else {
+      panel.style.setProperty("--bt2-bg", "rgba(18, 20, 28, 0.86)");
+      panel.style.setProperty("--bt2-fg", "#eef0f6");
+      panel.style.setProperty("--bt2-border", "rgba(255, 255, 255, 0.13)");
+      panel.style.setProperty("--bt2-surface", "rgba(255, 255, 255, 0.048)");
+      panel.style.setProperty("--bt2-surface-strong", "rgba(255, 255, 255, 0.1)");
+      panel.style.setProperty("--bt2-surface-hover", "rgba(255, 255, 255, 0.16)");
+      panel.style.setProperty("--bt2-inner", "rgba(0, 0, 0, 0.24)");
+    }
+  };
   const unsub = ctx.onBackendMessage((raw) => {
     const msg = raw;
     if (msg.type === "STATE_UPDATED") {
@@ -768,18 +1296,7 @@ function setup(ctx) {
       fab.style.opacity = String(settings.ui.btnOpacity);
       render();
     } else if (msg.type === "THEME_INFO") {
-      const { h: hue, s, l } = msg.accent;
-      panel.style.setProperty("--bt2-accent", `hsl(${hue}, ${s}%, ${l}%)`);
-      fab.style.setProperty("--bt2-accent", `hsl(${hue}, ${s}%, ${l}%)`);
-      if (msg.mode === "light") {
-        panel.style.setProperty("--bt2-bg", "#f7f8fa");
-        panel.style.setProperty("--bt2-fg", "#1c1e24");
-        panel.style.setProperty("--bt2-border", "rgba(0,0,0,0.12)");
-      } else {
-        panel.style.setProperty("--bt2-bg", "#181a20");
-        panel.style.setProperty("--bt2-fg", "#e6e8ef");
-        panel.style.setProperty("--bt2-border", "rgba(255,255,255,0.12)");
-      }
+      applyTheme(msg.mode, msg.accent);
     }
   });
   send({ type: "GET_THEME" });

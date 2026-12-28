@@ -1,7 +1,24 @@
 import type { BioSettings, BioState, ItemType, Organ, Willingness } from '../../shared/schema'
-import { h, progressBar, toggleRow } from '../components'
+import { h, progressBar, switchRow } from '../components'
 
-function renderOrganSection(
+const TYPE_ICON: Record<ItemType, string> = {
+  Food: '🍖',
+  Drink: '🥤',
+  Prey: '🐾',
+  Waste: '🫧',
+  Fluid: '💧',
+}
+
+const ORGAN_ICON: Record<Organ, string> = {
+  stomach: '🫃',
+  bowels: '🌀',
+  womb: '🌸',
+  balls: '🫧',
+}
+
+let addFormOpen = false
+
+function renderOrganCard(
   title: string,
   organ: Organ,
   capacity: number | null,
@@ -10,28 +27,51 @@ function renderOrganSection(
 ): HTMLElement {
   const items = state.items.filter((i) => i.organ === organ)
   const used = items.reduce((acc, i) => acc + i.volume, 0)
-  const sec = h('div', { className: 'bt2-section' })
-  sec.append(h('div', { className: 'bt2-section-title', text: title }))
+
+  const card = h('div', { className: 'bt2-card' })
+  card.append(
+    h('div', { className: 'bt2-card-head' }, [
+      h('div', { className: 'bt2-card-title', text: `${ORGAN_ICON[organ]} ${title}` }),
+      h('span', {
+        className: 'bt2-count-badge',
+        text: capacity !== null ? `${used.toFixed(1)} / ${capacity.toFixed(1)}L` : `${items.length}`,
+      }),
+    ]),
+  )
 
   if (capacity !== null) {
-    sec.append(progressBar('Capacity', `${used.toFixed(1)} / ${capacity.toFixed(1)}L`, (used / capacity) * 100))
+    const pct = capacity > 0 ? (used / capacity) * 100 : 0
+    card.append(
+      progressBar(
+        pct > 100 ? 'Overcapacity!' : 'Fullness',
+        `${Math.round(pct)}%`,
+        pct,
+        pct > 100 ? 'crit' : pct >= 75 ? 'warn' : 'accent',
+      ),
+    )
   }
 
   if (items.length === 0) {
-    sec.append(h('div', { className: 'bt2-empty', text: 'Empty' }))
+    card.append(h('div', { className: 'bt2-empty', text: 'Nothing inside right now.' }))
   } else {
     for (const item of items) {
-      const rmBtn = h('button', { className: 'bt2-btn danger', text: '×', title: 'Remove item' })
+      const rmBtn = h('button', { className: 'bt2-btn icon danger', text: '×', title: 'Remove item' })
       rmBtn.addEventListener('click', () => {
         onSaveState({ ...state, items: state.items.filter((i) => i.id !== item.id) })
       })
 
-      const card = h('div', { className: 'bt2-item' }, [
+      const itemCard = h('div', { className: `bt2-item type-${item.type}` }, [
         h('div', { className: 'bt2-item-head' }, [
-          h('span', { text: `${item.name} (${item.volume.toFixed(1)}L)` }),
-          rmBtn,
+          h('span', {
+            className: 'bt2-item-name',
+            text: `${TYPE_ICON[item.type]} ${item.name}`,
+          }),
+          h('div', { className: 'bt2-item-meta' }, [
+            h('span', { text: `${item.volume.toFixed(1)}L` }),
+            rmBtn,
+          ]),
         ]),
-        progressBar(item.type, `${Math.round(item.progress)}%`, item.progress),
+        progressBar(item.type, `${Math.round(item.progress)}%`, item.progress, 'accent'),
       ])
 
       if (item.type === 'Prey') {
@@ -50,107 +90,154 @@ function renderOrganSection(
             ),
           })
         })
-        card.append(
+        itemCard.append(
           h('div', { className: 'bt2-row' }, [
-            h('span', { text: `Stamina ${Math.round(item.stamina)}% · Struggle ${item.struggleRate}` }),
+            h('span', {
+              className: 'bt2-item-meta',
+              text: `⚡ ${Math.round(item.stamina)}% · Struggle ${item.struggleRate}`,
+            }),
             willSel,
           ]),
         )
       }
 
-      sec.append(card)
+      card.append(itemCard)
     }
   }
 
-  return sec
+  return card
 }
 
 export function renderMetabolismTab(
   state: BioState,
   settings: BioSettings,
   onSaveState: (next: BioState) => void,
+  onRerender: () => void,
 ): HTMLElement {
   const wrap = h('div', { className: 'bt2-body' })
 
+  // Vitals glass card
   wrap.append(
-    h('div', { className: 'bt2-section' }, [
-      h('div', { className: 'bt2-section-title', text: 'Vitals' }),
-      progressBar('Stomach Acid', `${Math.round(state.acid)}%`, state.acid),
-      progressBar('Indigestion', `${Math.round(state.indigestion)}%`, state.indigestion),
-      toggleRow('Actively suppressing prey', state.suppressing, (checked) =>
+    h('div', { className: 'bt2-card' }, [
+      h('div', { className: 'bt2-card-title', text: 'Vitals' }),
+      h('div', { className: 'bt2-grid-2' }, [
+        h('div', { className: 'bt2-stat-tile' }, [
+          progressBar(
+            'Acid',
+            `${Math.round(state.acid)}%`,
+            state.acid,
+            state.acid >= 80 ? 'crit' : state.acid >= 50 ? 'warn' : 'accent',
+          ),
+        ]),
+        h('div', { className: 'bt2-stat-tile' }, [
+          progressBar(
+            'Indigestion',
+            `${Math.round(state.indigestion)}%`,
+            state.indigestion,
+            state.indigestion >= 75 ? 'crit' : state.indigestion >= 40 ? 'warn' : 'safe',
+          ),
+        ]),
+      ]),
+      switchRow('Actively suppressing prey', state.suppressing, (checked) =>
         onSaveState({ ...state, suppressing: checked }),
       ),
     ]),
   )
 
-  wrap.append(renderOrganSection('Stomach', 'stomach', state.stomachCapacity, state, onSaveState))
-  wrap.append(renderOrganSection('Bowels', 'bowels', null, state, onSaveState))
+  wrap.append(renderOrganCard('Stomach', 'stomach', state.stomachCapacity, state, onSaveState))
+  wrap.append(renderOrganCard('Bowels', 'bowels', null, state, onSaveState))
 
   if (settings.unbirthEngine) {
-    wrap.append(renderOrganSection('Womb', 'womb', state.wombCapacity, state, onSaveState))
+    wrap.append(renderOrganCard('Womb', 'womb', state.wombCapacity, state, onSaveState))
   }
   if (settings.cockVoreEngine) {
-    wrap.append(renderOrganSection('Balls', 'balls', state.ballsCapacity, state, onSaveState))
+    wrap.append(renderOrganCard('Balls', 'balls', state.ballsCapacity, state, onSaveState))
   }
 
-  // Quick manual add
-  const nameIn = h('input', { className: 'bt2-input full' })
-  nameIn.placeholder = 'Item name'
-  const volIn = h('input', { className: 'bt2-input' })
-  volIn.type = 'number'
-  volIn.step = '0.1'
-  volIn.value = '0.5'
-  const organSel = h('select', { className: 'bt2-select' })
-  for (const o of ['stomach', 'bowels', 'womb', 'balls'] as Organ[]) {
-    const opt = h('option', { text: o })
-    opt.value = o
-    organSel.append(opt)
-  }
-  const typeSel = h('select', { className: 'bt2-select' })
-  for (const t of ['Food', 'Drink', 'Prey'] as ItemType[]) {
-    const opt = h('option', { text: t })
-    opt.value = t
-    typeSel.append(opt)
-  }
-  const addBtn = h('button', { className: 'bt2-btn primary', text: 'Add' })
-  addBtn.addEventListener('click', () => {
-    const name = nameIn.value.trim()
-    const volume = Number(volIn.value)
-    if (!name || !Number.isFinite(volume) || volume <= 0) return
-    onSaveState({
-      ...state,
-      nextItemId: state.nextItemId + 1,
-      items: [
-        ...state.items,
-        {
-          id: `i${state.nextItemId}`,
-          organ: organSel.value as Organ,
-          name,
-          type: typeSel.value as ItemType,
-          volume,
-          progress: 0,
-          willingness: 'reluctant',
-          stamina: 100,
-          struggleRate: 0,
-          addedAt: 0,
-        },
-      ],
-    })
+  // Collapsible Quick Add card
+  const toggleAddBtn = h('button', {
+    className: 'bt2-btn',
+    text: addFormOpen ? 'Hide' : '+ Add Item',
+  })
+  toggleAddBtn.addEventListener('click', () => {
+    addFormOpen = !addFormOpen
+    onRerender()
   })
 
-  wrap.append(
-    h('div', { className: 'bt2-section' }, [
-      h('div', { className: 'bt2-section-title', text: 'Quick Add Item' }),
-      nameIn,
-      h('div', { className: 'bt2-row' }, [organSel, typeSel, volIn, addBtn]),
+  const addCard = h('div', { className: 'bt2-card' }, [
+    h('div', { className: 'bt2-card-head' }, [
+      h('div', { className: 'bt2-card-title', text: 'Manual Entry' }),
+      toggleAddBtn,
     ]),
-  )
+  ])
+
+  if (addFormOpen) {
+    const nameIn = h('input', { className: 'bt2-input full' })
+    nameIn.placeholder = 'Item name (e.g. Apple, Fox)'
+    const volIn = h('input', { className: 'bt2-input' })
+    volIn.type = 'number'
+    volIn.step = '0.1'
+    volIn.value = '0.5'
+    volIn.style.width = '72px'
+
+    const organSel = h('select', { className: 'bt2-select' })
+    const availableOrgans: Organ[] = ['stomach', 'bowels']
+    if (settings.unbirthEngine) availableOrgans.push('womb')
+    if (settings.cockVoreEngine) availableOrgans.push('balls')
+    for (const o of availableOrgans) {
+      const opt = h('option', { text: o })
+      opt.value = o
+      organSel.append(opt)
+    }
+
+    const typeSel = h('select', { className: 'bt2-select' })
+    for (const t of ['Food', 'Drink', 'Prey'] as ItemType[]) {
+      const opt = h('option', { text: t })
+      opt.value = t
+      typeSel.append(opt)
+    }
+
+    const addBtn = h('button', { className: 'bt2-btn primary', text: 'Add' })
+    addBtn.addEventListener('click', () => {
+      const name = nameIn.value.trim()
+      const volume = Number(volIn.value)
+      if (!name || !Number.isFinite(volume) || volume <= 0) return
+      addFormOpen = false
+      onSaveState({
+        ...state,
+        nextItemId: state.nextItemId + 1,
+        items: [
+          ...state.items,
+          {
+            id: `i${state.nextItemId}`,
+            organ: organSel.value as Organ,
+            name,
+            type: typeSel.value as ItemType,
+            volume,
+            progress: 0,
+            willingness: 'reluctant',
+            stamina: 100,
+            struggleRate: 0,
+            addedAt: 0,
+          },
+        ],
+      })
+    })
+
+    addCard.append(nameIn, h('div', { className: 'bt2-row' }, [organSel, typeSel, volIn, addBtn]))
+  }
+
+  wrap.append(addCard)
 
   if (state.recentEvents.length > 0) {
+    const list = h('div', { className: 'bt2-event-list' })
+    for (const evt of state.recentEvents.slice(-5).reverse()) {
+      list.append(h('div', { className: 'bt2-event-chip', text: evt }))
+    }
     wrap.append(
-      h('div', { className: 'bt2-section' }, [
-        h('div', { className: 'bt2-section-title', text: 'Recent Events' }),
-        h('div', { className: 'bt2-events', text: state.recentEvents.slice(-5).join('\n') }),
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Recent Events' }),
+        list,
       ]),
     )
   }

@@ -27,10 +27,16 @@ export function setup(ctx: SpindleFrontendContext) {
   fab.id = 'bt2-fab'
   fab.style.opacity = String(settings.ui.btnOpacity)
 
-  const closeBtn = h('button', { className: 'bt2-close', text: '✕' })
+  const titleEl = h('span', { className: 'bt2-title', text: 'Bio-Tracker' })
+  const statusStrip = h('div', { className: 'bt2-status-strip' })
+  const closeBtn = h('button', { className: 'bt2-close', text: '✕', title: 'Close' })
+
   const header = h('div', { className: 'bt2-header' }, [
-    h('span', { text: 'Bio-Tracker v2' }),
-    closeBtn,
+    h('div', { className: 'bt2-header-top' }, [
+      h('div', { className: 'bt2-brand' }, [h('span', { className: 'bt2-brand-dot' }), titleEl]),
+      closeBtn,
+    ]),
+    statusStrip,
   ])
 
   const tabBar = h('div', { className: 'bt2-tabs' })
@@ -59,6 +65,29 @@ export function setup(ctx: SpindleFrontendContext) {
   const panel = h('div', {}, [header, tabBar, contentHost])
   panel.id = 'bt2-panel'
 
+  const updateHeader = () => {
+    titleEl.textContent = state.character.name ? state.character.name : 'Bio-Tracker'
+    const stomUsed = state.items
+      .filter((i) => i.organ === 'stomach')
+      .reduce((acc, i) => acc + i.volume, 0)
+    const stomOver = stomUsed > state.stomachCapacity
+    const indTone = state.indigestion >= 75 ? ' crit' : state.indigestion >= 40 ? ' warn' : ''
+
+    statusStrip.innerHTML = ''
+    statusStrip.append(
+      h('span', { className: 'bt2-pill accent', text: `🕒 ${state.time}` }),
+      h('span', {
+        className: `bt2-pill${stomOver ? ' crit' : ''}`,
+        text: `🫃 ${stomUsed.toFixed(1)}/${state.stomachCapacity.toFixed(1)}L`,
+      }),
+      h('span', { className: 'bt2-pill', text: `🧪 Acid ${Math.round(state.acid)}%` }),
+      h('span', {
+        className: `bt2-pill${indTone}`,
+        text: `⚡ Ind ${Math.round(state.indigestion)}%`,
+      }),
+    )
+  }
+
   const saveState = (next: BioState) => {
     state = next
     render()
@@ -74,6 +103,7 @@ export function setup(ctx: SpindleFrontendContext) {
   }
 
   const render = () => {
+    updateHeader()
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle('active', id === activeTab)
     }
@@ -81,7 +111,7 @@ export function setup(ctx: SpindleFrontendContext) {
     if (activeTab === 'character') {
       contentHost.append(renderCharacterTab(state, settings, saveState))
     } else if (activeTab === 'metabolism') {
-      contentHost.append(renderMetabolismTab(state, settings, saveState))
+      contentHost.append(renderMetabolismTab(state, settings, saveState, render))
     } else {
       contentHost.append(
         renderSettingsTab(settings, saveSettings, () => send({ type: 'RESET_STATE' })),
@@ -89,8 +119,9 @@ export function setup(ctx: SpindleFrontendContext) {
     }
   }
 
+  // ── Draggable floating button (touch + mouse, saved position) ──
   const FAB_POS_KEY = 'bt2-fab-pos'
-  const FAB_SIZE = 44
+  const FAB_SIZE = 48
 
   const clampFabPos = (left: number, top: number) => ({
     left: Math.max(8, Math.min(window.innerWidth - FAB_SIZE - 8, left)),
@@ -107,7 +138,10 @@ export function setup(ctx: SpindleFrontendContext) {
   }
 
   try {
-    const savedPos = JSON.parse(localStorage.getItem(FAB_POS_KEY) || 'null') as { left?: number; top?: number } | null
+    const savedPos = JSON.parse(localStorage.getItem(FAB_POS_KEY) || 'null') as {
+      left?: number
+      top?: number
+    } | null
     if (savedPos && typeof savedPos.left === 'number' && typeof savedPos.top === 'number') {
       applyFabPos(savedPos.left, savedPos.top)
     }
@@ -176,6 +210,40 @@ export function setup(ctx: SpindleFrontendContext) {
   document.body.append(fab, panel)
   render()
 
+  const applyTheme = (mode: 'light' | 'dark', accent: { h: number; s: number; l: number }) => {
+    const h2 = (accent.h + 28) % 360
+    const l2 = mode === 'dark' ? Math.min(72, accent.l + 6) : Math.max(38, accent.l - 4)
+    const accentCss = `hsl(${accent.h}, ${accent.s}%, ${accent.l}%)`
+    const accent2Css = `hsl(${h2}, ${Math.min(90, accent.s + 5)}%, ${l2}%)`
+    const accentSoft = `hsla(${accent.h}, ${accent.s}%, ${accent.l}%, 0.2)`
+    const accentBorder = `hsla(${accent.h}, ${accent.s}%, ${accent.l}%, 0.42)`
+
+    for (const target of [panel, fab]) {
+      target.style.setProperty('--bt2-accent', accentCss)
+      target.style.setProperty('--bt2-accent-2', accent2Css)
+      target.style.setProperty('--bt2-accent-soft', accentSoft)
+      target.style.setProperty('--bt2-accent-border', accentBorder)
+    }
+
+    if (mode === 'light') {
+      panel.style.setProperty('--bt2-bg', 'rgba(246, 248, 252, 0.88)')
+      panel.style.setProperty('--bt2-fg', '#1c202a')
+      panel.style.setProperty('--bt2-border', 'rgba(15, 23, 42, 0.12)')
+      panel.style.setProperty('--bt2-surface', 'rgba(255, 255, 255, 0.72)')
+      panel.style.setProperty('--bt2-surface-strong', 'rgba(15, 23, 42, 0.08)')
+      panel.style.setProperty('--bt2-surface-hover', 'rgba(15, 23, 42, 0.13)')
+      panel.style.setProperty('--bt2-inner', 'rgba(15, 23, 42, 0.05)')
+    } else {
+      panel.style.setProperty('--bt2-bg', 'rgba(18, 20, 28, 0.86)')
+      panel.style.setProperty('--bt2-fg', '#eef0f6')
+      panel.style.setProperty('--bt2-border', 'rgba(255, 255, 255, 0.13)')
+      panel.style.setProperty('--bt2-surface', 'rgba(255, 255, 255, 0.048)')
+      panel.style.setProperty('--bt2-surface-strong', 'rgba(255, 255, 255, 0.1)')
+      panel.style.setProperty('--bt2-surface-hover', 'rgba(255, 255, 255, 0.16)')
+      panel.style.setProperty('--bt2-inner', 'rgba(0, 0, 0, 0.24)')
+    }
+  }
+
   const unsub = ctx.onBackendMessage((raw) => {
     const msg = raw as BackendToFrontendMessage
     if (msg.type === 'STATE_UPDATED') {
@@ -187,18 +255,7 @@ export function setup(ctx: SpindleFrontendContext) {
       fab.style.opacity = String(settings.ui.btnOpacity)
       render()
     } else if (msg.type === 'THEME_INFO') {
-      const { h: hue, s, l } = msg.accent
-      panel.style.setProperty('--bt2-accent', `hsl(${hue}, ${s}%, ${l}%)`)
-      fab.style.setProperty('--bt2-accent', `hsl(${hue}, ${s}%, ${l}%)`)
-      if (msg.mode === 'light') {
-        panel.style.setProperty('--bt2-bg', '#f7f8fa')
-        panel.style.setProperty('--bt2-fg', '#1c1e24')
-        panel.style.setProperty('--bt2-border', 'rgba(0,0,0,0.12)')
-      } else {
-        panel.style.setProperty('--bt2-bg', '#181a20')
-        panel.style.setProperty('--bt2-fg', '#e6e8ef')
-        panel.style.setProperty('--bt2-border', 'rgba(255,255,255,0.12)')
-      }
+      applyTheme(msg.mode, msg.accent)
     }
   })
 

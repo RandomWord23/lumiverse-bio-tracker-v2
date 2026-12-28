@@ -15,18 +15,50 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el
 }
 
-export function progressBar(label: string, valueText: string, pct: number): HTMLElement {
-  const clamped = Math.max(0, Math.min(100, pct))
-  const tier = clamped >= 85 ? 'crit' : clamped >= 60 ? 'warn' : 'safe'
-  const fill = h('div', { className: `bt2-bar-fill ${tier}` })
+export function progressBar(
+  label: string,
+  valueText: string,
+  pct: number,
+  forceTone?: 'safe' | 'warn' | 'crit' | 'accent',
+): HTMLElement {
+  const rawPct = Number.isFinite(pct) ? pct : 0
+  const clamped = Math.max(0, Math.min(100, rawPct))
+  const tone =
+    rawPct > 100
+      ? 'overflow'
+      : forceTone === 'accent'
+        ? ''
+        : forceTone ?? (clamped >= 85 ? 'crit' : clamped >= 60 ? 'warn' : 'safe')
+
+  const fill = h('div', { className: `bt2-bar-fill ${tone}`.trim() })
   fill.style.width = `${clamped}%`
 
   return h('div', { className: 'bt2-bar-wrap' }, [
     h('div', { className: 'bt2-bar-label' }, [
       h('span', { text: label }),
-      h('span', { text: valueText }),
+      h('span', { className: 'bt2-bar-pct', text: valueText }),
     ]),
     h('div', { className: 'bt2-bar' }, [fill]),
+  ])
+}
+
+export function statTileInput(
+  label: string,
+  value: number,
+  step: number,
+  onChange: (next: number) => void,
+): HTMLElement {
+  const input = h('input', { className: 'bt2-input' })
+  input.type = 'number'
+  input.step = String(step)
+  input.value = String(value)
+  input.addEventListener('change', () => {
+    const parsed = Number(input.value)
+    if (Number.isFinite(parsed)) onChange(parsed)
+  })
+  return h('div', { className: 'bt2-stat-tile' }, [
+    h('div', { className: 'bt2-stat-label', text: label }),
+    input,
   ])
 }
 
@@ -44,10 +76,13 @@ export function numberRow(
     const parsed = Number(input.value)
     if (Number.isFinite(parsed)) onChange(parsed)
   })
-  return h('div', { className: 'bt2-row' }, [h('span', { text: label }), input])
+  return h('div', { className: 'bt2-row' }, [
+    h('span', { className: 'bt2-row-label', text: label }),
+    input,
+  ])
 }
 
-export function toggleRow(
+export function switchRow(
   label: string,
   checked: boolean,
   onChange: (next: boolean) => void,
@@ -56,5 +91,53 @@ export function toggleRow(
   input.type = 'checkbox'
   input.checked = checked
   input.addEventListener('change', () => onChange(input.checked))
-  return h('label', { className: 'bt2-row' }, [h('span', { text: label }), input])
+  const track = h('span', { className: 'bt2-switch-track' })
+  return h('label', { className: 'bt2-switch-row' }, [
+    h('span', { className: 'bt2-row-label', text: label }),
+    h('span', { className: 'bt2-switch' }, [input, track]),
+  ])
+}
+
+export function segmentedControl<T extends string>(
+  options: { value: T; label: string }[],
+  selected: T,
+  onChange: (value: T) => void,
+): HTMLElement {
+  const group = h('div', { className: 'bt2-segmented' })
+  for (const opt of options) {
+    const btn = h('button', {
+      className: `bt2-seg-btn${opt.value === selected ? ' active' : ''}`,
+      text: opt.label,
+    })
+    btn.type = 'button'
+    btn.addEventListener('click', () => onChange(opt.value))
+    group.append(btn)
+  }
+  return group
+}
+
+export function rangeRow(
+  label: string,
+  value: number,
+  min: number,
+  max: number,
+  step: number,
+  displayText: string,
+  onInput: (next: number) => void,
+): HTMLElement {
+  const valSpan = h('span', { className: 'bt2-bar-pct', text: displayText })
+  const input = h('input', { className: 'bt2-range' })
+  input.type = 'range'
+  input.min = String(min)
+  input.max = String(max)
+  input.step = String(step)
+  input.value = String(value)
+  input.addEventListener('input', () => {
+    const next = Number(input.value)
+    if (Number.isFinite(next)) onInput(next)
+  })
+  return h('div', { className: 'bt2-bar-wrap' }, [
+    h('div', { className: 'bt2-bar-label' }, [h('span', { text: label }), valSpan]),
+    input,
+  ])
 }
