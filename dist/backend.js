@@ -17,6 +17,12 @@ function createDefaultCharacter(name = "") {
     breastSize: 2,
     bustShape: "auto",
     hipSize: 90,
+    hasPenis: false,
+    penisLengthCm: 15,
+    penisGirthCm: 12,
+    penisState: "soft",
+    penisCut: "uncut",
+    ballsSize: "average",
     growthProfile: "balanced",
     metabolismMult: 1
   };
@@ -313,6 +319,11 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 var EU_CUP_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+function formatPenisSummary(c) {
+  const len = c.penisLengthCm;
+  const cue = len < 12 ? "Small" : len < 16 ? "Average" : len < 20 ? "Large" : len < 26 ? "Huge" : "Massive";
+  return `${len.toFixed(1)}cm (${cue}) \xB7 ${c.penisGirthCm.toFixed(1)}cm girth \xB7 ${c.penisCut} \xB7 ${c.penisState} \xB7 balls: ${c.ballsSize}`;
+}
 function resolveBustShapeLabel(size, shape = "auto") {
   if (size < 0.25) return "";
   if (shape !== "auto") {
@@ -922,8 +933,9 @@ function buildCompactPrompt(state, settings) {
   const charName = state.character.name || "Character";
   const speciesStr = state.character.species ? ` ${state.character.species}` : "";
   const bustLabel = formatEuCup(state.character.breastSize, state.character.bustShape).full;
+  const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : "";
   lines.push(
-    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
   lines.push(
     `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
@@ -1380,6 +1392,11 @@ function runGiPipeline(state, settings, elapsedHours) {
         if (profile === "all-around") {
           state.character.heightCm = Number((state.character.heightCm + weightGain * 0.04).toFixed(2));
         }
+        if (state.character.hasPenis) {
+          const pMult = profile === "all-around" ? 0.14 : 0.08;
+          state.character.penisLengthCm = Number((state.character.penisLengthCm + weightGain * pMult).toFixed(2));
+          state.character.penisGirthCm = Number((state.character.penisGirthCm + weightGain * pMult * 0.65).toFixed(2));
+        }
         if (weightGain >= 0.05) {
           events.push({
             category: "absorption",
@@ -1451,6 +1468,11 @@ function runExtraOrgans(state, settings, elapsedHours) {
       item.progress = Number(next.toFixed(1));
       item.volume = Math.max(0, Number((item.initialVolume * (1 - next / 100)).toFixed(2)));
       state.ballsFluidL = Number((state.ballsFluidL + deltaVol * 0.7).toFixed(2));
+      if (settings.nutrientAbsorption && state.character.hasPenis && deltaVol > 0) {
+        const gain = deltaVol * retention;
+        state.character.penisLengthCm = Number((state.character.penisLengthCm + gain * 0.2).toFixed(2));
+        state.character.penisGirthCm = Number((state.character.penisGirthCm + gain * 0.14).toFixed(2));
+      }
       if (next >= 100) {
         events.push({
           category: "organs",

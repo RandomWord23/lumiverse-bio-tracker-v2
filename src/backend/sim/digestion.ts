@@ -393,6 +393,11 @@ export function runGiPipeline(
         if (profile === 'all-around') {
           state.character.heightCm = Number((state.character.heightCm + weightGain * 0.04).toFixed(2))
         }
+        if (state.character.hasPenis) {
+          const pMult = profile === 'all-around' ? 0.14 : 0.08
+          state.character.penisLengthCm = Number((state.character.penisLengthCm + weightGain * pMult).toFixed(2))
+          state.character.penisGirthCm = Number((state.character.penisGirthCm + weightGain * pMult * 0.65).toFixed(2))
+        }
         if (weightGain >= 0.05) {
           events.push({
             category: 'absorption',

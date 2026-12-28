@@ -18,6 +18,12 @@ export function createDefaultCharacter(name = ''): CharacterStats {
     breastSize: 2,
     bustShape: 'auto',
     hipSize: 90,
+    hasPenis: false,
+    penisLengthCm: 15,
+    penisGirthCm: 12,
+    penisState: 'soft',
+    penisCut: 'uncut',
+    ballsSize: 'average',
     growthProfile: 'balanced',
     metabolismMult: 1.0,
   }
@@ -375,6 +381,12 @@ export function clamp(val: number, min: number, max: number): number {
 }
 
 const EU_CUP_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'] as const
+
+export function formatPenisSummary(c: Pick<CharacterStats, 'penisLengthCm' | 'penisGirthCm' | 'penisState' | 'penisCut' | 'ballsSize'>): string {
+  const len = c.penisLengthCm
+  const cue = len < 12 ? 'Small' : len < 16 ? 'Average' : len < 20 ? 'Large' : len < 26 ? 'Huge' : 'Massive'
+  return `${len.toFixed(1)}cm (${cue}) · ${c.penisGirthCm.toFixed(1)}cm girth · ${c.penisCut} · ${c.penisState} · balls: ${c.ballsSize}`
+}
 
 export function resolveBustShapeLabel(size: number, shape: BustShape = 'auto'): string {
   if (size < 0.25) return ''

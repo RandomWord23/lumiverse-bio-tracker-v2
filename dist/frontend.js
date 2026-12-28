@@ -17,6 +17,12 @@ function createDefaultCharacter(name = "") {
     breastSize: 2,
     bustShape: "auto",
     hipSize: 90,
+    hasPenis: false,
+    penisLengthCm: 15,
+    penisGirthCm: 12,
+    penisState: "soft",
+    penisCut: "uncut",
+    ballsSize: "average",
     growthProfile: "balanced",
     metabolismMult: 1
   };
@@ -258,6 +264,11 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 var EU_CUP_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+function formatPenisSummary(c) {
+  const len = c.penisLengthCm;
+  const cue = len < 12 ? "Small" : len < 16 ? "Average" : len < 20 ? "Large" : len < 26 ? "Huge" : "Massive";
+  return `${len.toFixed(1)}cm (${cue}) \xB7 ${c.penisGirthCm.toFixed(1)}cm girth \xB7 ${c.penisCut} \xB7 ${c.penisState} \xB7 balls: ${c.ballsSize}`;
+}
 function resolveBustShapeLabel(size, shape = "auto") {
   if (size < 0.25) return "";
   if (shape !== "auto") {
@@ -1809,6 +1820,11 @@ function runGiPipeline(state, settings, elapsedHours) {
         if (profile === "all-around") {
           state.character.heightCm = Number((state.character.heightCm + weightGain * 0.04).toFixed(2));
         }
+        if (state.character.hasPenis) {
+          const pMult = profile === "all-around" ? 0.14 : 0.08;
+          state.character.penisLengthCm = Number((state.character.penisLengthCm + weightGain * pMult).toFixed(2));
+          state.character.penisGirthCm = Number((state.character.penisGirthCm + weightGain * pMult * 0.65).toFixed(2));
+        }
         if (weightGain >= 0.05) {
           events.push({
             category: "absorption",
@@ -1880,6 +1896,11 @@ function runExtraOrgans(state, settings, elapsedHours) {
       item.progress = Number(next.toFixed(1));
       item.volume = Math.max(0, Number((item.initialVolume * (1 - next / 100)).toFixed(2)));
       state.ballsFluidL = Number((state.ballsFluidL + deltaVol * 0.7).toFixed(2));
+      if (settings.nutrientAbsorption && state.character.hasPenis && deltaVol > 0) {
+        const gain = deltaVol * retention;
+        state.character.penisLengthCm = Number((state.character.penisLengthCm + gain * 0.2).toFixed(2));
+        state.character.penisGirthCm = Number((state.character.penisGirthCm + gain * 0.14).toFixed(2));
+      }
       if (next >= 100) {
         events.push({
           category: "organs",
@@ -2868,46 +2889,55 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
       );
     }
     wrap.append(profileCard);
-    wrap.append(
-      h("div", { className: "bt2-card" }, [
-        h("div", { className: "bt2-card-title", text: "Measurements & Metabolism" }),
-        h("div", { className: "bt2-grid-2" }, [
-          h("div", { className: "bt2-stat-tile" }, [
-            h("div", { className: "bt2-stat-label", text: "Height" }),
-            h("div", { className: "bt2-stat-value", text: `${c.heightCm} cm` })
-          ]),
-          h("div", { className: "bt2-stat-tile" }, [
-            h("div", { className: "bt2-stat-label", text: "Weight" }),
-            h("div", { className: "bt2-stat-value", text: `${c.weightKg} kg` })
-          ]),
-          h("div", { className: "bt2-stat-tile" }, [
-            h("div", { className: "bt2-stat-label", text: "Hips" }),
-            h("div", { className: "bt2-stat-value", text: `${c.hipSize} cm` })
-          ]),
-          h("div", { className: "bt2-stat-tile" }, [
-            h("div", { className: "bt2-stat-label", text: "Bust (EU)" }),
-            h("div", { className: "bt2-stat-value", text: formatEuCup(c.breastSize, c.bustShape).cup }),
-            h("div", { className: "bt2-empty", text: formatEuCup(c.breastSize, c.bustShape).cue })
-          ])
+    const measCard = h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Measurements & Metabolism" }),
+      h("div", { className: "bt2-grid-2" }, [
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Height" }),
+          h("div", { className: "bt2-stat-value", text: `${c.heightCm} cm` })
         ]),
-        progressBar(
-          `Stomach (${state.capacityRatio}\xD7 wt \xB7 ${c.metabolismMult}\xD7 speed)`,
-          `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)}L`,
-          t.fillPct,
-          t.fillPct > 100 ? "crit" : "accent"
-        ),
-        h("div", { className: "bt2-grid-2" }, [
-          h("div", { className: "bt2-stat-tile" }, [
-            h("div", { className: "bt2-stat-label", text: "Turn" }),
-            h("div", { className: "bt2-stat-value", text: `#${state.turn}` })
-          ]),
-          h("div", { className: "bt2-stat-tile" }, [
-            h("div", { className: "bt2-stat-label", text: "Total Absorbed" }),
-            h("div", { className: "bt2-stat-value", text: `${state.totalDigestedVol.toFixed(1)}L` })
-          ])
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Weight" }),
+          h("div", { className: "bt2-stat-value", text: `${c.weightKg} kg` })
+        ]),
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Hips" }),
+          h("div", { className: "bt2-stat-value", text: `${c.hipSize} cm` })
+        ]),
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Bust (EU)" }),
+          h("div", { className: "bt2-stat-value", text: formatEuCup(c.breastSize, c.bustShape).cup }),
+          h("div", { className: "bt2-empty", text: formatEuCup(c.breastSize, c.bustShape).cue })
+        ])
+      ])
+    ]);
+    if (c.hasPenis) {
+      measCard.append(
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Penis & Balls" }),
+          h("div", { className: "bt2-telemetry-line", text: formatPenisSummary(c) })
+        ])
+      );
+    }
+    measCard.append(
+      progressBar(
+        `Stomach (${state.capacityRatio}\xD7 wt \xB7 ${c.metabolismMult}\xD7 speed)`,
+        `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)}L`,
+        t.fillPct,
+        t.fillPct > 100 ? "crit" : "accent"
+      ),
+      h("div", { className: "bt2-grid-2" }, [
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Turn" }),
+          h("div", { className: "bt2-stat-value", text: `#${state.turn}` })
+        ]),
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Total Absorbed" }),
+          h("div", { className: "bt2-stat-value", text: `${state.totalDigestedVol.toFixed(1)}L` })
         ])
       ])
     );
+    wrap.append(measCard);
   } else {
     const c = state.character;
     const textField = (label, val, placeholder, onCommit) => {
@@ -3042,6 +3072,71 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
         )
       ])
     );
+    const penisCard = h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-title", text: "Penis & Balls (Optional)" }),
+      switchRow(
+        "Has penis (grows subtly with digestion)",
+        Boolean(c.hasPenis),
+        (hasPenis) => updateChar({ hasPenis })
+      )
+    ]);
+    if (c.hasPenis) {
+      penisCard.append(
+        h("div", { className: "bt2-grid-2" }, [
+          statTileInput(
+            "Length (cm)",
+            c.penisLengthCm ?? 15,
+            0.5,
+            (penisLengthCm) => updateChar({ penisLengthCm: Math.max(1, penisLengthCm) })
+          ),
+          statTileInput(
+            "Girth (cm)",
+            c.penisGirthCm ?? 12,
+            0.5,
+            (penisGirthCm) => updateChar({ penisGirthCm: Math.max(1, penisGirthCm) })
+          )
+        ]),
+        h("div", { className: "bt2-mini-field" }, [
+          h("span", { text: "State" }),
+          segmentedControl(
+            [
+              { value: "soft", label: "Soft" },
+              { value: "half-hard", label: "Half" },
+              { value: "hard", label: "Hard" },
+              { value: "engorged", label: "Engorged" }
+            ],
+            c.penisState ?? "soft",
+            (penisState) => updateChar({ penisState })
+          )
+        ]),
+        h("div", { className: "bt2-mini-field" }, [
+          h("span", { text: "Type" }),
+          segmentedControl(
+            [
+              { value: "uncut", label: "Uncut" },
+              { value: "cut", label: "Cut" }
+            ],
+            c.penisCut ?? "uncut",
+            (penisCut) => updateChar({ penisCut })
+          )
+        ]),
+        h("div", { className: "bt2-mini-field" }, [
+          h("span", { text: "Balls Size" }),
+          segmentedControl(
+            [
+              { value: "small", label: "Small" },
+              { value: "average", label: "Avg" },
+              { value: "large", label: "Large" },
+              { value: "heavy", label: "Heavy" },
+              { value: "massive", label: "Massive" }
+            ],
+            c.ballsSize ?? "average",
+            (ballsSize) => updateChar({ ballsSize })
+          )
+        ])
+      );
+    }
+    wrap.append(penisCard);
     if (settings.unbirthEngine || settings.cockVoreEngine) {
       const orgCard = h("div", { className: "bt2-card" }, [
         h("div", { className: "bt2-card-title", text: "Extra Organ Capacities (L)" })

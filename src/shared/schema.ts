@@ -52,6 +52,9 @@ export type SkinTonePreset =
 
 export type GrowthProfile = 'balanced' | 'pear' | 'bust' | 'all-around'
 export type BustShape = 'auto' | 'perky' | 'natural' | 'heavy' | 'pendulous'
+export type PenisState = 'soft' | 'half-hard' | 'hard' | 'engorged'
+export type PenisCut = 'uncut' | 'cut'
+export type BallsSize = 'small' | 'average' | 'large' | 'heavy' | 'massive'
 
 export interface CharacterStats {
   name: string
@@ -71,6 +74,12 @@ export interface CharacterStats {
   breastSize: number
   bustShape: BustShape
   hipSize: number
+  hasPenis: boolean
+  penisLengthCm: number
+  penisGirthCm: number
+  penisState: PenisState
+  penisCut: PenisCut
+  ballsSize: BallsSize
   growthProfile: GrowthProfile
   /** Per-character digestion speed multiplier (default 1.0). */
   metabolismMult: number
