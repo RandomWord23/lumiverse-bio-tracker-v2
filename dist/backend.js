@@ -1184,11 +1184,45 @@ function chatPath(chatId) {
   const safe = chatId.replace(/[^a-zA-Z0-9_-]/g, "_");
   return `chats/${safe}.json`;
 }
+function recordSnapshot(snapshots, messageId, swipeIndex, beforeState, afterState) {
+  const next = [...snapshots];
+  const exactIdx = next.findIndex((s) => s.messageId === messageId && s.swipeIndex === swipeIndex);
+  const snap = {
+    messageId,
+    swipeIndex,
+    beforeState: cloneState(beforeState),
+    state: cloneState(afterState)
+  };
+  if (exactIdx !== -1) {
+    next[exactIdx] = snap;
+  } else {
+    next.push(snap);
+  }
+  return next.length > MAX_SNAPSHOTS_PER_CHAT ? next.slice(-MAX_SNAPSHOTS_PER_CHAT) : next;
+}
+function findSwipeState(snapshots, messageId, swipeIndex) {
+  const exact = snapshots.find((s) => s.messageId === messageId && s.swipeIndex === swipeIndex);
+  if (exact) return cloneState(exact.state);
+  const anyForMsg = snapshots.find((s) => s.messageId === messageId);
+  if (anyForMsg) return cloneState(anyForMsg.beforeState);
+  return null;
+}
+function rollbackDeletedMessage(snapshots, messageId) {
+  const firstIdx = snapshots.findIndex((s) => s.messageId === messageId);
+  if (firstIdx === -1) return { snapshots, restoredState: null };
+  const restoredState = cloneState(snapshots[firstIdx].beforeState);
+  return {
+    snapshots: snapshots.slice(0, firstIdx),
+    restoredState
+  };
+}
 var BioStore = class {
   activeChatId = null;
   settings = createDefaultSettings();
   settingsLoaded = false;
   chats = /* @__PURE__ */ new Map();
+  /** Pre-turn baseline captured right before generation starts (for tool calls & swipes). */
+  turnBaselines = /* @__PURE__ */ new Map();
   getActiveChatId() {
     return this.activeChatId;
   }
@@ -1238,7 +1272,12 @@ var BioStore = class {
       const loaded = await spindle.storage.getJson(chatPath(chatId), { fallback: {} });
       const record = {
         current: hydrateState(loaded?.current),
-        snapshots: Array.isArray(loaded?.snapshots) ? loaded.snapshots.map((s) => ({ messageId: s.messageId, state: hydrateState(s.state) })) : []
+        snapshots: Array.isArray(loaded?.snapshots) ? loaded.snapshots.map((s) => ({
+          messageId: s.messageId,
+          swipeIndex: typeof s.swipeIndex === "number" ? s.swipeIndex : 0,
+          beforeState: hydrateState(s.beforeState ?? s.state),
+          state: hydrateState(s.state)
+        })) : []
       };
       this.chats.set(chatId, record);
       return record;
@@ -1252,35 +1291,71 @@ var BioStore = class {
     const rec = await this.ensureChat(chatId);
     return cloneState(rec.current);
   }
-  async getBaselineForMessage(chatId, messageId) {
+  /**
+   * Called by promptInterceptor before a generation starts.
+   * For swipes/regenerations, rolls `current` back to the pre-turn baseline of
+   * the last recorded snapshot so both the prompt AND any tool calls start cleanly.
+   */
+  async prepareTurnBaseline(chatId, isReplacement) {
     const rec = await this.ensureChat(chatId);
-    if (!messageId) return cloneState(rec.current);
-    const idx = rec.snapshots.findIndex((s) => s.messageId === messageId);
-    if (idx === -1) return cloneState(rec.current);
-    if (idx === 0) return createDefaultState();
-    return cloneState(rec.snapshots[idx - 1].state);
+    if (isReplacement && rec.snapshots.length > 0) {
+      const last = rec.snapshots[rec.snapshots.length - 1];
+      rec.current = cloneState(last.beforeState);
+      await spindle.storage.setJson(chatPath(chatId), rec);
+    }
+    const baseline = cloneState(rec.current);
+    this.turnBaselines.set(chatId, baseline);
+    return baseline;
   }
-  async commitState(chatId, state, messageId) {
+  getTurnBaseline(chatId) {
+    const b = this.turnBaselines.get(chatId);
+    return b ? cloneState(b) : null;
+  }
+  async commitState(chatId, state, messageId, swipeIndex = 0) {
     const rec = await this.ensureChat(chatId);
+    const beforeState = this.turnBaselines.get(chatId) ?? rec.current;
     const cloned = cloneState(state);
     rec.current = cloned;
     if (messageId) {
-      const idx = rec.snapshots.findIndex((s) => s.messageId === messageId);
-      if (idx !== -1) {
-        rec.snapshots[idx] = { messageId, state: cloneState(cloned) };
-        rec.snapshots = rec.snapshots.slice(0, idx + 1);
-      } else {
-        rec.snapshots.push({ messageId, state: cloneState(cloned) });
-        if (rec.snapshots.length > MAX_SNAPSHOTS_PER_CHAT) {
-          rec.snapshots = rec.snapshots.slice(-MAX_SNAPSHOTS_PER_CHAT);
-        }
-      }
+      rec.snapshots = recordSnapshot(rec.snapshots, messageId, swipeIndex, beforeState, cloned);
     }
     await spindle.storage.setJson(chatPath(chatId), rec);
+  }
+  async restoreSwipe(chatId, messageId, swipeIndex) {
+    const rec = await this.ensureChat(chatId);
+    const restored = findSwipeState(rec.snapshots, messageId, swipeIndex);
+    if (!restored) return null;
+    rec.current = cloneState(restored);
+    await spindle.storage.setJson(chatPath(chatId), rec);
+    return cloneState(restored);
+  }
+  async handleMessageDeleted(chatId, messageId) {
+    const rec = await this.ensureChat(chatId);
+    const { snapshots, restoredState } = rollbackDeletedMessage(rec.snapshots, messageId);
+    if (!restoredState) return null;
+    rec.snapshots = snapshots;
+    rec.current = cloneState(restoredState);
+    await spindle.storage.setJson(chatPath(chatId), rec);
+    return cloneState(restoredState);
+  }
+  async copyChatState(sourceChatId, targetChatId) {
+    const src = await this.ensureChat(sourceChatId);
+    const cloned = {
+      current: cloneState(src.current),
+      snapshots: src.snapshots.map((s) => ({
+        messageId: s.messageId,
+        swipeIndex: s.swipeIndex,
+        beforeState: cloneState(s.beforeState),
+        state: cloneState(s.state)
+      }))
+    };
+    this.chats.set(targetChatId, cloned);
+    await spindle.storage.setJson(chatPath(targetChatId), cloned);
   }
   async resetChat(chatId) {
     const fresh = { current: createDefaultState(), snapshots: [] };
     this.chats.set(chatId, fresh);
+    this.turnBaselines.delete(chatId);
     await spindle.storage.setJson(chatPath(chatId), fresh);
     return cloneState(fresh.current);
   }
@@ -1302,9 +1377,9 @@ function emitToasts(settings, events) {
     }
   }
 }
-async function commitTurn(chatId, messageId, patches) {
+async function commitTurn(chatId, messageId, patches, swipeIndex = 0) {
   const settings = await bioStore.loadSettings();
-  let state = await bioStore.getBaselineForMessage(chatId, messageId);
+  let state = await bioStore.getState(chatId);
   let latestTime = null;
   const patchActions = [];
   for (const patch of patches) {
@@ -1314,7 +1389,7 @@ async function commitTurn(chatId, messageId, patches) {
     if (applied.actions.length) patchActions.push(...applied.actions);
   }
   const result = runTick(state, latestTime, settings, patchActions);
-  await bioStore.commitState(chatId, result.state, messageId);
+  await bioStore.commitState(chatId, result.state, messageId, swipeIndex);
   emitToasts(settings, result.events);
   if (chatId === bioStore.getActiveChatId()) {
     spindle.sendToFrontend({
@@ -1430,7 +1505,11 @@ spindle.registerInterceptor(async (messages, context) => {
   toolCommittedChat.delete(chatId);
   bioStore.setActiveChatId(chatId);
   const settings = await bioStore.loadSettings();
-  const state = await bioStore.getState(chatId);
+  const isReplacement = ctx.generationType === "swipe" || ctx.generationType === "regenerate";
+  const state = await bioStore.prepareTurnBaseline(chatId, isReplacement);
+  if (isReplacement) {
+    spindle.sendToFrontend({ type: "STATE_UPDATED", state });
+  }
   const promptText = buildCompactPrompt(state, settings);
   const cleaned = messages.map((msg) => {
     if (typeof msg.content === "string" && msg.content.includes("<bio_patch>")) {
@@ -1452,7 +1531,7 @@ spindle.registerMessageContentProcessor(async (ctx) => {
   const alreadyCommitted = toolCommittedChat.has(ctx.chatId);
   if (!hasJsonBlock && !hasQueuedUiActions) {
     if (alreadyCommitted) {
-      await bioStore.commitState(ctx.chatId, currentState, ctx.messageId);
+      await bioStore.commitState(ctx.chatId, currentState, ctx.messageId, ctx.swipeIndex ?? 0);
       toolCommittedChat.delete(ctx.chatId);
     }
     return;
@@ -1460,17 +1539,51 @@ spindle.registerMessageContentProcessor(async (ctx) => {
   toolCommittedChat.delete(ctx.chatId);
   const { patches: jsonPatches, cleanedContent } = hasJsonBlock ? extractJsonPatches(ctx.content) : { patches: [], cleanedContent: ctx.content };
   if (jsonPatches.length > 0 || hasQueuedUiActions) {
-    await commitTurn(ctx.chatId, ctx.messageId, jsonPatches);
+    await commitTurn(ctx.chatId, ctx.messageId, jsonPatches, ctx.swipeIndex ?? 0);
   }
   return hasJsonBlock ? { content: cleanedContent } : void 0;
 }, 50);
 spindle.on("GENERATION_ENDED", async (raw) => {
   const payload = raw;
   if (payload?.error || !payload?.chatId) return;
+  const alreadyCommitted = toolCommittedChat.has(payload.chatId);
   toolCommittedChat.delete(payload.chatId);
   const currentState = await bioStore.getState(payload.chatId);
+  if (alreadyCommitted && payload.messageId) {
+    await bioStore.commitState(payload.chatId, currentState, payload.messageId, 0);
+  }
   if (currentState.pendingActions.length === 0) return;
   await commitTurn(payload.chatId, payload.messageId, []);
+});
+spindle.on("MESSAGE_SWIPED", async (payload) => {
+  const chatId = payload?.chatId;
+  const messageId = payload?.message?.id;
+  if (!chatId || !messageId) return;
+  if (payload.action === "navigated" || payload.action === "deleted") {
+    const activeSwipe = typeof payload.message.swipe_id === "number" ? payload.message.swipe_id : payload.swipeId;
+    const restored = await bioStore.restoreSwipe(chatId, messageId, activeSwipe);
+    if (restored && chatId === bioStore.getActiveChatId()) {
+      spindle.sendToFrontend({ type: "STATE_UPDATED", state: restored });
+      spindle.log.info(`[Bio-Tracker v2] Restored swipe ${activeSwipe} for message ${messageId}`);
+    }
+  }
+});
+spindle.on("MESSAGE_DELETED", async (raw) => {
+  const payload = raw;
+  const chatId = payload?.chatId ?? bioStore.getActiveChatId();
+  const messageId = payload?.messageId ?? payload?.id ?? payload?.message?.id;
+  if (!chatId || !messageId) return;
+  const restored = await bioStore.handleMessageDeleted(chatId, messageId);
+  if (restored && chatId === bioStore.getActiveChatId()) {
+    spindle.sendToFrontend({ type: "STATE_UPDATED", state: restored });
+    spindle.toast.info("Bio-Tracker rolled back after message delete.");
+  }
+});
+spindle.on("CHAT_FORKED", async (payload) => {
+  const p = payload;
+  if (p?.sourceChatId && p?.forkedChatId) {
+    await bioStore.copyChatState(p.sourceChatId, p.forkedChatId);
+  }
 });
 spindle.on("CHAT_SWITCHED", async (raw) => {
   const payload = raw;

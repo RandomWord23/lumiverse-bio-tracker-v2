@@ -268,6 +268,10 @@ export interface TickResult {
 
 export interface StateSnapshot {
   messageId: string
+  swipeIndex: number
+  /** Exact state immediately BEFORE this message turn ran (used for regenerate/delete rollback). */
+  beforeState: BioState
+  /** Committed state AFTER this message/swipe turn ran. */
   state: BioState
 }
 

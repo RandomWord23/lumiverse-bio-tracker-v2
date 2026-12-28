@@ -35,9 +35,10 @@ async function commitTurn(
   chatId: string,
   messageId: string | undefined,
   patches: BioPatch[],
+  swipeIndex = 0,
 ): Promise<TickResult> {
   const settings = await bioStore.loadSettings()
-  let state = await bioStore.getBaselineForMessage(chatId, messageId)
+  let state = await bioStore.getState(chatId)
   let latestTime: string | null = null
   const patchActions: PatchAction[] = []
 
@@ -49,7 +50,7 @@ async function commitTurn(
   }
 
   const result = runTick(state, latestTime, settings, patchActions)
-  await bioStore.commitState(chatId, result.state, messageId)
+  await bioStore.commitState(chatId, result.state, messageId, swipeIndex)
 
   emitToasts(settings, result.events)
   if (chatId === bioStore.getActiveChatId()) {
@@ -182,14 +183,18 @@ spindle.on('TOOL_INVOCATION', async (payload): Promise<string> => {
 
 // ── Pre-generation prompt interceptor ───────────────────────────────────────
 spindle.registerInterceptor(async (messages, context) => {
-  const ctx = context as { chatId?: string }
+  const ctx = context as { chatId?: string; generationType?: string }
   const chatId = ctx?.chatId
   if (!chatId) return messages
 
   toolCommittedChat.delete(chatId)
   bioStore.setActiveChatId(chatId)
   const settings = await bioStore.loadSettings()
-  const state = await bioStore.getState(chatId)
+  const isReplacement = ctx.generationType === 'swipe' || ctx.generationType === 'regenerate'
+  const state = await bioStore.prepareTurnBaseline(chatId, isReplacement)
+  if (isReplacement) {
+    spindle.sendToFrontend({ type: 'STATE_UPDATED', state })
+  }
   const promptText = buildCompactPrompt(state, settings)
 
   const cleaned = messages.map((msg) => {
@@ -218,8 +223,8 @@ spindle.registerMessageContentProcessor(async (ctx) => {
 
   if (!hasJsonBlock && !hasQueuedUiActions) {
     if (alreadyCommitted) {
-      // Snapshot the already-committed state under this messageId for clean rollback
-      await bioStore.commitState(ctx.chatId, currentState, ctx.messageId)
+      // Snapshot the already-committed state under this messageId + swipeIndex for clean rollback
+      await bioStore.commitState(ctx.chatId, currentState, ctx.messageId, ctx.swipeIndex ?? 0)
       toolCommittedChat.delete(ctx.chatId)
     }
     return
@@ -232,7 +237,7 @@ spindle.registerMessageContentProcessor(async (ctx) => {
     : { patches: [], cleanedContent: ctx.content }
 
   if (jsonPatches.length > 0 || hasQueuedUiActions) {
-    await commitTurn(ctx.chatId, ctx.messageId, jsonPatches)
+    await commitTurn(ctx.chatId, ctx.messageId, jsonPatches, ctx.swipeIndex ?? 0)
   }
 
   return hasJsonBlock ? { content: cleanedContent } : undefined
@@ -242,11 +247,52 @@ spindle.registerMessageContentProcessor(async (ctx) => {
 spindle.on('GENERATION_ENDED', async (raw) => {
   const payload = raw as { chatId?: string; messageId?: string; error?: unknown }
   if (payload?.error || !payload?.chatId) return
+  const alreadyCommitted = toolCommittedChat.has(payload.chatId)
   toolCommittedChat.delete(payload.chatId)
+
   const currentState = await bioStore.getState(payload.chatId)
+  if (alreadyCommitted && payload.messageId) {
+    await bioStore.commitState(payload.chatId, currentState, payload.messageId, 0)
+  }
   if (currentState.pendingActions.length === 0) return
 
   await commitTurn(payload.chatId, payload.messageId, [])
+})
+
+// ── Swipe navigation / deletion rollback ────────────────────────────────────
+spindle.on('MESSAGE_SWIPED', async (payload) => {
+  const chatId = payload?.chatId
+  const messageId = payload?.message?.id
+  if (!chatId || !messageId) return
+  if (payload.action === 'navigated' || payload.action === 'deleted') {
+    const activeSwipe = typeof payload.message.swipe_id === 'number' ? payload.message.swipe_id : payload.swipeId
+    const restored = await bioStore.restoreSwipe(chatId, messageId, activeSwipe)
+    if (restored && chatId === bioStore.getActiveChatId()) {
+      spindle.sendToFrontend({ type: 'STATE_UPDATED', state: restored })
+      spindle.log.info(`[Bio-Tracker v2] Restored swipe ${activeSwipe} for message ${messageId}`)
+    }
+  }
+})
+
+// ── Message deletion rollback ───────────────────────────────────────────────
+spindle.on('MESSAGE_DELETED', async (raw) => {
+  const payload = raw as { chatId?: string; messageId?: string; id?: string; message?: { id?: string } }
+  const chatId = payload?.chatId ?? bioStore.getActiveChatId()
+  const messageId = payload?.messageId ?? payload?.id ?? payload?.message?.id
+  if (!chatId || !messageId) return
+  const restored = await bioStore.handleMessageDeleted(chatId, messageId)
+  if (restored && chatId === bioStore.getActiveChatId()) {
+    spindle.sendToFrontend({ type: 'STATE_UPDATED', state: restored })
+    spindle.toast.info('Bio-Tracker rolled back after message delete.')
+  }
+})
+
+// ── Chat fork inheritance ───────────────────────────────────────────────────
+spindle.on('CHAT_FORKED', async (payload) => {
+  const p = payload as { sourceChatId?: string; forkedChatId?: string }
+  if (p?.sourceChatId && p?.forkedChatId) {
+    await bioStore.copyChatState(p.sourceChatId, p.forkedChatId)
+  }
 })
 
 // ── Chat switch ─────────────────────────────────────────────────────────────
