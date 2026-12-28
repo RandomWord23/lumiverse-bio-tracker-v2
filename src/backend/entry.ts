@@ -2,12 +2,14 @@ import { applyPatch, extractJsonPatches, normalizePatch } from './patch.ts'
 import { buildCompactPrompt } from './prompt-builder.ts'
 import { runTick } from './sim/tick.ts'
 import { bioStore } from './store.ts'
+import { computeBellyTelemetry } from '../shared/telemetry.ts'
 import type {
   BioPatch,
   BioSettings,
   FrontendToBackendMessage,
   PatchAction,
   TickEvent,
+  TickResult,
 } from '../shared/schema'
 
 declare const spindle: import('lumiverse-spindle-types').SpindleAPI
@@ -33,7 +35,7 @@ async function commitTurn(
   chatId: string,
   messageId: string | undefined,
   patches: BioPatch[],
-): Promise<void> {
+): Promise<TickResult> {
   const settings = await bioStore.loadSettings()
   let state = await bioStore.getBaselineForMessage(chatId, messageId)
   let latestTime: string | null = null
@@ -57,6 +59,7 @@ async function commitTurn(
       events: result.events,
     })
   }
+  return result
 }
 
 // ── Register LLM tool (`bio_patch`) ─────────────────────────────────────────
@@ -149,17 +152,32 @@ spindle.on('TOOL_INVOCATION', async (payload): Promise<string> => {
   }
 
   const alreadyCalled = toolCommittedChat.has(chatId)
-  await commitTurn(chatId, undefined, [patch])
+  const result = await commitTurn(chatId, undefined, [patch])
   toolCommittedChat.add(chatId)
 
-  const addedSummary = patch.add?.map((a) => `${a.name} (${a.volume}L)`).join(', ')
-  const summary = addedSummary ? `Added: ${addedSummary}.` : 'State updated.'
-  spindle.log.info(`[Bio-Tracker v2] TOOL_INVOCATION committed for ${chatId}: ${summary}`)
+  // Return the post-tick outcomes & current state right inside the tool result
+  // so the LLM narrates THIS turn accurately (no 1-turn lag!).
+  const st = result.state
+  const t = computeBellyTelemetry(st)
+  const preySummary = st.items
+    .filter((i) => i.organ === 'stomach' && i.type === 'Prey')
+    .map((p) => `${p.name}: ${p.lifeState} ${Math.round(p.progress)}%${p.headSubmerged ? ' (head under)' : ''}`)
+    .join('; ')
+  const eventLine =
+    result.events.length > 0 ? `Events: ${result.events.map((e) => e.message).join(' | ')}\n` : ''
+  const nowLine =
+    `Now (${st.time}): Stomach ${t.totalBellyL}/${t.capacityL}L (solid:${t.solidL}L slurry:${t.slurryL}L) | ` +
+    `Acid ${Math.round(st.acid)}% | Indigestion ${Math.round(st.indigestion)}% | ` +
+    `Belly: ${t.shape}, ${t.feel}, ${t.loudnessLabel}` +
+    (preySummary ? ` | Prey: ${preySummary}` : '')
 
-  if (alreadyCalled) {
-    return `${summary} STOP calling bio_patch — you already updated this turn. Write your narrative reply now.`
-  }
-  return `${summary} Do NOT call bio_patch again this turn — write your narrative reply now.`
+  spindle.log.info(`[Bio-Tracker v2] TOOL_INVOCATION committed for ${chatId}: ${nowLine}`)
+
+  const stopRule = alreadyCalled
+    ? 'STOP calling bio_patch — you already updated this turn. Narrate the outcomes above now.'
+    : 'Narrate these updated outcomes accurately. Do NOT call bio_patch again this turn.'
+
+  return `${eventLine}${nowLine}\n${stopRule}`
 })
 
 // ── Pre-generation prompt interceptor ───────────────────────────────────────

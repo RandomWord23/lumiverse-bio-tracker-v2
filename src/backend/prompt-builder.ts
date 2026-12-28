@@ -20,9 +20,9 @@ function formatItem(item: OrganItem, includeAppearance: boolean): string {
   const holdFlag = item.hold ? ' HELD' : ''
   const parts: string[] = [
     `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState} ${Math.round(item.progress)}%`,
-    `${item.entry}/${item.depth} sub:${item.submersion}%${headFlag}${holdFlag}`,
-    `H:${item.zones.head}% T:${item.zones.torso}% L:${item.zones.legs}%`,
-    `stam:${Math.round(item.stamina)}% ${item.willingness}`,
+    `${item.entry}/${item.depth} submersion:${item.submersion}%${headFlag}${holdFlag}`,
+    `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
+    `stamina:${Math.round(item.stamina)}% ${item.willingness}`,
   ]
 
   const profileBits: string[] = []
@@ -54,10 +54,10 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
 
   const charName = state.character.name || 'Character'
   lines.push(
-    `State (${charName}) | Time: ${state.time} | Wt: ${state.character.weightKg.toFixed(1)}kg | Act: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
+    `State (${charName}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
   lines.push(
-    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Ind: ${Math.round(state.indigestion)}% | Suppress: ${state.suppressing ? 'yes' : 'no'}`,
+    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,
   )
   lines.push(`Belly feel: ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`)
   lines.push(`Stomach items: ${formatOrganList(state, 'stomach', settings.includePreyAppearance)}`)

@@ -556,9 +556,9 @@ function formatItem(item, includeAppearance) {
   const holdFlag = item.hold ? " HELD" : "";
   const parts = [
     `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState} ${Math.round(item.progress)}%`,
-    `${item.entry}/${item.depth} sub:${item.submersion}%${headFlag}${holdFlag}`,
-    `H:${item.zones.head}% T:${item.zones.torso}% L:${item.zones.legs}%`,
-    `stam:${Math.round(item.stamina)}% ${item.willingness}`
+    `${item.entry}/${item.depth} submersion:${item.submersion}%${headFlag}${holdFlag}`,
+    `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
+    `stamina:${Math.round(item.stamina)}% ${item.willingness}`
   ];
   const profileBits = [];
   if (item.heightCm) profileBits.push(`${item.heightCm}cm`);
@@ -580,10 +580,10 @@ function buildCompactPrompt(state, settings) {
   const lines = [base_default.trim()];
   const charName = state.character.name || "Character";
   lines.push(
-    `State (${charName}) | Time: ${state.time} | Wt: ${state.character.weightKg.toFixed(1)}kg | Act: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `State (${charName}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
   lines.push(
-    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Ind: ${Math.round(state.indigestion)}% | Suppress: ${state.suppressing ? "yes" : "no"}`
+    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
   );
   lines.push(`Belly feel: ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`);
   lines.push(`Stomach items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
@@ -1321,6 +1321,7 @@ async function commitTurn(chatId, messageId, patches) {
       events: result.events
     });
   }
+  return result;
 }
 spindle.registerTool({
   name: "bio_patch",
@@ -1407,15 +1408,18 @@ spindle.on("TOOL_INVOCATION", async (payload) => {
     return "No valid changes recognized. Do NOT call bio_patch again \u2014 write your narrative reply now.";
   }
   const alreadyCalled = toolCommittedChat.has(chatId);
-  await commitTurn(chatId, void 0, [patch]);
+  const result = await commitTurn(chatId, void 0, [patch]);
   toolCommittedChat.add(chatId);
-  const addedSummary = patch.add?.map((a) => `${a.name} (${a.volume}L)`).join(", ");
-  const summary = addedSummary ? `Added: ${addedSummary}.` : "State updated.";
-  spindle.log.info(`[Bio-Tracker v2] TOOL_INVOCATION committed for ${chatId}: ${summary}`);
-  if (alreadyCalled) {
-    return `${summary} STOP calling bio_patch \u2014 you already updated this turn. Write your narrative reply now.`;
-  }
-  return `${summary} Do NOT call bio_patch again this turn \u2014 write your narrative reply now.`;
+  const st = result.state;
+  const t = computeBellyTelemetry(st);
+  const preySummary = st.items.filter((i) => i.organ === "stomach" && i.type === "Prey").map((p) => `${p.name}: ${p.lifeState} ${Math.round(p.progress)}%${p.headSubmerged ? " (head under)" : ""}`).join("; ");
+  const eventLine = result.events.length > 0 ? `Events: ${result.events.map((e) => e.message).join(" | ")}
+` : "";
+  const nowLine = `Now (${st.time}): Stomach ${t.totalBellyL}/${t.capacityL}L (solid:${t.solidL}L slurry:${t.slurryL}L) | Acid ${Math.round(st.acid)}% | Indigestion ${Math.round(st.indigestion)}% | Belly: ${t.shape}, ${t.feel}, ${t.loudnessLabel}` + (preySummary ? ` | Prey: ${preySummary}` : "");
+  spindle.log.info(`[Bio-Tracker v2] TOOL_INVOCATION committed for ${chatId}: ${nowLine}`);
+  const stopRule = alreadyCalled ? "STOP calling bio_patch \u2014 you already updated this turn. Narrate the outcomes above now." : "Narrate these updated outcomes accurately. Do NOT call bio_patch again this turn.";
+  return `${eventLine}${nowLine}
+${stopRule}`;
 });
 spindle.registerInterceptor(async (messages, context) => {
   const ctx = context;
