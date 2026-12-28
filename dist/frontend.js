@@ -15,6 +15,7 @@ function createDefaultCharacter(name = "") {
     heightCm: 165,
     weightKg: 60,
     breastSize: 2,
+    bustShape: "auto",
     hipSize: 90,
     growthProfile: "balanced",
     metabolismMult: 1
@@ -257,11 +258,29 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 var EU_CUP_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
-function formatEuCup(size) {
+function resolveBustShapeLabel(size, shape = "auto") {
+  if (size < 0.25) return "";
+  if (shape !== "auto") {
+    const map = {
+      perky: "perky",
+      natural: "natural",
+      heavy: "soft / heavy",
+      pendulous: "pendulous"
+    };
+    return map[shape];
+  }
+  if (size < 3.5) return "perky";
+  if (size < 5.5) return "natural";
+  if (size < 7.5) return "soft / heavy";
+  return "pendulous";
+}
+function formatEuCup(size, shape = "auto") {
   const v = Math.max(0, Number.isFinite(size) ? size : 0);
   if (v < 0.25) return { cup: "Flat", cue: "Flat chest", full: "Flat" };
-  if (v < 0.72) return { cup: "AA", cue: "Very small", full: "AA (Very small)" };
-  if (v >= 13.7) return { cup: "Hyper", cue: "Oversized", full: "Hyper (Oversized)" };
+  const shapeLabel = resolveBustShapeLabel(v, shape);
+  const suffixShape = shapeLabel ? `, ${shapeLabel}` : "";
+  if (v < 0.72) return { cup: "AA", cue: `Very small${suffixShape}`, full: `AA (Very small${suffixShape})` };
+  if (v >= 13.7) return { cup: "Hyper", cue: `Oversized${suffixShape}`, full: `Hyper (Oversized${suffixShape})` };
   const nearest = Math.max(1, Math.min(EU_CUP_LETTERS.length, Math.round(v)));
   const letter = EU_CUP_LETTERS[nearest - 1];
   const diff = v - nearest;
@@ -276,7 +295,8 @@ function formatEuCup(size) {
   else if (nearest === 6) cue = "Very large / busty";
   else if (nearest === 7) cue = "Huge / cantaloupe-sized";
   else if (nearest <= 10) cue = "Massive / melon-sized";
-  return { cup, cue, full: `${cup} (${cue})` };
+  const fullCue = `${cue}${suffixShape}`;
+  return { cup, cue: fullCue, full: `${cup} (${fullCue})` };
 }
 
 // src/shared/skin-tones.ts
@@ -2866,8 +2886,8 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
           ]),
           h("div", { className: "bt2-stat-tile" }, [
             h("div", { className: "bt2-stat-label", text: "Bust (EU)" }),
-            h("div", { className: "bt2-stat-value", text: formatEuCup(c.breastSize).cup }),
-            h("div", { className: "bt2-empty", text: formatEuCup(c.breastSize).cue })
+            h("div", { className: "bt2-stat-value", text: formatEuCup(c.breastSize, c.bustShape).cup }),
+            h("div", { className: "bt2-empty", text: formatEuCup(c.breastSize, c.bustShape).cue })
           ])
         ]),
         progressBar(
@@ -2975,22 +2995,39 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
           statTileInput("Weight (kg)", c.weightKg, 0.5, (weightKg) => updateChar({ weightKg: Math.max(1, weightKg) })),
           statTileInput("Hips (cm)", c.hipSize, 0.5, (hipSize) => updateChar({ hipSize })),
           statTileInput(
-            `Bust (${formatEuCup(c.breastSize).cup})`,
+            `Bust (${formatEuCup(c.breastSize, c.bustShape).cup})`,
             c.breastSize,
             0.25,
             (breastSize) => updateChar({ breastSize: Math.max(0, breastSize) })
           )
         ]),
-        segmentedControl(
-          [
-            { value: "balanced", label: "Balanced" },
-            { value: "pear", label: "Pear" },
-            { value: "bust", label: "Bust" },
-            { value: "all-around", label: "All" }
-          ],
-          c.growthProfile ?? "balanced",
-          (growthProfile) => updateChar({ growthProfile })
-        ),
+        h("div", { className: "bt2-mini-field" }, [
+          h("span", { text: "Bust Shape / Sag" }),
+          segmentedControl(
+            [
+              { value: "auto", label: "Auto" },
+              { value: "perky", label: "Perky" },
+              { value: "natural", label: "Natural" },
+              { value: "heavy", label: "Heavy" },
+              { value: "pendulous", label: "Pendulous" }
+            ],
+            c.bustShape ?? "auto",
+            (bustShape) => updateChar({ bustShape })
+          )
+        ]),
+        h("div", { className: "bt2-mini-field" }, [
+          h("span", { text: "Growth Profile" }),
+          segmentedControl(
+            [
+              { value: "balanced", label: "Balanced" },
+              { value: "pear", label: "Pear" },
+              { value: "bust", label: "Bust" },
+              { value: "all-around", label: "All" }
+            ],
+            c.growthProfile ?? "balanced",
+            (growthProfile) => updateChar({ growthProfile })
+          )
+        ]),
         numberRow(
           "Stomach ratio (\xD7 weight)",
           state.capacityRatio,

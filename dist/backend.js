@@ -15,6 +15,7 @@ function createDefaultCharacter(name = "") {
     heightCm: 165,
     weightKg: 60,
     breastSize: 2,
+    bustShape: "auto",
     hipSize: 90,
     growthProfile: "balanced",
     metabolismMult: 1
@@ -312,11 +313,29 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 var EU_CUP_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
-function formatEuCup(size) {
+function resolveBustShapeLabel(size, shape = "auto") {
+  if (size < 0.25) return "";
+  if (shape !== "auto") {
+    const map = {
+      perky: "perky",
+      natural: "natural",
+      heavy: "soft / heavy",
+      pendulous: "pendulous"
+    };
+    return map[shape];
+  }
+  if (size < 3.5) return "perky";
+  if (size < 5.5) return "natural";
+  if (size < 7.5) return "soft / heavy";
+  return "pendulous";
+}
+function formatEuCup(size, shape = "auto") {
   const v = Math.max(0, Number.isFinite(size) ? size : 0);
   if (v < 0.25) return { cup: "Flat", cue: "Flat chest", full: "Flat" };
-  if (v < 0.72) return { cup: "AA", cue: "Very small", full: "AA (Very small)" };
-  if (v >= 13.7) return { cup: "Hyper", cue: "Oversized", full: "Hyper (Oversized)" };
+  const shapeLabel = resolveBustShapeLabel(v, shape);
+  const suffixShape = shapeLabel ? `, ${shapeLabel}` : "";
+  if (v < 0.72) return { cup: "AA", cue: `Very small${suffixShape}`, full: `AA (Very small${suffixShape})` };
+  if (v >= 13.7) return { cup: "Hyper", cue: `Oversized${suffixShape}`, full: `Hyper (Oversized${suffixShape})` };
   const nearest = Math.max(1, Math.min(EU_CUP_LETTERS.length, Math.round(v)));
   const letter = EU_CUP_LETTERS[nearest - 1];
   const diff = v - nearest;
@@ -331,7 +350,8 @@ function formatEuCup(size) {
   else if (nearest === 6) cue = "Very large / busty";
   else if (nearest === 7) cue = "Huge / cantaloupe-sized";
   else if (nearest <= 10) cue = "Massive / melon-sized";
-  return { cup, cue, full: `${cup} (${cue})` };
+  const fullCue = `${cue}${suffixShape}`;
+  return { cup, cue: fullCue, full: `${cup} (${fullCue})` };
 }
 
 // src/backend/patch.ts
@@ -901,7 +921,7 @@ function buildCompactPrompt(state, settings) {
   const lines = [base_default.trim()];
   const charName = state.character.name || "Character";
   const speciesStr = state.character.species ? ` ${state.character.species}` : "";
-  const bustLabel = formatEuCup(state.character.breastSize).full;
+  const bustLabel = formatEuCup(state.character.breastSize, state.character.bustShape).full;
   lines.push(
     `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );

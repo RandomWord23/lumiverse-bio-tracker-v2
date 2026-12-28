@@ -1,7 +1,7 @@
 import { formatEuCup, getStomachCapacity, removeNpcActor } from '../../shared/defaults.ts'
 import { SKIN_TONE_PRESETS } from '../../shared/skin-tones.ts'
 import { computeBellyTelemetry } from '../../shared/telemetry.ts'
-import type { BioSettings, BioState, GrowthProfile, SkinTonePreset } from '../../shared/schema'
+import type { BioSettings, BioState, BustShape, GrowthProfile, SkinTonePreset } from '../../shared/schema'
 import { h, numberRow, progressBar, segmentedControl, statTileInput, switchRow } from '../components'
 
 let isEditingChar = false
@@ -103,8 +103,8 @@ export function renderCharacterTab(
           ]),
           h('div', { className: 'bt2-stat-tile' }, [
             h('div', { className: 'bt2-stat-label', text: 'Bust (EU)' }),
-            h('div', { className: 'bt2-stat-value', text: formatEuCup(c.breastSize).cup }),
-            h('div', { className: 'bt2-empty', text: formatEuCup(c.breastSize).cue }),
+            h('div', { className: 'bt2-stat-value', text: formatEuCup(c.breastSize, c.bustShape).cup }),
+            h('div', { className: 'bt2-empty', text: formatEuCup(c.breastSize, c.bustShape).cue }),
           ]),
         ]),
         progressBar(
@@ -217,20 +217,37 @@ export function renderCharacterTab(
           statTileInput('Height (cm)', c.heightCm, 1, (heightCm) => updateChar({ heightCm })),
           statTileInput('Weight (kg)', c.weightKg, 0.5, (weightKg) => updateChar({ weightKg: Math.max(1, weightKg) })),
           statTileInput('Hips (cm)', c.hipSize, 0.5, (hipSize) => updateChar({ hipSize })),
-          statTileInput(`Bust (${formatEuCup(c.breastSize).cup})`, c.breastSize, 0.25, (breastSize) =>
+          statTileInput(`Bust (${formatEuCup(c.breastSize, c.bustShape).cup})`, c.breastSize, 0.25, (breastSize) =>
             updateChar({ breastSize: Math.max(0, breastSize) }),
           ),
         ]),
-        segmentedControl<GrowthProfile>(
-          [
-            { value: 'balanced', label: 'Balanced' },
-            { value: 'pear', label: 'Pear' },
-            { value: 'bust', label: 'Bust' },
-            { value: 'all-around', label: 'All' },
-          ],
-          c.growthProfile ?? 'balanced',
-          (growthProfile) => updateChar({ growthProfile }),
-        ),
+        h('div', { className: 'bt2-mini-field' }, [
+          h('span', { text: 'Bust Shape / Sag' }),
+          segmentedControl<BustShape>(
+            [
+              { value: 'auto', label: 'Auto' },
+              { value: 'perky', label: 'Perky' },
+              { value: 'natural', label: 'Natural' },
+              { value: 'heavy', label: 'Heavy' },
+              { value: 'pendulous', label: 'Pendulous' },
+            ],
+            c.bustShape ?? 'auto',
+            (bustShape) => updateChar({ bustShape }),
+          ),
+        ]),
+        h('div', { className: 'bt2-mini-field' }, [
+          h('span', { text: 'Growth Profile' }),
+          segmentedControl<GrowthProfile>(
+            [
+              { value: 'balanced', label: 'Balanced' },
+              { value: 'pear', label: 'Pear' },
+              { value: 'bust', label: 'Bust' },
+              { value: 'all-around', label: 'All' },
+            ],
+            c.growthProfile ?? 'balanced',
+            (growthProfile) => updateChar({ growthProfile }),
+          ),
+        ]),
         numberRow('Stomach ratio (× weight)', state.capacityRatio, 0.1, (v) =>
           onSaveState({ ...state, capacityRatio: Math.max(0.1, v) }),
         ),

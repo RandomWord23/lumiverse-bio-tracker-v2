@@ -1,4 +1,4 @@
-import type { ActorSlot, BioSettings, BioState, CharacterStats, GearItem, OrganItem } from './schema'
+import type { ActorSlot, BioSettings, BioState, BustShape, CharacterStats, GearItem, OrganItem } from './schema'
 
 export function createDefaultCharacter(name = ''): CharacterStats {
   return {
@@ -16,6 +16,7 @@ export function createDefaultCharacter(name = ''): CharacterStats {
     heightCm: 165,
     weightKg: 60,
     breastSize: 2,
+    bustShape: 'auto',
     hipSize: 90,
     growthProfile: 'balanced',
     metabolismMult: 1.0,
@@ -375,15 +376,34 @@ export function clamp(val: number, min: number, max: number): number {
 
 const EU_CUP_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'] as const
 
+export function resolveBustShapeLabel(size: number, shape: BustShape = 'auto'): string {
+  if (size < 0.25) return ''
+  if (shape !== 'auto') {
+    const map: Record<Exclude<BustShape, 'auto'>, string> = {
+      perky: 'perky',
+      natural: 'natural',
+      heavy: 'soft / heavy',
+      pendulous: 'pendulous',
+    }
+    return map[shape]
+  }
+  if (size < 3.5) return 'perky'
+  if (size < 5.5) return 'natural'
+  if (size < 7.5) return 'soft / heavy'
+  return 'pendulous'
+}
+
 /**
  * Formats numeric `breastSize` (0 = Flat, 0.5 = AA, 1 = A, 2 = B, ...) into an
  * EU cup label with `-` / `+` sub-steps and a concrete visual cue.
  */
-export function formatEuCup(size: number): { cup: string; cue: string; full: string } {
+export function formatEuCup(size: number, shape: BustShape = 'auto'): { cup: string; cue: string; full: string } {
   const v = Math.max(0, Number.isFinite(size) ? size : 0)
   if (v < 0.25) return { cup: 'Flat', cue: 'Flat chest', full: 'Flat' }
-  if (v < 0.72) return { cup: 'AA', cue: 'Very small', full: 'AA (Very small)' }
-  if (v >= 13.7) return { cup: 'Hyper', cue: 'Oversized', full: 'Hyper (Oversized)' }
+  const shapeLabel = resolveBustShapeLabel(v, shape)
+  const suffixShape = shapeLabel ? `, ${shapeLabel}` : ''
+  if (v < 0.72) return { cup: 'AA', cue: `Very small${suffixShape}`, full: `AA (Very small${suffixShape})` }
+  if (v >= 13.7) return { cup: 'Hyper', cue: `Oversized${suffixShape}`, full: `Hyper (Oversized${suffixShape})` }
 
   const nearest = Math.max(1, Math.min(EU_CUP_LETTERS.length, Math.round(v)))
   const letter = EU_CUP_LETTERS[nearest - 1]
@@ -401,5 +421,6 @@ export function formatEuCup(size: number): { cup: string; cue: string; full: str
   else if (nearest === 7) cue = 'Huge / cantaloupe-sized'
   else if (nearest <= 10) cue = 'Massive / melon-sized'
 
-  return { cup, cue, full: `${cup} (${cue})` }
+  const fullCue = `${cue}${suffixShape}`
+  return { cup, cue: fullCue, full: `${cup} (${fullCue})` }
 }

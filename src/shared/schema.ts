@@ -51,6 +51,7 @@ export type SkinTonePreset =
   | 'custom'
 
 export type GrowthProfile = 'balanced' | 'pear' | 'bust' | 'all-around'
+export type BustShape = 'auto' | 'perky' | 'natural' | 'heavy' | 'pendulous'
 
 export interface CharacterStats {
   name: string
@@ -68,6 +69,7 @@ export interface CharacterStats {
   heightCm: number
   weightKg: number
   breastSize: number
+  bustShape: BustShape
   hipSize: number
   growthProfile: GrowthProfile
   /** Per-character digestion speed multiplier (default 1.0). */

@@ -66,7 +66,7 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
 
   const charName = state.character.name || 'Character'
   const speciesStr = state.character.species ? ` ${state.character.species}` : ''
-  const bustLabel = formatEuCup(state.character.breastSize).full
+  const bustLabel = formatEuCup(state.character.breastSize, state.character.bustShape).full
   lines.push(
     `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
