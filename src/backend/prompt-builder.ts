@@ -107,6 +107,28 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     )
   }
 
+  // Compact lines ONLY for enabled & active NSFW modules (0 tokens when off!)
+  const nsfwBits: string[] = []
+  if (settings.arousalEngine && (state.arousal > 0 || state.edgeLock)) {
+    nsfwBits.push(
+      `Arousal:${state.arousal}%${state.edgeLock ? ' [EDGE LOCK — do NOT climax yet]' : ''}`,
+    )
+  }
+  if (settings.pregnancyEngine && state.pregnant) {
+    nsfwBits.push(`Pregnant(${state.pregCount}): ${Math.round(state.pregProgress)}% term (${state.pregFluidL.toFixed(1)}L)`)
+  }
+  if (settings.ovipositionEngine && state.eggs && state.eggs.count > 0) {
+    nsfwBits.push(`Eggs: ${state.eggs.count}×${state.eggs.unitVolumeL}L (${state.eggs.shell}, ${Math.round(state.eggs.incubatingPct)}%)`)
+  }
+  if (settings.inflationEngine && (state.inflateGasL > 0 || state.inflateLiquidL > 0)) {
+    nsfwBits.push(
+      `Inflation: gas:${state.inflateGasL.toFixed(1)}L liq:${state.inflateLiquidL.toFixed(1)}L pressure:${state.inflatePressure}%${state.anatomy.plugged ? ' PLUGGED' : ''}`,
+    )
+  }
+  if (nsfwBits.length > 0) {
+    lines.push(nsfwBits.join(' | '))
+  }
+
   // Compact 1-line summaries ONLY for other in-scene NPCs (0 tokens for off-screen NPCs!)
   const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene)
   if (otherNpcs.length > 0) {

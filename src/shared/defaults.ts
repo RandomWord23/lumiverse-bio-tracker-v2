@@ -1,4 +1,29 @@
-import type { ActorSlot, BioSettings, BioState, BustShape, CharacterStats, GearItem, OrganItem } from './schema'
+import type {
+  ActorSlot,
+  AnatomyState,
+  BioSettings,
+  BioState,
+  BustShape,
+  CharacterStats,
+  GearItem,
+  OrganItem,
+} from './schema'
+
+export function createDefaultAnatomy(): AnatomyState {
+  return {
+    bustFlush: false,
+    bustMilk: false,
+    assSpread: true,
+    assSlapped: false,
+    assSlick: false,
+    assCream: false,
+    pussyState: 'calm',
+    wombState: 'empty',
+    shaftAngle: 'up',
+    mouthState: 'parted',
+    plugged: false,
+  }
+}
 
 export function createDefaultCharacter(name = ''): CharacterStats {
   return {
@@ -57,6 +82,19 @@ export function createDefaultActor(id: string, role: 'player' | 'npc', name = ''
     ballsFluidL: 0,
     totalDigestedVol: 0,
     items: [],
+    arousal: 0,
+    sensitivity: 1.0,
+    edgeLock: false,
+    climaxCount: 0,
+    pregnant: false,
+    pregCount: 1,
+    pregProgress: 0,
+    pregFluidL: 0,
+    eggs: null,
+    inflateGasL: 0,
+    inflateLiquidL: 0,
+    inflatePressure: 0,
+    anatomy: createDefaultAnatomy(),
   }
 }
 
@@ -75,6 +113,8 @@ export function cloneActor(a: ActorSlot): ActorSlot {
     })),
     colonRemains: a.colonRemains.map((r) => ({ ...r })),
     colonGear: a.colonGear.map((g) => ({ ...g })),
+    eggs: a.eggs ? { ...a.eggs } : null,
+    anatomy: a.anatomy ? { ...a.anatomy } : createDefaultAnatomy(),
   }
 }
 
@@ -86,6 +126,11 @@ export function createDefaultSettings(): BioSettings {
     nutrientAbsorption: true,
     unbirthEngine: false,
     cockVoreEngine: false,
+    arousalEngine: true,
+    pregnancyEngine: false,
+    ovipositionEngine: false,
+    inflationEngine: false,
+    wasteEngine: false,
     massRetentionPct: 5,
     emptyingRatePct: 15,
     digestionSpeed: 1.0,
@@ -142,6 +187,19 @@ function extractActorFields(a: ActorSlot) {
     wombCapacity: a.wombCapacity,
     ballsCapacity: a.ballsCapacity,
     ballsFluidL: a.ballsFluidL,
+    arousal: a.arousal,
+    sensitivity: a.sensitivity,
+    edgeLock: a.edgeLock,
+    climaxCount: a.climaxCount,
+    pregnant: a.pregnant,
+    pregCount: a.pregCount,
+    pregProgress: a.pregProgress,
+    pregFluidL: a.pregFluidL,
+    eggs: a.eggs ? { ...a.eggs } : null,
+    inflateGasL: a.inflateGasL,
+    inflateLiquidL: a.inflateLiquidL,
+    inflatePressure: a.inflatePressure,
+    anatomy: a.anatomy ? { ...a.anatomy } : createDefaultAnatomy(),
     totalDigestedVol: a.totalDigestedVol,
     items: a.items.map((item) => ({
       ...item,
@@ -180,6 +238,19 @@ export function syncActiveActorToRoster(state: BioState): BioState {
       wombCapacity: next.wombCapacity,
       ballsCapacity: next.ballsCapacity,
       ballsFluidL: next.ballsFluidL,
+      arousal: next.arousal,
+      sensitivity: next.sensitivity,
+      edgeLock: next.edgeLock,
+      climaxCount: next.climaxCount,
+      pregnant: next.pregnant,
+      pregCount: next.pregCount,
+      pregProgress: next.pregProgress,
+      pregFluidL: next.pregFluidL,
+      eggs: next.eggs ? { ...next.eggs } : null,
+      inflateGasL: next.inflateGasL,
+      inflateLiquidL: next.inflateLiquidL,
+      inflatePressure: next.inflatePressure,
+      anatomy: next.anatomy ? { ...next.anatomy } : createDefaultAnatomy(),
       totalDigestedVol: next.totalDigestedVol,
       items: next.items,
     }),
@@ -282,6 +353,19 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
         : [],
       colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
       colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : [],
+      arousal: typeof a.arousal === 'number' ? a.arousal : 0,
+      sensitivity: typeof a.sensitivity === 'number' ? a.sensitivity : 1.0,
+      edgeLock: Boolean(a.edgeLock),
+      climaxCount: typeof a.climaxCount === 'number' ? a.climaxCount : 0,
+      pregnant: Boolean(a.pregnant),
+      pregCount: typeof a.pregCount === 'number' ? a.pregCount : 1,
+      pregProgress: typeof a.pregProgress === 'number' ? a.pregProgress : 0,
+      pregFluidL: typeof a.pregFluidL === 'number' ? a.pregFluidL : 0,
+      eggs: a.eggs ? { ...a.eggs } : null,
+      inflateGasL: typeof a.inflateGasL === 'number' ? a.inflateGasL : 0,
+      inflateLiquidL: typeof a.inflateLiquidL === 'number' ? a.inflateLiquidL : 0,
+      inflatePressure: typeof a.inflatePressure === 'number' ? a.inflatePressure : 0,
+      anatomy: { ...createDefaultAnatomy(), ...(a.anatomy ?? {}) },
     }))
   } else {
     // Migrate single-character state seamlessly into actors[0]
@@ -324,6 +408,7 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
     smallIntestineGear,
     colonRemains,
     colonGear,
+    anatomy: { ...createDefaultAnatomy(), ...(raw.anatomy ?? {}) },
     pendingActions: Array.isArray(raw.pendingActions) ? raw.pendingActions.map((a) => ({ ...a })) : [],
     recentEvents: Array.isArray(raw.recentEvents) ? [...raw.recentEvents] : [],
   }
@@ -358,6 +443,8 @@ export function cloneState(state: BioState): BioState {
     })),
     colonRemains: state.colonRemains.map((r) => ({ ...r })),
     colonGear: state.colonGear.map((g) => ({ ...g })),
+    eggs: state.eggs ? { ...state.eggs } : null,
+    anatomy: state.anatomy ? { ...state.anatomy } : createDefaultAnatomy(),
     pendingActions: state.pendingActions.map((a) => ({ ...a })),
     recentEvents: [...state.recentEvents],
   }

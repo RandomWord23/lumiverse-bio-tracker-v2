@@ -2,6 +2,7 @@ import { clockDelta, cloneState, switchActiveActor, syncActiveActorToRoster } fr
 import type { BioSettings, BioState, PatchAction, TickEvent, TickResult } from '../../shared/schema'
 import { runActions } from './actions.ts'
 import { runGiPipeline, updateSubmersion } from './digestion.ts'
+import { runNsfwModules } from './nsfw.ts'
 import { runExtraOrgans } from './organs.ts'
 import { runStruggleAndVitality } from './struggle.ts'
 
@@ -20,6 +21,15 @@ function tickSingleActive(
     }
     if (settings.struggleEngine) {
       events.push(...runStruggleAndVitality(state, elapsedHours))
+    }
+    if (
+      settings.arousalEngine ||
+      settings.pregnancyEngine ||
+      settings.ovipositionEngine ||
+      settings.inflationEngine ||
+      settings.wasteEngine
+    ) {
+      events.push(...runNsfwModules(state, settings, elapsedHours))
     }
   } else {
     updateSubmersion(state)

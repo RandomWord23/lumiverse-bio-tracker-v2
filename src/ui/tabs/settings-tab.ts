@@ -81,6 +81,21 @@ export function renderSettingsTab(
       switchRow('Cock Vore (Balls)', settings.cockVoreEngine, (v) =>
         onSaveSettings({ ...settings, cockVoreEngine: v }),
       ),
+      switchRow('Arousal & Edging', Boolean(settings.arousalEngine), (arousalEngine) =>
+        onSaveSettings({ ...settings, arousalEngine }),
+      ),
+      switchRow('Pregnancy', Boolean(settings.pregnancyEngine), (pregnancyEngine) =>
+        onSaveSettings({ ...settings, pregnancyEngine }),
+      ),
+      switchRow('Oviposition (Eggs)', Boolean(settings.ovipositionEngine), (ovipositionEngine) =>
+        onSaveSettings({ ...settings, ovipositionEngine }),
+      ),
+      switchRow('Inflation (Gas/Liquid)', Boolean(settings.inflationEngine), (inflationEngine) =>
+        onSaveSettings({ ...settings, inflationEngine }),
+      ),
+      switchRow('Waste / Colon Urgency', Boolean(settings.wasteEngine), (wasteEngine) =>
+        onSaveSettings({ ...settings, wasteEngine }),
+      ),
     ]),
   )
 

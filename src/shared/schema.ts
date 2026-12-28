@@ -114,6 +114,29 @@ export interface ActorSlot {
   ballsFluidL: number
   totalDigestedVol: number
   items: OrganItem[]
+
+  // Arousal & Edging
+  arousal: number
+  sensitivity: number
+  edgeLock: boolean
+  climaxCount: number
+
+  // Pregnancy
+  pregnant: boolean
+  pregCount: number
+  pregProgress: number
+  pregFluidL: number
+
+  // Oviposition
+  eggs: EggClutch | null
+
+  // Inflation
+  inflateGasL: number
+  inflateLiquidL: number
+  inflatePressure: number
+
+  // Live Anatomy Viewer states
+  anatomy: AnatomyState
 }
 
 export interface PreyZones {
@@ -181,6 +204,33 @@ export interface ColonRemains {
   volume: number
 }
 
+export type EggShell = 'soft-gel' | 'leathery' | 'hard'
+export type MouthViewState = 'closed' | 'parted' | 'tongue-out' | 'wide-open' | 'cum-filled'
+export type PussyViewState = 'calm' | 'aroused' | 'soaked' | 'creampied'
+export type WombViewState = 'empty' | 'ovulating' | 'entering' | 'flooding' | 'bloated'
+export type ShaftViewAngle = 'up' | 'down' | 'side'
+
+export interface EggClutch {
+  count: number
+  unitVolumeL: number
+  shell: EggShell
+  incubatingPct: number
+}
+
+export interface AnatomyState {
+  bustFlush: boolean
+  bustMilk: boolean
+  assSpread: boolean
+  assSlapped: boolean
+  assSlick: boolean
+  assCream: boolean
+  pussyState: PussyViewState
+  wombState: WombViewState
+  shaftAngle: ShaftViewAngle
+  mouthState: MouthViewState
+  plugged: boolean
+}
+
 export interface BioSettings {
   protocol: ProtocolMode
   digestionEngine: boolean
@@ -188,6 +238,11 @@ export interface BioSettings {
   nutrientAbsorption: boolean
   unbirthEngine: boolean
   cockVoreEngine: boolean
+  arousalEngine: boolean
+  pregnancyEngine: boolean
+  ovipositionEngine: boolean
+  inflationEngine: boolean
+  wasteEngine: boolean
   /** Percentage of absorbed slurry retained as permanent body mass (default 5%). */
   massRetentionPct: number
   /** Percentage of stomach capacity drained into small intestine per hour (default 15%). */
@@ -250,10 +305,33 @@ export interface BioState {
   colonRemains: ColonRemains[]
   colonGear: GearItem[]
 
-  // ── Optional Extra Organs ──
+  // ── Optional Extra Organs & NSFW Modules ──
   wombCapacity: number
   ballsCapacity: number
   ballsFluidL: number
+
+  // Arousal & Edging
+  arousal: number
+  sensitivity: number
+  edgeLock: boolean
+  climaxCount: number
+
+  // Pregnancy
+  pregnant: boolean
+  pregCount: number
+  pregProgress: number
+  pregFluidL: number
+
+  // Oviposition
+  eggs: EggClutch | null
+
+  // Inflation
+  inflateGasL: number
+  inflateLiquidL: number
+  inflatePressure: number
+
+  // Live Anatomy Viewer states
+  anatomy: AnatomyState
 
   /** Cumulative absorbed volume in liters. */
   totalDigestedVol: number

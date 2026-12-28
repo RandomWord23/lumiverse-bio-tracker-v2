@@ -17,11 +17,12 @@ import type {
 import { h } from './components'
 import { bioStyles } from './styles'
 import { renderBellyTab } from './tabs/belly-tab'
+import { renderBodyTab } from './tabs/body-tab'
 import { renderCharacterTab } from './tabs/character-tab'
 import { renderContentsTab } from './tabs/contents-tab'
 import { renderSettingsTab } from './tabs/settings-tab'
 
-type TabId = 'belly' | 'contents' | 'character' | 'settings'
+type TabId = 'belly' | 'contents' | 'body' | 'character' | 'settings'
 
 export function setup(ctx: SpindleFrontendContext) {
   const removeStyle = ctx.dom.addStyle(bioStyles)
@@ -54,6 +55,7 @@ export function setup(ctx: SpindleFrontendContext) {
   const tabDefs: { id: TabId; label: string }[] = [
     { id: 'belly', label: 'Belly' },
     { id: 'contents', label: 'Contents' },
+    { id: 'body', label: 'Body' },
     { id: 'character', label: 'Character' },
     { id: 'settings', label: 'Settings' },
   ]
@@ -172,6 +174,8 @@ export function setup(ctx: SpindleFrontendContext) {
       nextBody = renderBellyTab(state, settings, saveState, render)
     } else if (activeTab === 'contents') {
       nextBody = renderContentsTab(state, settings, saveState, render)
+    } else if (activeTab === 'body') {
+      nextBody = renderBodyTab(state, settings, saveState, render)
     } else if (activeTab === 'character') {
       nextBody = renderCharacterTab(state, settings, saveState, render)
     } else {

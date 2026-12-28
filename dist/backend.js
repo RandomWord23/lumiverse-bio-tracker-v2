@@ -1,4 +1,19 @@
 // src/shared/defaults.ts
+function createDefaultAnatomy() {
+  return {
+    bustFlush: false,
+    bustMilk: false,
+    assSpread: true,
+    assSlapped: false,
+    assSlick: false,
+    assCream: false,
+    pussyState: "calm",
+    wombState: "empty",
+    shaftAngle: "up",
+    mouthState: "parted",
+    plugged: false
+  };
+}
 function createDefaultCharacter(name = "") {
   return {
     name,
@@ -54,7 +69,20 @@ function createDefaultActor(id, role, name = "") {
     ballsCapacity: 30,
     ballsFluidL: 0,
     totalDigestedVol: 0,
-    items: []
+    items: [],
+    arousal: 0,
+    sensitivity: 1,
+    edgeLock: false,
+    climaxCount: 0,
+    pregnant: false,
+    pregCount: 1,
+    pregProgress: 0,
+    pregFluidL: 0,
+    eggs: null,
+    inflateGasL: 0,
+    inflateLiquidL: 0,
+    inflatePressure: 0,
+    anatomy: createDefaultAnatomy()
   };
 }
 function cloneActor(a) {
@@ -71,7 +99,9 @@ function cloneActor(a) {
       item: { ...t.item }
     })),
     colonRemains: a.colonRemains.map((r) => ({ ...r })),
-    colonGear: a.colonGear.map((g) => ({ ...g }))
+    colonGear: a.colonGear.map((g) => ({ ...g })),
+    eggs: a.eggs ? { ...a.eggs } : null,
+    anatomy: a.anatomy ? { ...a.anatomy } : createDefaultAnatomy()
   };
 }
 function createDefaultSettings() {
@@ -82,6 +112,11 @@ function createDefaultSettings() {
     nutrientAbsorption: true,
     unbirthEngine: false,
     cockVoreEngine: false,
+    arousalEngine: true,
+    pregnancyEngine: false,
+    ovipositionEngine: false,
+    inflationEngine: false,
+    wasteEngine: false,
     massRetentionPct: 5,
     emptyingRatePct: 15,
     digestionSpeed: 1,
@@ -136,6 +171,19 @@ function extractActorFields(a) {
     wombCapacity: a.wombCapacity,
     ballsCapacity: a.ballsCapacity,
     ballsFluidL: a.ballsFluidL,
+    arousal: a.arousal,
+    sensitivity: a.sensitivity,
+    edgeLock: a.edgeLock,
+    climaxCount: a.climaxCount,
+    pregnant: a.pregnant,
+    pregCount: a.pregCount,
+    pregProgress: a.pregProgress,
+    pregFluidL: a.pregFluidL,
+    eggs: a.eggs ? { ...a.eggs } : null,
+    inflateGasL: a.inflateGasL,
+    inflateLiquidL: a.inflateLiquidL,
+    inflatePressure: a.inflatePressure,
+    anatomy: a.anatomy ? { ...a.anatomy } : createDefaultAnatomy(),
     totalDigestedVol: a.totalDigestedVol,
     items: a.items.map((item) => ({
       ...item,
@@ -172,6 +220,19 @@ function syncActiveActorToRoster(state) {
       wombCapacity: next.wombCapacity,
       ballsCapacity: next.ballsCapacity,
       ballsFluidL: next.ballsFluidL,
+      arousal: next.arousal,
+      sensitivity: next.sensitivity,
+      edgeLock: next.edgeLock,
+      climaxCount: next.climaxCount,
+      pregnant: next.pregnant,
+      pregCount: next.pregCount,
+      pregProgress: next.pregProgress,
+      pregFluidL: next.pregFluidL,
+      eggs: next.eggs ? { ...next.eggs } : null,
+      inflateGasL: next.inflateGasL,
+      inflateLiquidL: next.inflateLiquidL,
+      inflatePressure: next.inflatePressure,
+      anatomy: next.anatomy ? { ...next.anatomy } : createDefaultAnatomy(),
       totalDigestedVol: next.totalDigestedVol,
       items: next.items
     })
@@ -246,7 +307,20 @@ function hydrateState(raw) {
       items: hydrateItems(a.items),
       smallIntestineGear: Array.isArray(a.smallIntestineGear) ? a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [],
       colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
-      colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : []
+      colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : [],
+      arousal: typeof a.arousal === "number" ? a.arousal : 0,
+      sensitivity: typeof a.sensitivity === "number" ? a.sensitivity : 1,
+      edgeLock: Boolean(a.edgeLock),
+      climaxCount: typeof a.climaxCount === "number" ? a.climaxCount : 0,
+      pregnant: Boolean(a.pregnant),
+      pregCount: typeof a.pregCount === "number" ? a.pregCount : 1,
+      pregProgress: typeof a.pregProgress === "number" ? a.pregProgress : 0,
+      pregFluidL: typeof a.pregFluidL === "number" ? a.pregFluidL : 0,
+      eggs: a.eggs ? { ...a.eggs } : null,
+      inflateGasL: typeof a.inflateGasL === "number" ? a.inflateGasL : 0,
+      inflateLiquidL: typeof a.inflateLiquidL === "number" ? a.inflateLiquidL : 0,
+      inflatePressure: typeof a.inflatePressure === "number" ? a.inflatePressure : 0,
+      anatomy: { ...createDefaultAnatomy(), ...a.anatomy ?? {} }
     }));
   } else {
     actors = [
@@ -287,6 +361,7 @@ function hydrateState(raw) {
     smallIntestineGear,
     colonRemains,
     colonGear,
+    anatomy: { ...createDefaultAnatomy(), ...raw.anatomy ?? {} },
     pendingActions: Array.isArray(raw.pendingActions) ? raw.pendingActions.map((a) => ({ ...a })) : [],
     recentEvents: Array.isArray(raw.recentEvents) ? [...raw.recentEvents] : []
   };
@@ -308,6 +383,8 @@ function cloneState(state) {
     })),
     colonRemains: state.colonRemains.map((r) => ({ ...r })),
     colonGear: state.colonGear.map((g) => ({ ...g })),
+    eggs: state.eggs ? { ...state.eggs } : null,
+    anatomy: state.anatomy ? { ...state.anatomy } : createDefaultAnatomy(),
     pendingActions: state.pendingActions.map((a) => ({ ...a })),
     recentEvents: [...state.recentEvents]
   };
@@ -1031,6 +1108,26 @@ function buildCompactPrompt(state, settings) {
       `Balls (cap ${state.ballsCapacity}L, fluid ${state.ballsFluidL.toFixed(1)}L): ${formatOrganList(state, "balls", settings.includePreyAppearance)}`
     );
   }
+  const nsfwBits = [];
+  if (settings.arousalEngine && (state.arousal > 0 || state.edgeLock)) {
+    nsfwBits.push(
+      `Arousal:${state.arousal}%${state.edgeLock ? " [EDGE LOCK \u2014 do NOT climax yet]" : ""}`
+    );
+  }
+  if (settings.pregnancyEngine && state.pregnant) {
+    nsfwBits.push(`Pregnant(${state.pregCount}): ${Math.round(state.pregProgress)}% term (${state.pregFluidL.toFixed(1)}L)`);
+  }
+  if (settings.ovipositionEngine && state.eggs && state.eggs.count > 0) {
+    nsfwBits.push(`Eggs: ${state.eggs.count}\xD7${state.eggs.unitVolumeL}L (${state.eggs.shell}, ${Math.round(state.eggs.incubatingPct)}%)`);
+  }
+  if (settings.inflationEngine && (state.inflateGasL > 0 || state.inflateLiquidL > 0)) {
+    nsfwBits.push(
+      `Inflation: gas:${state.inflateGasL.toFixed(1)}L liq:${state.inflateLiquidL.toFixed(1)}L pressure:${state.inflatePressure}%${state.anatomy.plugged ? " PLUGGED" : ""}`
+    );
+  }
+  if (nsfwBits.length > 0) {
+    lines.push(nsfwBits.join(" | "));
+  }
   const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene);
   if (otherNpcs.length > 0) {
     const npcLines = otherNpcs.map((npc) => {
@@ -1501,6 +1598,102 @@ function runGiPipeline(state, settings, elapsedHours) {
   return events;
 }
 
+// src/backend/sim/nsfw.ts
+function runNsfwModules(state, settings, elapsedHours) {
+  const events = [];
+  const cap = getStomachCapacity(state);
+  const t = computeBellyTelemetry(state);
+  if (settings.arousalEngine) {
+    const livePrey = state.items.filter(
+      (i) => i.type === "Prey" && i.lifeState !== "dead" && !i.hold
+    );
+    const preyStim = livePrey.reduce(
+      (acc, i) => acc + (i.willingness === "eager" || i.willingness === "willing" ? 9 : 6),
+      0
+    );
+    const fullStim = t.fillPct >= 75 ? t.fillPct >= 100 ? 14 : 7 : 0;
+    const alcStim = state.alcoholBoost > 15 ? 5 : 0;
+    const eggStim = settings.ovipositionEngine && state.eggs ? 6 : 0;
+    const infStim = settings.inflationEngine && state.inflatePressure > 40 ? state.inflatePressure * 0.12 : 0;
+    const plugStim = state.anatomy.plugged ? 5 : 0;
+    const totalStim = preyStim + fullStim + alcStim + eggStim + infStim + plugStim;
+    if (totalStim > 0) {
+      const gain = totalStim * state.sensitivity * elapsedHours;
+      state.arousal = Math.round(clamp(state.arousal + gain, 0, 100));
+    } else {
+      state.arousal = Math.round(clamp(state.arousal - 12 * elapsedHours, 0, 100));
+    }
+    if (state.edgeLock && state.arousal >= 96) {
+      state.arousal = 96;
+      state.sensitivity = Number(clamp(state.sensitivity + 0.15 * elapsedHours, 1, 2.5).toFixed(2));
+    } else if (state.arousal >= 100) {
+      state.climaxCount += 1;
+      state.arousal = 10;
+      state.sensitivity = 1;
+      state.indigestion = Math.round(clamp(state.indigestion - 12, 0, 100));
+      if (state.character.hasPenis && state.ballsFluidL > 0) {
+        const flushed = Number(Math.min(state.ballsFluidL, state.ballsFluidL * 0.55).toFixed(2));
+        state.ballsFluidL = Math.max(0, Number((state.ballsFluidL - flushed).toFixed(2)));
+      }
+      for (const p of livePrey) {
+        if (p.organ === "stomach") {
+          p.stamina = clamp(p.stamina - 15, 0, 100);
+          p.submersion = clamp(p.submersion + 12, 0, 100);
+        }
+      }
+      events.push({ category: "struggle", message: "Reached climax \u2014 involuntary contractions squeezed everything inside." });
+    }
+    if (state.character.hasPenis) {
+      if (state.arousal >= 85) state.character.penisState = "engorged";
+      else if (state.arousal >= 60) state.character.penisState = "hard";
+      else if (state.arousal >= 25) state.character.penisState = "half-hard";
+      else state.character.penisState = "soft";
+    }
+    state.anatomy.bustFlush = state.arousal >= 55;
+    if (state.arousal >= 75 && state.anatomy.pussyState === "calm") {
+      state.anatomy.pussyState = "aroused";
+    }
+  }
+  if (settings.pregnancyEngine && state.pregnant) {
+    const prev = state.pregProgress;
+    state.pregProgress = Number(clamp(prev + 4 * elapsedHours, 0, 100).toFixed(1));
+    state.pregFluidL = Number(
+      clamp(state.pregProgress / 100 * state.pregCount * 5.5, 0.2, state.wombCapacity * 1.4).toFixed(1)
+    );
+    if (state.pregProgress >= 60) state.anatomy.wombState = "bloated";
+    else if (state.pregProgress >= 25) state.anatomy.wombState = "flooding";
+    if (prev < 100 && state.pregProgress >= 100) {
+      events.push({ category: "organs", message: "Pregnancy reached full term (100% \u2014 in labor!)." });
+    }
+  }
+  if (settings.ovipositionEngine && state.eggs && state.eggs.count > 0) {
+    state.eggs.incubatingPct = Number(clamp(state.eggs.incubatingPct + 10 * elapsedHours, 0, 100).toFixed(1));
+    if (state.eggs.incubatingPct >= 85) {
+      events.push({ category: "organs", message: `Egg clutch (${state.eggs.count}) is stirring and ready to lay.` });
+    }
+  }
+  if (settings.inflationEngine) {
+    const totalInf = state.inflateGasL + state.inflateLiquidL;
+    if (!state.anatomy.plugged && totalInf > 0) {
+      state.inflateGasL = Math.max(0, Number((state.inflateGasL - 1.2 * elapsedHours).toFixed(2)));
+      state.inflateLiquidL = Math.max(0, Number((state.inflateLiquidL - 0.6 * elapsedHours).toFixed(2)));
+    }
+    const nextInf = state.inflateGasL + state.inflateLiquidL;
+    state.inflatePressure = Math.round(clamp(nextInf / Math.max(10, cap * 0.7) * 100, 0, 100));
+    if (state.inflatePressure >= 85 && state.anatomy.plugged) {
+      events.push({ category: "digestion", message: "Inflation pressure critical \u2014 plug holding tight!" });
+    }
+  }
+  if (settings.wasteEngine) {
+    const colonCap = Math.max(2, state.character.weightKg * 0.12);
+    const pct = state.colonWasteL / colonCap * 100;
+    if (pct >= 100) {
+      events.push({ category: "digestion", message: "Colon is overfull (100%+) \u2014 urgent need to expel." });
+    }
+  }
+  return events;
+}
+
 // src/backend/sim/organs.ts
 function runExtraOrgans(state, settings, elapsedHours) {
   const events = [];
@@ -1715,6 +1908,9 @@ function tickSingleActive(state, elapsedHours, settings, events) {
     }
     if (settings.struggleEngine) {
       events.push(...runStruggleAndVitality(state, elapsedHours));
+    }
+    if (settings.arousalEngine || settings.pregnancyEngine || settings.ovipositionEngine || settings.inflationEngine || settings.wasteEngine) {
+      events.push(...runNsfwModules(state, settings, elapsedHours));
     }
   } else {
     updateSubmersion(state);
