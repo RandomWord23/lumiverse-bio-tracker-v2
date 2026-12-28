@@ -55,6 +55,7 @@ export function runExtraOrgans(
         const gain = deltaVol * retention
         state.character.penisLengthCm = Number((state.character.penisLengthCm + gain * 0.2).toFixed(2))
         state.character.penisGirthCm = Number((state.character.penisGirthCm + gain * 0.14).toFixed(2))
+        state.character.ballsSize = Number((state.character.ballsSize + gain * 0.25).toFixed(2))
       }
 
       if (next >= 100) {

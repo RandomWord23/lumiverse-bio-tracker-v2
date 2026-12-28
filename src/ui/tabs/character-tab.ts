@@ -1,14 +1,20 @@
-import { formatEuCup, formatPenisSummary, getStomachCapacity, removeNpcActor } from '../../shared/defaults.ts'
+import {
+  formatBallsSize,
+  formatEuCup,
+  formatPenisSummary,
+  getStomachCapacity,
+  removeNpcActor,
+} from '../../shared/defaults.ts'
 import { SKIN_TONE_PRESETS } from '../../shared/skin-tones.ts'
 import { computeBellyTelemetry } from '../../shared/telemetry.ts'
 import type {
-  BallsSize,
   BioSettings,
   BioState,
   BustShape,
   GrowthProfile,
   PenisCut,
   PenisState,
+  PenisType,
   SkinTonePreset,
 } from '../../shared/schema'
 import { h, numberRow, progressBar, segmentedControl, statTileInput, switchRow } from '../components'
@@ -285,7 +291,26 @@ export function renderCharacterTab(
       ),
     ])
     if (c.hasPenis) {
+      const kindSel = h('select', { className: 'bt2-select full' })
+      const kinds: { value: PenisType; label: string }[] = [
+        { value: 'human', label: 'Human' },
+        { value: 'canine', label: 'Canine (knotted)' },
+        { value: 'equine', label: 'Equine (flared)' },
+        { value: 'feline', label: 'Feline (barbed)' },
+        { value: 'draconic', label: 'Draconic (ridged)' },
+        { value: 'demonic', label: 'Demonic' },
+        { value: 'tentacle', label: 'Tentacle / Slime' },
+      ]
+      for (const k of kinds) {
+        const opt = h('option', { text: k.label })
+        opt.value = k.value
+        if ((c.penisType ?? 'human') === k.value) opt.selected = true
+        kindSel.append(opt)
+      }
+      kindSel.addEventListener('change', () => updateChar({ penisType: kindSel.value as PenisType }))
+
       penisCard.append(
+        h('div', { className: 'bt2-mini-field' }, [h('span', { text: 'Kind / Species' }), kindSel]),
         h('div', { className: 'bt2-grid-2' }, [
           statTileInput('Length (cm)', c.penisLengthCm ?? 15, 0.5, (penisLengthCm) =>
             updateChar({ penisLengthCm: Math.max(1, penisLengthCm) }),
@@ -318,20 +343,12 @@ export function renderCharacterTab(
             (penisCut) => updateChar({ penisCut }),
           ),
         ]),
-        h('div', { className: 'bt2-mini-field' }, [
-          h('span', { text: 'Balls Size' }),
-          segmentedControl<BallsSize>(
-            [
-              { value: 'small', label: 'Small' },
-              { value: 'average', label: 'Avg' },
-              { value: 'large', label: 'Large' },
-              { value: 'heavy', label: 'Heavy' },
-              { value: 'massive', label: 'Massive' },
-            ],
-            c.ballsSize ?? 'average',
-            (ballsSize) => updateChar({ ballsSize }),
-          ),
-        ]),
+        statTileInput(
+          `Balls (${formatBallsSize(c.ballsSize ?? 2)})`,
+          c.ballsSize ?? 2,
+          0.5,
+          (ballsSize) => updateChar({ ballsSize: Math.max(1, ballsSize) }),
+        ),
       )
     }
     wrap.append(penisCard)

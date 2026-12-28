@@ -18,11 +18,12 @@ function createDefaultCharacter(name = "") {
     bustShape: "auto",
     hipSize: 90,
     hasPenis: false,
+    penisType: "human",
     penisLengthCm: 15,
     penisGirthCm: 12,
     penisState: "soft",
     penisCut: "uncut",
-    ballsSize: "average",
+    ballsSize: 2,
     growthProfile: "balanced",
     metabolismMult: 1
   };
@@ -264,10 +265,30 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 var EU_CUP_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+var BALLS_LADDER = [
+  "Grape-sized",
+  "Walnut-sized",
+  "Plum-sized",
+  "Egg-sized",
+  "Golf-ball-sized",
+  "Tennis-ball-sized",
+  "Baseball-sized",
+  "Orange-sized",
+  "Softball-sized",
+  "Grapefruit-sized",
+  "Cantaloupe-sized",
+  "Bowling-ball-sized",
+  "Watermelon-sized"
+];
+function formatBallsSize(size) {
+  const v = Math.max(1, Number.isFinite(size) ? size : 2);
+  if (v >= BALLS_LADDER.length + 0.5) return "Beach-ball / Hyper";
+  const idx = Math.max(0, Math.min(BALLS_LADDER.length - 1, Math.round(v) - 1));
+  return BALLS_LADDER[idx];
+}
 function formatPenisSummary(c) {
-  const len = c.penisLengthCm;
-  const cue = len < 12 ? "Small" : len < 16 ? "Average" : len < 20 ? "Large" : len < 26 ? "Huge" : "Massive";
-  return `${len.toFixed(1)}cm (${cue}) \xB7 ${c.penisGirthCm.toFixed(1)}cm girth \xB7 ${c.penisCut} \xB7 ${c.penisState} \xB7 balls: ${c.ballsSize}`;
+  const typeLabel = c.penisType && c.penisType !== "human" ? `${c.penisType} \xB7 ` : "";
+  return `${typeLabel}${c.penisLengthCm.toFixed(1)}cm \xD7 ${c.penisGirthCm.toFixed(1)}cm girth \xB7 ${c.penisCut} \xB7 ${c.penisState} \xB7 balls: ${formatBallsSize(c.ballsSize)}`;
 }
 function resolveBustShapeLabel(size, shape = "auto") {
   if (size < 0.25) return "";
@@ -1824,6 +1845,7 @@ function runGiPipeline(state, settings, elapsedHours) {
           const pMult = profile === "all-around" ? 0.14 : 0.08;
           state.character.penisLengthCm = Number((state.character.penisLengthCm + weightGain * pMult).toFixed(2));
           state.character.penisGirthCm = Number((state.character.penisGirthCm + weightGain * pMult * 0.65).toFixed(2));
+          state.character.ballsSize = Number((state.character.ballsSize + weightGain * pMult * 0.5).toFixed(2));
         }
         if (weightGain >= 0.05) {
           events.push({
@@ -1900,6 +1922,7 @@ function runExtraOrgans(state, settings, elapsedHours) {
         const gain = deltaVol * retention;
         state.character.penisLengthCm = Number((state.character.penisLengthCm + gain * 0.2).toFixed(2));
         state.character.penisGirthCm = Number((state.character.penisGirthCm + gain * 0.14).toFixed(2));
+        state.character.ballsSize = Number((state.character.ballsSize + gain * 0.25).toFixed(2));
       }
       if (next >= 100) {
         events.push({
@@ -3081,7 +3104,25 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
       )
     ]);
     if (c.hasPenis) {
+      const kindSel = h("select", { className: "bt2-select full" });
+      const kinds = [
+        { value: "human", label: "Human" },
+        { value: "canine", label: "Canine (knotted)" },
+        { value: "equine", label: "Equine (flared)" },
+        { value: "feline", label: "Feline (barbed)" },
+        { value: "draconic", label: "Draconic (ridged)" },
+        { value: "demonic", label: "Demonic" },
+        { value: "tentacle", label: "Tentacle / Slime" }
+      ];
+      for (const k of kinds) {
+        const opt = h("option", { text: k.label });
+        opt.value = k.value;
+        if ((c.penisType ?? "human") === k.value) opt.selected = true;
+        kindSel.append(opt);
+      }
+      kindSel.addEventListener("change", () => updateChar({ penisType: kindSel.value }));
       penisCard.append(
+        h("div", { className: "bt2-mini-field" }, [h("span", { text: "Kind / Species" }), kindSel]),
         h("div", { className: "bt2-grid-2" }, [
           statTileInput(
             "Length (cm)",
@@ -3120,20 +3161,12 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
             (penisCut) => updateChar({ penisCut })
           )
         ]),
-        h("div", { className: "bt2-mini-field" }, [
-          h("span", { text: "Balls Size" }),
-          segmentedControl(
-            [
-              { value: "small", label: "Small" },
-              { value: "average", label: "Avg" },
-              { value: "large", label: "Large" },
-              { value: "heavy", label: "Heavy" },
-              { value: "massive", label: "Massive" }
-            ],
-            c.ballsSize ?? "average",
-            (ballsSize) => updateChar({ ballsSize })
-          )
-        ])
+        statTileInput(
+          `Balls (${formatBallsSize(c.ballsSize ?? 2)})`,
+          c.ballsSize ?? 2,
+          0.5,
+          (ballsSize) => updateChar({ ballsSize: Math.max(1, ballsSize) })
+        )
       );
     }
     wrap.append(penisCard);

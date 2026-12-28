@@ -54,7 +54,7 @@ export type GrowthProfile = 'balanced' | 'pear' | 'bust' | 'all-around'
 export type BustShape = 'auto' | 'perky' | 'natural' | 'heavy' | 'pendulous'
 export type PenisState = 'soft' | 'half-hard' | 'hard' | 'engorged'
 export type PenisCut = 'uncut' | 'cut'
-export type BallsSize = 'small' | 'average' | 'large' | 'heavy' | 'massive'
+export type PenisType = 'human' | 'canine' | 'equine' | 'feline' | 'draconic' | 'demonic' | 'tentacle'
 
 export interface CharacterStats {
   name: string
@@ -75,11 +75,13 @@ export interface CharacterStats {
   bustShape: BustShape
   hipSize: number
   hasPenis: boolean
+  penisType: PenisType
   penisLengthCm: number
   penisGirthCm: number
   penisState: PenisState
   penisCut: PenisCut
-  ballsSize: BallsSize
+  /** Numeric balls size scale (1=Grape, 2=Walnut default, 3=Plum, 4=Egg, ..., 14+=Hyper). */
+  ballsSize: number
   growthProfile: GrowthProfile
   /** Per-character digestion speed multiplier (default 1.0). */
   metabolismMult: number

@@ -18,11 +18,12 @@ function createDefaultCharacter(name = "") {
     bustShape: "auto",
     hipSize: 90,
     hasPenis: false,
+    penisType: "human",
     penisLengthCm: 15,
     penisGirthCm: 12,
     penisState: "soft",
     penisCut: "uncut",
-    ballsSize: "average",
+    ballsSize: 2,
     growthProfile: "balanced",
     metabolismMult: 1
   };
@@ -215,7 +216,13 @@ function hydrateItems(rawItems) {
 function hydrateState(raw) {
   const base = createDefaultState();
   if (!raw || raw.version !== 2) return base;
-  const character = { ...createDefaultCharacter(), ...raw.character ?? {} };
+  const rawChar = raw.character ?? {};
+  const character = {
+    ...createDefaultCharacter(),
+    ...rawChar,
+    // Migrate legacy string ballsSize if present
+    ballsSize: typeof rawChar.ballsSize === "number" ? rawChar.ballsSize : 2
+  };
   const items = hydrateItems(raw.items);
   const smallIntestineGear = Array.isArray(raw.smallIntestineGear) ? raw.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [];
   const colonRemains = Array.isArray(raw.colonRemains) ? raw.colonRemains.map((r) => ({ ...r })) : [];
@@ -319,10 +326,30 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 var EU_CUP_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+var BALLS_LADDER = [
+  "Grape-sized",
+  "Walnut-sized",
+  "Plum-sized",
+  "Egg-sized",
+  "Golf-ball-sized",
+  "Tennis-ball-sized",
+  "Baseball-sized",
+  "Orange-sized",
+  "Softball-sized",
+  "Grapefruit-sized",
+  "Cantaloupe-sized",
+  "Bowling-ball-sized",
+  "Watermelon-sized"
+];
+function formatBallsSize(size) {
+  const v = Math.max(1, Number.isFinite(size) ? size : 2);
+  if (v >= BALLS_LADDER.length + 0.5) return "Beach-ball / Hyper";
+  const idx = Math.max(0, Math.min(BALLS_LADDER.length - 1, Math.round(v) - 1));
+  return BALLS_LADDER[idx];
+}
 function formatPenisSummary(c) {
-  const len = c.penisLengthCm;
-  const cue = len < 12 ? "Small" : len < 16 ? "Average" : len < 20 ? "Large" : len < 26 ? "Huge" : "Massive";
-  return `${len.toFixed(1)}cm (${cue}) \xB7 ${c.penisGirthCm.toFixed(1)}cm girth \xB7 ${c.penisCut} \xB7 ${c.penisState} \xB7 balls: ${c.ballsSize}`;
+  const typeLabel = c.penisType && c.penisType !== "human" ? `${c.penisType} \xB7 ` : "";
+  return `${typeLabel}${c.penisLengthCm.toFixed(1)}cm \xD7 ${c.penisGirthCm.toFixed(1)}cm girth \xB7 ${c.penisCut} \xB7 ${c.penisState} \xB7 balls: ${formatBallsSize(c.ballsSize)}`;
 }
 function resolveBustShapeLabel(size, shape = "auto") {
   if (size < 0.25) return "";
@@ -1396,6 +1423,7 @@ function runGiPipeline(state, settings, elapsedHours) {
           const pMult = profile === "all-around" ? 0.14 : 0.08;
           state.character.penisLengthCm = Number((state.character.penisLengthCm + weightGain * pMult).toFixed(2));
           state.character.penisGirthCm = Number((state.character.penisGirthCm + weightGain * pMult * 0.65).toFixed(2));
+          state.character.ballsSize = Number((state.character.ballsSize + weightGain * pMult * 0.5).toFixed(2));
         }
         if (weightGain >= 0.05) {
           events.push({
@@ -1472,6 +1500,7 @@ function runExtraOrgans(state, settings, elapsedHours) {
         const gain = deltaVol * retention;
         state.character.penisLengthCm = Number((state.character.penisLengthCm + gain * 0.2).toFixed(2));
         state.character.penisGirthCm = Number((state.character.penisGirthCm + gain * 0.14).toFixed(2));
+        state.character.ballsSize = Number((state.character.ballsSize + gain * 0.25).toFixed(2));
       }
       if (next >= 100) {
         events.push({

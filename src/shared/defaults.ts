@@ -19,11 +19,12 @@ export function createDefaultCharacter(name = ''): CharacterStats {
     bustShape: 'auto',
     hipSize: 90,
     hasPenis: false,
+    penisType: 'human',
     penisLengthCm: 15,
     penisGirthCm: 12,
     penisState: 'soft',
     penisCut: 'uncut',
-    ballsSize: 'average',
+    ballsSize: 2,
     growthProfile: 'balanced',
     metabolismMult: 1.0,
   }
@@ -252,7 +253,13 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
   const base = createDefaultState()
   if (!raw || raw.version !== 2) return base
 
-  const character: CharacterStats = { ...createDefaultCharacter(), ...(raw.character ?? {}) }
+  const rawChar = (raw.character ?? {}) as Partial<CharacterStats>
+  const character: CharacterStats = {
+    ...createDefaultCharacter(),
+    ...rawChar,
+    // Migrate legacy string ballsSize if present
+    ballsSize: typeof rawChar.ballsSize === 'number' ? rawChar.ballsSize : 2,
+  }
   const items = hydrateItems(raw.items)
   const smallIntestineGear = Array.isArray(raw.smallIntestineGear)
     ? raw.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } }))
@@ -382,10 +389,34 @@ export function clamp(val: number, min: number, max: number): number {
 
 const EU_CUP_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'] as const
 
-export function formatPenisSummary(c: Pick<CharacterStats, 'penisLengthCm' | 'penisGirthCm' | 'penisState' | 'penisCut' | 'ballsSize'>): string {
-  const len = c.penisLengthCm
-  const cue = len < 12 ? 'Small' : len < 16 ? 'Average' : len < 20 ? 'Large' : len < 26 ? 'Huge' : 'Massive'
-  return `${len.toFixed(1)}cm (${cue}) · ${c.penisGirthCm.toFixed(1)}cm girth · ${c.penisCut} · ${c.penisState} · balls: ${c.ballsSize}`
+const BALLS_LADDER = [
+  'Grape-sized',
+  'Walnut-sized',
+  'Plum-sized',
+  'Egg-sized',
+  'Golf-ball-sized',
+  'Tennis-ball-sized',
+  'Baseball-sized',
+  'Orange-sized',
+  'Softball-sized',
+  'Grapefruit-sized',
+  'Cantaloupe-sized',
+  'Bowling-ball-sized',
+  'Watermelon-sized',
+] as const
+
+export function formatBallsSize(size: number): string {
+  const v = Math.max(1, Number.isFinite(size) ? size : 2)
+  if (v >= BALLS_LADDER.length + 0.5) return 'Beach-ball / Hyper'
+  const idx = Math.max(0, Math.min(BALLS_LADDER.length - 1, Math.round(v) - 1))
+  return BALLS_LADDER[idx]
+}
+
+export function formatPenisSummary(
+  c: Pick<CharacterStats, 'penisType' | 'penisLengthCm' | 'penisGirthCm' | 'penisState' | 'penisCut' | 'ballsSize'>,
+): string {
+  const typeLabel = c.penisType && c.penisType !== 'human' ? `${c.penisType} · ` : ''
+  return `${typeLabel}${c.penisLengthCm.toFixed(1)}cm × ${c.penisGirthCm.toFixed(1)}cm girth · ${c.penisCut} · ${c.penisState} · balls: ${formatBallsSize(c.ballsSize)}`
 }
 
 export function resolveBustShapeLabel(size: number, shape: BustShape = 'auto'): string {
