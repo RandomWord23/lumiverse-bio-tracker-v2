@@ -70,7 +70,9 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
   lines.push(
     `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,
   )
-  lines.push(`Belly feel: ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`)
+  lines.push(
+    `Belly: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`,
+  )
   lines.push(`Stomach items: ${formatOrganList(state, 'stomach', settings.includePreyAppearance)}`)
 
   const smallGearStr =

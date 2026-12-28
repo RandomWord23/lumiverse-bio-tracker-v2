@@ -567,6 +567,16 @@ function computeBellyTelemetry(state) {
     else if (over < 40) mobilityLabel = "Strained / Waddling";
     else mobilityLabel = "Immobile / Critical";
   }
+  let sizeLabel = "Flat";
+  if (fillPct >= 135) sizeLabel = "Colossal / Bursting";
+  else if (fillPct >= 110) sizeLabel = "Overstuffed / Overhanging";
+  else if (fillPct >= 92) sizeLabel = "Human-Sized";
+  else if (fillPct >= 75) sizeLabel = "Triplets";
+  else if (fillPct >= 58) sizeLabel = "Twins";
+  else if (fillPct >= 38) sizeLabel = "Full Term";
+  else if (fillPct >= 22) sizeLabel = "Mid-Pregnancy";
+  else if (fillPct >= 12) sizeLabel = "Bloated";
+  else if (fillPct >= 5) sizeLabel = "Slightly Bloated";
   let shape = "Flat";
   if (fillPct < 10) {
     shape = "Flat";
@@ -614,6 +624,7 @@ function computeBellyTelemetry(state) {
     slurryRatio: Number(slurryRatio.toFixed(2)),
     mobilityPct,
     mobilityLabel,
+    sizeLabel,
     shape,
     feel,
     loudnessPct,
@@ -669,7 +680,9 @@ function buildCompactPrompt(state, settings) {
   lines.push(
     `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
   );
-  lines.push(`Belly feel: ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`);
+  lines.push(
+    `Belly: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
+  );
   lines.push(`Stomach items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
   const smallGearStr = state.smallIntestineGear.length > 0 ? ` + transiting: [${state.smallIntestineGear.map((t2) => `${t2.item.name}(${t2.item.integrity}% @${t2.transitPct}%)`).join(", ")}]` : "";
   const colonRemStr = state.colonRemains.length > 0 ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L`).join(", ")}` : "";
@@ -1695,7 +1708,7 @@ spindle.on("TOOL_INVOCATION", async (payload) => {
   const preySummary = st.items.filter((i) => i.organ === "stomach" && i.type === "Prey").map((p) => `${p.name}: ${p.lifeState} ${Math.round(p.progress)}%${p.headSubmerged ? " (head under)" : ""}`).join("; ");
   const eventLine = result.events.length > 0 ? `Events: ${result.events.map((e) => e.message).join(" | ")}
 ` : "";
-  const nowLine = `Now (${st.time}): Stomach ${t.totalBellyL}/${t.capacityL}L (solid:${t.solidL}L slurry:${t.slurryL}L) | Acid ${Math.round(st.acid)}% | Indigestion ${Math.round(st.indigestion)}% | Belly: ${t.shape}, ${t.feel}, ${t.loudnessLabel}` + (preySummary ? ` | Prey: ${preySummary}` : "");
+  const nowLine = `Now (${st.time}): Stomach ${t.totalBellyL}/${t.capacityL}L (solid:${t.solidL}L slurry:${t.slurryL}L) | Acid ${Math.round(st.acid)}% | Indigestion ${Math.round(st.indigestion)}% | Belly: ${t.sizeLabel} (${t.shape}, ${t.feel}, ${t.loudnessLabel})` + (preySummary ? ` | Prey: ${preySummary}` : "");
   spindle.log.info(`[Bio-Tracker v2] TOOL_INVOCATION committed for ${chatId}: ${nowLine}`);
   const stopRule = alreadyCalled ? "STOP calling bio_patch \u2014 you already updated this turn. Narrate the outcomes above now." : "Narrate these updated outcomes accurately. Do NOT call bio_patch again this turn.";
   return `${eventLine}${nowLine}

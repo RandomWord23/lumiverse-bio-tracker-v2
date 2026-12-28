@@ -40,6 +40,18 @@ export function computeBellyTelemetry(state: BioState): BellyTelemetry {
     else mobilityLabel = 'Immobile / Critical'
   }
 
+  // Visual 10-step belly size ladder
+  let sizeLabel = 'Flat'
+  if (fillPct >= 135) sizeLabel = 'Colossal / Bursting'
+  else if (fillPct >= 110) sizeLabel = 'Overstuffed / Overhanging'
+  else if (fillPct >= 92) sizeLabel = 'Human-Sized'
+  else if (fillPct >= 75) sizeLabel = 'Triplets'
+  else if (fillPct >= 58) sizeLabel = 'Twins'
+  else if (fillPct >= 38) sizeLabel = 'Full Term'
+  else if (fillPct >= 22) sizeLabel = 'Mid-Pregnancy'
+  else if (fillPct >= 12) sizeLabel = 'Bloated'
+  else if (fillPct >= 5) sizeLabel = 'Slightly Bloated'
+
   // Dynamic shape
   let shape = 'Flat'
   if (fillPct < 10) {
@@ -96,6 +108,7 @@ export function computeBellyTelemetry(state: BioState): BellyTelemetry {
     slurryRatio: Number(slurryRatio.toFixed(2)),
     mobilityPct,
     mobilityLabel,
+    sizeLabel,
     shape,
     feel,
     loudnessPct,

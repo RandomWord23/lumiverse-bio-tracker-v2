@@ -109,6 +109,16 @@ function computeBellyTelemetry(state) {
     else if (over < 40) mobilityLabel = "Strained / Waddling";
     else mobilityLabel = "Immobile / Critical";
   }
+  let sizeLabel = "Flat";
+  if (fillPct >= 135) sizeLabel = "Colossal / Bursting";
+  else if (fillPct >= 110) sizeLabel = "Overstuffed / Overhanging";
+  else if (fillPct >= 92) sizeLabel = "Human-Sized";
+  else if (fillPct >= 75) sizeLabel = "Triplets";
+  else if (fillPct >= 58) sizeLabel = "Twins";
+  else if (fillPct >= 38) sizeLabel = "Full Term";
+  else if (fillPct >= 22) sizeLabel = "Mid-Pregnancy";
+  else if (fillPct >= 12) sizeLabel = "Bloated";
+  else if (fillPct >= 5) sizeLabel = "Slightly Bloated";
   let shape = "Flat";
   if (fillPct < 10) {
     shape = "Flat";
@@ -156,6 +166,7 @@ function computeBellyTelemetry(state) {
     slurryRatio: Number(slurryRatio.toFixed(2)),
     mobilityPct,
     mobilityLabel,
+    sizeLabel,
     shape,
     feel,
     loudnessPct,
@@ -1011,7 +1022,7 @@ function renderBellyTab(state, settings, onSaveState) {
         h("span", { className: "bt2-count-badge", text: `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)} L` })
       ]),
       progressBar(
-        t.fillPct > 100 ? `Overcapacity \xB7 ${t.mobilityLabel}` : "Fullness",
+        t.fillPct > 100 ? `${t.sizeLabel} \xB7 ${t.mobilityLabel}` : t.sizeLabel,
         `${Math.round(t.fillPct)}%`,
         t.fillPct,
         t.fillPct > 100 ? "crit" : t.fillPct >= 75 ? "warn" : "accent"
@@ -1058,6 +1069,7 @@ function renderBellyTab(state, settings, onSaveState) {
         ])
       ]),
       h("div", { className: "bt2-feel-tags" }, [
+        h("span", { className: "bt2-feel-tag", text: `Size: ${t.sizeLabel}` }),
         h("span", { className: "bt2-feel-tag", text: `Shape: ${t.shape}` }),
         h("span", { className: "bt2-feel-tag", text: `Feel: ${t.feel}` }),
         h("span", { className: "bt2-feel-tag", text: `Sound: ${t.loudnessLabel} (${t.loudnessPct}%)` }),

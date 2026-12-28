@@ -186,7 +186,7 @@ spindle.on('TOOL_INVOCATION', async (payload): Promise<string> => {
   const nowLine =
     `Now (${st.time}): Stomach ${t.totalBellyL}/${t.capacityL}L (solid:${t.solidL}L slurry:${t.slurryL}L) | ` +
     `Acid ${Math.round(st.acid)}% | Indigestion ${Math.round(st.indigestion)}% | ` +
-    `Belly: ${t.shape}, ${t.feel}, ${t.loudnessLabel}` +
+    `Belly: ${t.sizeLabel} (${t.shape}, ${t.feel}, ${t.loudnessLabel})` +
     (preySummary ? ` | Prey: ${preySummary}` : '')
 
   spindle.log.info(`[Bio-Tracker v2] TOOL_INVOCATION committed for ${chatId}: ${nowLine}`)

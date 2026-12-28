@@ -205,6 +205,7 @@ export interface BellyTelemetry {
   slurryRatio: number
   mobilityPct: number
   mobilityLabel: string
+  sizeLabel: string
   shape: string
   feel: string
   loudnessPct: number
