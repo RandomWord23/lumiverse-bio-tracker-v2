@@ -59,6 +59,8 @@ const VALID_ACTIONS: ReadonlySet<string> = new Set([
   'squeeze',
   'burp',
   'swallowAir',
+  'flex',
+  'crush',
   'expelColon',
   'thrash',
   'pushUp',

@@ -536,6 +536,11 @@ export const bioStyles = `
   flex-wrap: wrap;
   gap: 5px;
 }
+.bt2-action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
 .bt2-queue-tray {
   display: flex;
   flex-wrap: wrap;

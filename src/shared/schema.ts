@@ -27,7 +27,7 @@ export type ConsumableEffect = 'none' | 'alcohol' | 'water' | 'spicy' | 'soothin
 export type ActivityLevel = 'resting' | 'normal' | 'active' | 'strenuous'
 export type ProtocolMode = 'auto' | 'tools' | 'json'
 
-export type PredActionKind = 'rub' | 'squeeze' | 'burp' | 'swallowAir' | 'expelColon'
+export type PredActionKind = 'rub' | 'squeeze' | 'burp' | 'swallowAir' | 'flex' | 'crush' | 'expelColon'
 export type PreyActionKind = 'thrash' | 'pushUp' | 'settle'
 
 export interface QueuedAction {

@@ -143,16 +143,18 @@ export function renderBellyTab(
     ]),
   )
 
-  // Controls & Pred Actions Card
-  const predRow = h('div', { className: 'bt2-action-row' })
-  const predActs: { kind: PredActionKind; label: string }[] = [
+  // Controls & Pred Actions Card (clean 3×2 grid)
+  const predRow = h('div', { className: 'bt2-action-grid' })
+  const predActs: { kind: PredActionKind; label: string; cls?: string }[] = [
     { kind: 'rub', label: '✋ Rub' },
     { kind: 'squeeze', label: '✊ Squeeze' },
+    { kind: 'flex', label: '💪 Flex' },
     { kind: 'burp', label: '💨 Burp' },
     { kind: 'swallowAir', label: '🌬️ +Air' },
+    { kind: 'crush', label: '💥 Crush', cls: 'danger' },
   ]
   for (const act of predActs) {
-    const btn = h('button', { className: 'bt2-btn', text: act.label })
+    const btn = h('button', { className: `bt2-btn${act.cls ? ` ${act.cls}` : ''}`, text: act.label })
     btn.addEventListener('click', () => queuePredAction(state, act.kind, act.label, onSaveState))
     predRow.append(btn)
   }

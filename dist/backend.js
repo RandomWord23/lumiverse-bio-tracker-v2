@@ -507,6 +507,8 @@ var VALID_ACTIONS = /* @__PURE__ */ new Set([
   "squeeze",
   "burp",
   "swallowAir",
+  "flex",
+  "crush",
   "expelColon",
   "thrash",
   "pushUp",
@@ -936,7 +938,7 @@ function applyPatch(base, patch) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target an NPC (auto-creates the NPC if new; omit for active character)\n- `inScene`: true/false to mark an NPC present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target an NPC (auto-creates the NPC if new; omit for active character)\n- `inScene`: true/false to mark an NPC present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed, end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nInclude only fields that changed this turn. Omit the block entirely if nothing changed.\n';
@@ -1206,6 +1208,42 @@ function runSingleAction(state, kind, targetId, volume, events) {
     events.push({
       category: "digestion",
       message: `Swallowed ${added.toFixed(1)}L fresh air (oxygen ${Math.round(state.oxygenPct)}%).`
+    });
+    return;
+  }
+  if (kind === "flex") {
+    state.acid = clamp(state.acid + 4, 0, 100);
+    state.indigestion = clamp(state.indigestion - 6, 0, 100);
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.stamina = clamp(item.stamina - 10, 0, 100);
+        item.struggleRate = Number((item.struggleRate * 0.5).toFixed(2));
+        if (item.depth === "top") item.depth = "middle";
+        else if (item.depth === "middle") item.depth = "bottom";
+        item.doing = "pinned tightly by flexed stomach walls";
+      }
+    }
+    events.push({ category: "struggle", message: "Flexed abs tightly, pinning prey down and restricting movement." });
+    return;
+  }
+  if (kind === "crush") {
+    state.acid = clamp(state.acid + 10, 0, 100);
+    state.indigestion = clamp(state.indigestion + 18, 0, 100);
+    const lostAir = Number((state.airL * 0.35).toFixed(2));
+    state.airL = Math.max(0.2, Number((state.airL - lostAir).toFixed(2)));
+    state.gasL = Math.max(0, Number((state.gasL * 0.8).toFixed(2)));
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.stamina = clamp(item.stamina - 26, 0, 100);
+        item.breath = clamp(item.breath - 18, 0, 100);
+        item.submersion = clamp(item.submersion + 28, 0, 100);
+        item.depth = "bottom";
+        item.doing = "crushed deep under heavy pressure";
+      }
+    }
+    events.push({
+      category: "struggle",
+      message: `Crushed belly hard \u2014 forced out ${lostAir.toFixed(1)}L air and drained prey (+18% indigestion).`
     });
     return;
   }
@@ -2229,7 +2267,7 @@ spindle.registerTool({
           properties: {
             kind: {
               type: "string",
-              enum: ["rub", "squeeze", "burp", "swallowAir", "expelColon", "thrash", "pushUp", "settle"]
+              enum: ["rub", "squeeze", "burp", "swallowAir", "flex", "crush", "expelColon", "thrash", "pushUp", "settle"]
             },
             targetId: { type: "string" },
             volume: { type: "number" }

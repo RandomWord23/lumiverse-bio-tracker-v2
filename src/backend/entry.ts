@@ -120,7 +120,7 @@ spindle.registerTool({
           properties: {
             kind: {
               type: 'string',
-              enum: ['rub', 'squeeze', 'burp', 'swallowAir', 'expelColon', 'thrash', 'pushUp', 'settle'],
+              enum: ['rub', 'squeeze', 'burp', 'swallowAir', 'flex', 'crush', 'expelColon', 'thrash', 'pushUp', 'settle'],
             },
             targetId: { type: 'string' },
             volume: { type: 'number' },
