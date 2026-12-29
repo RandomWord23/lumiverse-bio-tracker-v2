@@ -6,6 +6,7 @@ import {
   createDefaultState,
   formatEuCup,
   getStomachCapacity,
+  mixFreshAir,
   switchActiveActor,
 } from '../../shared/defaults.ts'
 import { resolveSkinPalette } from '../../shared/skin-tones.ts'
@@ -220,4 +221,13 @@ test('LLM bio_patch can auto-create a new NPC and populate their character sheet
   assert.equal(lyra.character.species, 'Elf')
   assert.equal(lyra.character.skinTone, 'fair')
   assert.equal(lyra.character.weightKg, 54)
+})
+
+test('mixFreshAir computes volume-weighted oxygen dilution', () => {
+  const st = createDefaultState()
+  st.airL = 4
+  st.oxygenPct = 10
+  mixFreshAir(st, 2)
+  assert.equal(st.airL, 6)
+  assert.equal(st.oxygenPct, 40) // (4*10 + 2*100) / 6 = 40%
 })

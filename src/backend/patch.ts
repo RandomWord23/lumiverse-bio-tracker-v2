@@ -2,6 +2,7 @@ import {
   addNpcActor,
   clamp,
   cloneState,
+  mixFreshAir,
   parseClock,
   switchActiveActor,
   syncActiveActorToRoster,
@@ -480,12 +481,9 @@ export function applyPatch(
       offset++
       const id = `i${next.nextItemId++}`
       if (add.organ === 'stomach') {
-        // Each swallow traps a random gulp of air between 0.2L and 1.0L
+        // Each swallow traps a random gulp of fresh air (0.2L–1.0L), mixed by volume
         const gulpedAir = Number((0.2 + Math.random() * 0.8).toFixed(2))
-        next.airL = Number((next.airL + gulpedAir).toFixed(2))
-        if (next.oxygenPct < 100) {
-          next.oxygenPct = Math.round(clamp(next.oxygenPct + 18, 0, 100))
-        }
+        mixFreshAir(next, gulpedAir)
       }
       next.items.push({
         id,

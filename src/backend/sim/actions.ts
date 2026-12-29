@@ -1,4 +1,4 @@
-import { clamp } from '../../shared/defaults.ts'
+import { clamp, mixFreshAir } from '../../shared/defaults.ts'
 import type { BioState, PatchAction, QueuedAction, TickEvent } from '../../shared/schema'
 
 function runSingleAction(
@@ -50,8 +50,7 @@ function runSingleAction(
 
   if (kind === 'swallowAir') {
     const added = clamp(volume ?? 2.0, 0.5, 10)
-    state.airL = Number((state.airL + added).toFixed(2))
-    state.oxygenPct = clamp(state.oxygenPct + 35, 0, 100)
+    mixFreshAir(state, added)
     events.push({
       category: 'digestion',
       message: `Swallowed ${added.toFixed(1)}L fresh air (oxygen ${Math.round(state.oxygenPct)}%).`,

@@ -412,6 +412,15 @@ function clockDelta(oldClock, newClock) {
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
+function mixFreshAir(state, addedL) {
+  const add = Math.max(0, addedL);
+  if (add <= 0) return;
+  const oldAir = Math.max(0, state.airL);
+  const oldO2 = clamp(state.oxygenPct, 0, 100);
+  const total = oldAir + add;
+  state.airL = Number(total.toFixed(2));
+  state.oxygenPct = Math.round(clamp((oldAir * oldO2 + add * 100) / total, 0, 100));
+}
 var EU_CUP_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
 var BALLS_LADDER = [
   "Grape-sized",
@@ -882,10 +891,7 @@ function applyPatch(base, patch) {
       const id = `i${next.nextItemId++}`;
       if (add.organ === "stomach") {
         const gulpedAir = Number((0.2 + Math.random() * 0.8).toFixed(2));
-        next.airL = Number((next.airL + gulpedAir).toFixed(2));
-        if (next.oxygenPct < 100) {
-          next.oxygenPct = Math.round(clamp(next.oxygenPct + 18, 0, 100));
-        }
+        mixFreshAir(next, gulpedAir);
       }
       next.items.push({
         id,
@@ -1211,8 +1217,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
   }
   if (kind === "swallowAir") {
     const added = clamp(volume ?? 2, 0.5, 10);
-    state.airL = Number((state.airL + added).toFixed(2));
-    state.oxygenPct = clamp(state.oxygenPct + 35, 0, 100);
+    mixFreshAir(state, added);
     events.push({
       category: "digestion",
       message: `Swallowed ${added.toFixed(1)}L fresh air (oxygen ${Math.round(state.oxygenPct)}%).`

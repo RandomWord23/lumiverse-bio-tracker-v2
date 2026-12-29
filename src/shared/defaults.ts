@@ -476,6 +476,20 @@ export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val))
 }
 
+/**
+ * Adds fresh atmospheric air (100% O2) using real volume-weighted mixing:
+ * newO2 = (oldAirL * oldO2 + addedL * 100) / (oldAirL + addedL)
+ */
+export function mixFreshAir(state: Pick<BioState, 'airL' | 'oxygenPct'>, addedL: number): void {
+  const add = Math.max(0, addedL)
+  if (add <= 0) return
+  const oldAir = Math.max(0, state.airL)
+  const oldO2 = clamp(state.oxygenPct, 0, 100)
+  const total = oldAir + add
+  state.airL = Number(total.toFixed(2))
+  state.oxygenPct = Math.round(clamp((oldAir * oldO2 + add * 100) / total, 0, 100))
+}
+
 const EU_CUP_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'] as const
 
 const BALLS_LADDER = [
