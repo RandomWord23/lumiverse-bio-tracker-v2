@@ -463,197 +463,264 @@ export function renderGiFlowGfx(
   const colonCap = ct.capacityL
   const colonFill = clamp(ct.totalL / colonCap, 0, 1.2)
   const colonOver = colonFill >= 1.0
-  const smallSw = 15 + Math.min(4.5, state.smallIntestineL * 0.25)
-  const smallOp = clamp(0.24 + Math.min(1, state.smallIntestineL / 8) * 0.72, 0.24, 0.96)
-  const colonOp = clamp(0.18 + Math.min(1, colonFill) * 0.78, 0.18, 0.96)
+  const smallFill = clamp(state.smallIntestineL / 10, 0, 1)
+  const smallSw = 12.5 + Math.min(3.5, state.smallIntestineL * 0.22)
+  const smallOp = clamp(0.28 + smallFill * 0.68, 0.28, 0.96)
   const isXray = mode === 'xray'
+  const isSoftWaste = ct.consistency === 'soft' || ct.consistency === 'churning'
 
-  // Segmented Colon Haustra pouches (anatomical viewer perspective: cecum bottom-left -> ascending -> transverse -> descending -> sigmoid -> rectum)
+  // Natural torso-proportioned Haustral Colon pouches (220×236 canvas)
+  // Ordered cecum (0) -> ascending -> transverse -> descending -> sigmoid -> rectum (21)
   const haustraCoords: [number, number, number, number, number][] = [
-    // [cx, cy, rx, ry, rot]
     // Ascending colon (left side going up)
-    [46, 134, 19, 17, 6],
-    [44, 114, 18, 13, -4],
-    [44, 94, 18, 13, 3],
-    [45, 74, 18, 13, -3],
-    [48, 54, 19, 14, 14],
+    [40, 152, 16, 15, 8],
+    [37, 132, 15, 13, -5],
+    [36, 112, 15, 13, 4],
+    [36, 92, 15, 13, -4],
+    [38, 72, 15, 13, 6],
+    [42, 52, 16, 14, 22],
     // Hepatic flexure + Transverse colon (across top)
-    [66, 39, 17, 15, 32],
-    [88, 34, 16, 15, 2],
-    [112, 37, 16, 14, -4],
-    [136, 38, 16, 14, 3],
-    [160, 36, 16, 14, -3],
-    [184, 33, 16, 15, 4],
-    [208, 34, 17, 15, -22],
+    [58, 38, 15, 14, 34],
+    [78, 35, 14, 14, 4],
+    [98, 38, 14, 13, -5],
+    [118, 39, 14, 13, 5],
+    [138, 36, 14, 14, -4],
+    [158, 35, 15, 14, -22],
     // Splenic flexure + Descending colon (right side going down)
-    [226, 50, 18, 14, -14],
-    [228, 70, 17, 13, 3],
-    [227, 90, 17, 13, -3],
-    [225, 110, 17, 13, 4],
-    [219, 130, 18, 13, 24],
+    [175, 48, 16, 14, -18],
+    [181, 68, 15, 13, 4],
+    [182, 88, 15, 13, -4],
+    [182, 108, 15, 13, 4],
+    [180, 128, 15, 13, -3],
+    [176, 148, 16, 13, 18],
     // Sigmoid curve -> Rectum
-    [200, 145, 17, 13, 36],
-    [176, 152, 16, 12, 12],
-    [152, 158, 15, 13, -18],
-    [140, 172, 12, 14, 0],
+    [162, 165, 15, 13, 34],
+    [142, 174, 14, 12, 16],
+    [122, 182, 13, 13, -18],
+    [112, 200, 11, 14, 0],
   ]
 
+  // Progressive fill from rectum (end) backwards toward cecum!
+  const filledCount = colonHas
+    ? Math.max(2, Math.min(haustraCoords.length, Math.round(clamp(colonFill, 0.08, 1) * haustraCoords.length)))
+    : 0
+  const fillStartIdx = haustraCoords.length - filledCount
+
   const colonWallPath = haustraCoords
-    .map(([x, y, rx, ry, rot]) => {
-      const rScale = colonOver ? 1.07 : 1 + Math.min(0.06, colonFill * 0.05)
-      return `<ellipse cx="${x}" cy="${y}" rx="${(rx * rScale).toFixed(1)}" ry="${(ry * rScale).toFixed(1)}" transform="rotate(${rot} ${x} ${y})" fill="url(#btColTissue)" stroke="${colonOver ? '#f43f5e' : '#5e1f27'}" stroke-width="1.15"/>`
+    .map(([x, y, rx, ry, rot], idx) => {
+      const isFilled = colonHas && idx >= fillStartIdx
+      const rScale = isFilled ? (colonOver ? 1.11 : 1.03 + Math.min(0.06, colonFill * 0.06)) : 0.98
+      return `<ellipse cx="${x}" cy="${y}" rx="${(rx * rScale).toFixed(1)}" ry="${(ry * rScale).toFixed(1)}" transform="rotate(${rot} ${x} ${y})" fill="url(#btColTissue)" stroke="${colonOver && isFilled ? '#f43f5e' : '#581c24'}" stroke-width="1.15"/>`
     })
     .join('')
 
   const colonSheen = haustraCoords
     .map(
       ([x, y, rx, ry, rot]) =>
-        `<ellipse cx="${(x - 3).toFixed(1)}" cy="${(y - 4).toFixed(1)}" rx="${(rx * 0.48).toFixed(1)}" ry="${(ry * 0.36).toFixed(1)}" transform="rotate(${rot} ${x} ${y})" fill="rgba(255,232,226,0.22)"/>`,
+        `<ellipse cx="${(x - 2.6).toFixed(1)}" cy="${(y - 3.4).toFixed(1)}" rx="${(rx * 0.44).toFixed(1)}" ry="${(ry * 0.34).toFixed(1)}" transform="rotate(${rot} ${x} ${y})" fill="rgba(255,232,226,0.22)"/>`,
     )
     .join('')
 
-  // Tenia coli band running through colon centerline
+  // X-Ray organic segmented waste boluses inside ONLY the filled pouches (no tube/arrows!)
+  const colonBoluses =
+    isXray && colonHas
+      ? haustraCoords
+          .map(([x, y, rx, ry, rot], idx) => {
+            if (idx < fillStartIdx) return ''
+            // Slightly taper the leading edge pouch so the transition looks organic
+            const edgeFade = idx === fillStartIdx ? 0.72 : 1.0
+            const bx = (rx * (isSoftWaste ? 0.74 : 0.68) * edgeFade).toFixed(1)
+            const by = (ry * (isSoftWaste ? 0.72 : 0.65) * edgeFade).toFixed(1)
+            const fillGrad = colonOver ? 'url(#btWasteCrit)' : isSoftWaste ? 'url(#btWasteSoft)' : 'url(#btWasteFirm)'
+            const gasDot =
+              (isSoftWaste || state.gasL > 1.5) && idx % 3 === 1
+                ? `<circle cx="${(x + 2).toFixed(1)}" cy="${(y - 2).toFixed(1)}" r="2.2" fill="rgba(254,243,199,0.45)" class="bt2-gas-bob"/>`
+                : ''
+            return `<ellipse cx="${x}" cy="${y}" rx="${bx}" ry="${by}" transform="rotate(${rot} ${x} ${y})" fill="${fillGrad}" opacity="${(0.86 * edgeFade).toFixed(2)}"/>${gasDot}`
+          })
+          .join('')
+      : ''
+
+  // Tenia coli subtle muscle band
   const teniaPath =
-    'M 46,138 C 42,102 42,66 52,46 C 72,32 118,40 162,36 C 202,32 224,38 228,62 C 230,96 226,128 202,144 C 178,154 146,154 140,174'
+    'M 40,154 C 35,118 34,82 43,52 C 56,34 94,39 128,38 C 158,36 177,42 181,68 C 184,104 182,138 164,164 C 146,176 118,178 112,202'
 
-  // Layered Small Intestine coils (duodenum inlet -> jejunum -> ileum -> cecum)
-  const smallBack =
-    'M 94,54 C 122,48 160,50 184,58 C 202,64 198,80 174,80 C 138,80 100,68 78,80 C 64,88 70,104 98,104'
-  const smallFront =
-    'M 98,104 C 134,104 176,90 198,102 C 210,110 198,128 168,126 C 132,124 94,114 78,124 C 66,132 76,144 106,142 C 138,140 166,132 184,138'
-  const ileocecal = 'M 64,130 L 82,128'
+  // Dense, convoluted organic Small Intestine loops (3 overlapping layers tucked inside the colon frame)
+  const smDeep =
+    'M 72,62 C 88,52 114,56 126,68 C 138,80 156,56 160,74 C 164,92 140,94 128,84 C 114,72 86,74 72,88 C 58,102 68,122 86,118'
+  const smMid =
+    'M 86,118 C 104,114 108,92 126,96 C 144,100 162,102 158,120 C 154,136 134,126 120,136 C 106,146 86,158 72,144 C 60,132 68,112 80,104'
+  const smFront =
+    'M 80,104 C 96,94 114,112 130,110 C 146,108 152,126 140,142 C 128,156 106,142 96,154 C 86,164 68,158 58,148'
+  const smBackSw = smallSw * 0.88
+  const smMidSw = smallSw * 0.96
+  const smFrontSw = smallSw * 1.05
 
-  // Transiting gear beads inside Small Intestine (X-Ray view)
+  // Transiting gear beads riding along convoluted loop waypoints (X-Ray view)
+  const loopWaypoints: [number, number][] = [
+    [76, 62],
+    [116, 62],
+    [154, 72],
+    [136, 88],
+    [88, 80],
+    [68, 106],
+    [110, 106],
+    [152, 114],
+    [134, 138],
+    [98, 148],
+    [66, 148],
+  ]
   const gearBeads = isXray
     ? state.smallIntestineGear
         .slice(0, 6)
         .map((tg) => {
-          const f = clamp(tg.transitPct / 100, 0, 1)
-          const row = Math.floor(f * 3)
-          const local = (f * 3) % 1
-          const bx = row === 1 ? 188 - local * 102 : 86 + local * 102
-          const by = 62 + row * 30 + Math.sin(local * Math.PI) * 5
-          return `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="5" fill="#c084fc" stroke="#fff" stroke-width="1.2"/>`
+          const f = clamp(tg.transitPct / 100, 0, 0.999) * (loopWaypoints.length - 1)
+          const i = Math.floor(f)
+          const t = f - i
+          const [x1, y1] = loopWaypoints[i]
+          const [x2, y2] = loopWaypoints[Math.min(loopWaypoints.length - 1, i + 1)]
+          const bx = x1 + (x2 - x1) * t
+          const by = y1 + (y2 - y1) * t
+          return `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="4.6" fill="#c084fc" stroke="rgba(255,255,255,0.85)" stroke-width="1.1"/>`
         })
         .join('')
     : ''
 
-  // Whole bone remains silhouette(s) inside descending colon (X-Ray view) — whole bones, never shards!
+  // Whole bone remains nestled inside the descending/sigmoid colon (X-Ray view) — whole bones, never shards!
   const boneSvg =
     isXray && state.colonRemains.length > 0
       ? state.colonRemains
           .slice(0, 2)
           .map((_, idx) => {
-            const by = 78 + idx * 28
-            return `<g transform="translate(226,${by}) rotate(86) scale(0.72)">
-              <rect x="-10" y="-2.8" width="20" height="5.6" rx="2.5" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
-              <circle cx="-11" cy="-3" r="3" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
-              <circle cx="-11" cy="3" r="3" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
-              <circle cx="11" cy="-3" r="3" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
-              <circle cx="11" cy="3" r="3" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
+            const bx = idx === 0 ? 180 : 162
+            const by = idx === 0 ? 116 : 162
+            const rot = idx === 0 ? 88 : 132
+            return `<g transform="translate(${bx},${by}) rotate(${rot}) scale(0.68)" opacity="0.82">
+              <rect x="-10" y="-2.8" width="20" height="5.6" rx="2.5" fill="#ede4d3" stroke="#8a7964" stroke-width="0.9"/>
+              <circle cx="-11" cy="-3" r="3" fill="#ede4d3" stroke="#8a7964" stroke-width="0.9"/>
+              <circle cx="-11" cy="3" r="3" fill="#ede4d3" stroke="#8a7964" stroke-width="0.9"/>
+              <circle cx="11" cy="-3" r="3" fill="#ede4d3" stroke="#8a7964" stroke-width="0.9"/>
+              <circle cx="11" cy="3" r="3" fill="#ede4d3" stroke="#8a7964" stroke-width="0.9"/>
             </g>`
           })
           .join('')
       : ''
 
-  // Colon intact gear beads (X-Ray view)
+  // Colon intact gear beads nestled inside sigmoid colon (X-Ray view)
   const colonGearSvg = isXray
     ? state.colonGear
         .slice(0, 4)
         .map((_, idx) => {
-          const cx = 196 - idx * 14
-          const cy = 146 + (idx % 2) * 3
-          return `<circle cx="${cx}" cy="${cy}" r="4.2" fill="#fbbf24" stroke="#fff" stroke-width="1"/>`
+          const cx = 148 - idx * 12
+          const cy = 172 + idx * 4
+          return `<circle cx="${cx}" cy="${cy}" r="3.8" fill="#fbbf24" stroke="rgba(255,255,255,0.8)" stroke-width="0.9" opacity="0.88"/>`
         })
         .join('')
     : ''
 
   wrap.className = 'bt2-gfx-box'
   wrap.innerHTML = `
-    <svg viewBox="0 0 280 192" class="bt2-svg-flow">
+    <svg viewBox="0 0 220 236" class="bt2-svg-gi">
       <defs>
         <radialGradient id="btColTissue" cx="38%" cy="32%" r="68%">
-          <stop offset="0%" stop-color="${isXray ? '#b86872' : '#e69ea6'}"/>
-          <stop offset="52%" stop-color="${isXray ? '#7f3c46' : '#bc6470'}"/>
-          <stop offset="100%" stop-color="${isXray ? '#3e181f' : '#6b2a34'}"/>
+          <stop offset="0%" stop-color="${isXray ? '#ad606a' : '#e69ea6'}"/>
+          <stop offset="52%" stop-color="${isXray ? '#743540' : '#bc6470'}"/>
+          <stop offset="100%" stop-color="${isXray ? '#38151c' : '#6b2a34'}"/>
         </radialGradient>
         <linearGradient id="btSmTissue" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="${isXray ? '#d98a92' : '#f2b8bc'}"/>
-          <stop offset="55%" stop-color="${isXray ? '#a3515c' : '#cb7580'}"/>
-          <stop offset="100%" stop-color="${isXray ? '#59232c' : '#7a343f'}"/>
+          <stop offset="0%" stop-color="${isXray ? '#cf818a' : '#f2b8bc'}"/>
+          <stop offset="55%" stop-color="${isXray ? '#964954' : '#cb7580'}"/>
+          <stop offset="100%" stop-color="${isXray ? '#501f28' : '#7a343f'}"/>
         </linearGradient>
+        <radialGradient id="btWasteFirm" cx="40%" cy="35%" r="65%">
+          <stop offset="0%" stop-color="#8b5424"/>
+          <stop offset="65%" stop-color="#5a3314"/>
+          <stop offset="100%" stop-color="#361c09"/>
+        </radialGradient>
+        <radialGradient id="btWasteSoft" cx="40%" cy="35%" r="65%">
+          <stop offset="0%" stop-color="#b87a30"/>
+          <stop offset="65%" stop-color="#855118"/>
+          <stop offset="100%" stop-color="#4f2d0b"/>
+        </radialGradient>
+        <radialGradient id="btWasteCrit" cx="40%" cy="35%" r="65%">
+          <stop offset="0%" stop-color="#b94a2c"/>
+          <stop offset="65%" stop-color="#7c2818"/>
+          <stop offset="100%" stop-color="#45120a"/>
+        </radialGradient>
+        <radialGradient id="btCavity" cx="50%" cy="50%" r="55%">
+          <stop offset="0%" stop-color="#260c12" stop-opacity="0.72"/>
+          <stop offset="100%" stop-color="#260c12" stop-opacity="0"/>
+        </radialGradient>
         <filter id="btCoilShad" x="-15%" y="-15%" width="130%" height="130%">
-          <feDropShadow dx="0" dy="2.5" stdDeviation="2.5" flood-color="#1a0508" flood-opacity="0.58"/>
+          <feDropShadow dx="0" dy="2.2" stdDeviation="2.2" flood-color="#140407" flood-opacity="0.62"/>
         </filter>
-        <filter id="btSlurryGlow" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="2" result="b"/>
-          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        <filter id="btChymeBlur" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="1.6"/>
         </filter>
       </defs>
 
+      <!-- Deep abdominal cavity shadow behind coils -->
+      <ellipse cx="110" cy="112" rx="64" ry="58" fill="url(#btCavity)"/>
+
       <!-- Tiny Appendix off Cecum -->
-      <path d="M 42,148 C 38,158 34,166 28,162" fill="none" stroke="url(#btColTissue)" stroke-width="5.5" stroke-linecap="round"/>
+      <path d="M 38,164 C 34,174 30,181 24,177" fill="none" stroke="url(#btColTissue)" stroke-width="5" stroke-linecap="round"/>
 
       <!-- Segmented Haustral Colon -->
-      <g opacity="${isXray ? '0.68' : '0.96'}" filter="url(#btCoilShad)">
+      <g opacity="${isXray ? '0.62' : '0.96'}" filter="url(#btCoilShad)">
         ${colonWallPath}
         ${isXray ? '' : colonSheen}
       </g>
 
-      <!-- Colon Tenia Coli band -->
-      <path d="${teniaPath}" fill="none" stroke="rgba(255,220,214,0.22)" stroke-width="2.2" stroke-linecap="round"/>
+      <!-- Colon Tenia Coli subtle band -->
+      <path d="${teniaPath}" fill="none" stroke="rgba(255,220,214,0.18)" stroke-width="2" stroke-linecap="round"/>
 
-      <!-- X-Ray Colon Live Waste Fill -->
-      ${
-        isXray && colonHas
-          ? `<path d="${teniaPath}" fill="none" stroke="${colonOver ? '#f43f5e' : '#b45309'}" stroke-width="11" stroke-linecap="round" opacity="${colonOp.toFixed(2)}"/>
-             <path d="${teniaPath}" fill="none" stroke="${colonOver ? '#fecaca' : '#fde68a'}" stroke-width="2.2" stroke-dasharray="4 10" opacity="0.48" class="bt2-flow-dash"/>`
-          : ''
-      }
+      <!-- X-Ray Progressive Segmented Waste Masses (no tubes or arrows) -->
+      ${isXray && colonHas ? `<g filter="url(#btChymeBlur)">${colonBoluses}</g>` : ''}
 
-      <!-- Ileocecal junction -->
-      <path d="${ileocecal}" fill="none" stroke="url(#btSmTissue)" stroke-width="11" stroke-linecap="round"/>
+      <!-- X-Ray Whole Bone Remains & Intact Colon Gear (embedded inside colon) -->
+      ${boneSvg}
+      ${colonGearSvg}
 
-      <!-- Small Intestine Back Layer -->
+      <!-- Convoluted Small Intestine: Deep Layer -->
       <g filter="url(#btCoilShad)">
-        <path d="${smallBack}" fill="none" stroke="#59202a" stroke-width="${(smallSw + 2.5).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="${smallBack}" fill="none" stroke="url(#btSmTissue)" stroke-width="${smallSw.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${smDeep}" fill="none" stroke="#471820" stroke-width="${(smBackSw + 2.4).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${smDeep}" fill="none" stroke="url(#btSmTissue)" stroke-width="${smBackSw.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" opacity="0.86"/>
         ${
           isXray && smallActive
-            ? `<path d="${smallBack}" fill="none" stroke="#34d399" stroke-width="6.5" stroke-linecap="round" opacity="${smallOp.toFixed(2)}" filter="url(#btSlurryGlow)"/>
-               <path d="${smallBack}" fill="none" stroke="#ecfdf5" stroke-width="2" stroke-dasharray="5 9" opacity="0.72" class="bt2-flow-dash"/>`
+            ? `<path d="${smDeep}" fill="none" stroke="#c59c4d" stroke-width="${(smBackSw * 0.52).toFixed(1)}" stroke-linecap="round" opacity="${smallOp.toFixed(2)}" filter="url(#btChymeBlur)" class="bt2-peristalsis"/>`
             : ''
         }
       </g>
 
-      <!-- Small Intestine Front Layer (3D overlap!) -->
+      <!-- Convoluted Small Intestine: Mid Layer -->
       <g filter="url(#btCoilShad)">
-        <path d="${smallFront}" fill="none" stroke="#59202a" stroke-width="${(smallSw + 2.5).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="${smallFront}" fill="none" stroke="url(#btSmTissue)" stroke-width="${smallSw.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${smMid}" fill="none" stroke="#4d1a23" stroke-width="${(smMidSw + 2.4).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${smMid}" fill="none" stroke="url(#btSmTissue)" stroke-width="${smMidSw.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" opacity="0.93"/>
         ${
-          isXray
-            ? smallActive
-              ? `<path d="${smallFront}" fill="none" stroke="#34d399" stroke-width="6.5" stroke-linecap="round" opacity="${smallOp.toFixed(2)}" filter="url(#btSlurryGlow)"/>
-                 <path d="${smallFront}" fill="none" stroke="#ecfdf5" stroke-width="2" stroke-dasharray="5 9" opacity="0.72" class="bt2-flow-dash"/>`
-              : ''
-            : `<path d="${smallFront}" fill="none" stroke="rgba(255,235,230,0.22)" stroke-width="3" stroke-linecap="round" transform="translate(-1,-2)"/>`
+          isXray && smallActive
+            ? `<path d="${smMid}" fill="none" stroke="#d4ad5a" stroke-width="${(smMidSw * 0.54).toFixed(1)}" stroke-linecap="round" opacity="${smallOp.toFixed(2)}" filter="url(#btChymeBlur)" class="bt2-peristalsis"/>`
+            : ''
         }
       </g>
 
-      <!-- Duodenum inlet stub from Stomach (X-Ray only) -->
-      ${
-        isXray
-          ? `<circle cx="94" cy="54" r="6" fill="${stomActive ? 'var(--bt2-accent, #5b8def)' : 'rgba(255,255,255,0.24)'}" stroke="#fff" stroke-width="1.2"/>`
-          : `<circle cx="94" cy="54" r="4.5" fill="#7a343f" opacity="0.55"/>`
-      }
+      <!-- Convoluted Small Intestine: Front Plump Loops -->
+      <g filter="url(#btCoilShad)">
+        <path d="${smFront}" fill="none" stroke="#521c26" stroke-width="${(smFrontSw + 2.5).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${smFront}" fill="none" stroke="url(#btSmTissue)" stroke-width="${smFrontSw.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        ${
+          isXray
+            ? smallActive
+              ? `<path d="${smFront}" fill="none" stroke="#deb968" stroke-width="${(smFrontSw * 0.52).toFixed(1)}" stroke-linecap="round" opacity="${smallOp.toFixed(2)}" filter="url(#btChymeBlur)" class="bt2-peristalsis"/>`
+              : ''
+            : `<path d="${smFront}" fill="none" stroke="rgba(255,235,230,0.22)" stroke-width="2.6" stroke-linecap="round" transform="translate(-1,-1.8)"/>`
+        }
+      </g>
 
-      <!-- X-Ray Gear Beads & Whole Bone Remains -->
+      <!-- X-Ray Transiting Gear Beads -->
       ${gearBeads}
-      ${boneSvg}
-      ${colonGearSvg}
 
       <!-- Clean bottom micro legend -->
-      <text x="140" y="186" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.72">SMALL INT ${state.smallIntestineL.toFixed(1)}L · COLON ${ct.totalL.toFixed(1)}/${colonCap.toFixed(1)}L${colonOver ? ' (OVERFULL!)' : ''}</text>
+      <text x="110" y="229" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.72">SMALL INT ${state.smallIntestineL.toFixed(1)}L · COLON ${ct.totalL.toFixed(1)}/${colonCap.toFixed(1)}L${colonOver ? ' (OVERFULL!)' : ''}</text>
     </svg>
   `
   return wrap

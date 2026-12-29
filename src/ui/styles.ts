@@ -784,6 +784,27 @@ export const bioStyles = `
   height: auto;
   display: block;
 }
+.bt2-svg-gi {
+  width: 100%;
+  max-width: 245px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+.bt2-peristalsis {
+  animation: bt2-peri-pulse 3.2s ease-in-out infinite;
+}
+@keyframes bt2-peri-pulse {
+  0%, 100% { opacity: 0.42; }
+  50%      { opacity: 0.88; }
+}
+.bt2-gas-bob {
+  animation: bt2-gas-drift 2.8s ease-in-out infinite alternate;
+}
+@keyframes bt2-gas-drift {
+  0%   { transform: translate(0, 0) scale(0.92); opacity: 0.35; }
+  100% { transform: translate(0, -2.5px) scale(1.1); opacity: 0.72; }
+}
 .bt2-flow-dash {
   animation: bt2-dash-move 1.1s linear infinite;
 }
@@ -884,8 +905,8 @@ export const bioStyles = `
     padding: 8px 10px;
   }
   .bt2-tab-btn {
-    padding: 9px 12px;
-    font-size: 13px;
+    padding: 7px 8px;
+    font-size: 11.5px;
   }
 }
 `
