@@ -762,7 +762,7 @@ function normalizePatch(raw) {
       hasAnything = true;
     }
   }
-  const rawAdds = asArray(raw.add);
+  const rawAdds = asArray(raw.add ?? raw.items ?? raw.prey);
   if (rawAdds.length > 0) {
     const adds = [];
     for (const entry of rawAdds) {
@@ -872,7 +872,9 @@ function normalizePatch(raw) {
     const subPatches = [];
     for (const entry of raw.actors) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-      const sub = normalizePatch(entry);
+      const obj = entry;
+      const normalizedObj = !obj.actor && (typeof obj.name === "string" || typeof obj.id === "string") ? { ...obj, actor: obj.name ?? obj.id } : obj;
+      const sub = normalizePatch(normalizedObj);
       if (sub) {
         delete sub.actors;
         subPatches.push(sub);
@@ -2752,10 +2754,136 @@ async function commitTurn(chatId, messageId, patches, swipeIndex = 0) {
   }
   return result;
 }
+var CHARACTER_SCHEMA = {
+  type: "object",
+  description: "Update the target character profile (name, species, appearance, measurements, etc.).",
+  properties: {
+    name: { type: "string" },
+    species: { type: "string" },
+    gender: { type: "string" },
+    pronouns: { type: "string" },
+    age: { type: "string" },
+    skinTone: { type: "string", enum: ["fair", "light", "warm", "tan", "olive", "brown", "deep", "pale"] },
+    hair: { type: "string" },
+    eyes: { type: "string" },
+    build: { type: "string" },
+    features: { type: "string" },
+    outfit: { type: "string" },
+    heightCm: { type: "number" },
+    weightKg: { type: "number" },
+    breastSize: { type: "number", description: "EU cup scale (0=Flat, 1=A, 2=B, 3=C, 4=D, ...)." },
+    bustShape: { type: "string", enum: ["auto", "perky", "natural", "heavy", "pendulous"] },
+    hipSize: { type: "number" },
+    hasPenis: { type: "boolean" },
+    penisType: { type: "string", enum: ["human", "canine", "equine", "feline", "draconic", "demonic", "tentacle"] },
+    penisLengthCm: { type: "number" },
+    penisGirthCm: { type: "number" },
+    penisState: { type: "string", enum: ["soft", "half-hard", "hard", "engorged"] },
+    penisCut: { type: "string", enum: ["uncut", "cut"] },
+    ballsSize: { type: "number", description: "Balls scale (1=Grape, 2=Walnut, 3=Plum, 4=Egg, ...)." },
+    growthProfile: { type: "string", enum: ["balanced", "pear", "bust", "all-around"] }
+  }
+};
+var ACTIONS_SCHEMA = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["kind"],
+    properties: {
+      kind: {
+        type: "string",
+        enum: [
+          "rub",
+          "squeeze",
+          "burp",
+          "swallowAir",
+          "flex",
+          "crush",
+          "expelColon",
+          "thrash",
+          "pushUp",
+          "flip",
+          "pressOut",
+          "massage",
+          "tease",
+          "masturbate",
+          "gaspAir",
+          "settle"
+        ]
+      },
+      targetId: { type: "string" },
+      volume: { type: "number" }
+    }
+  }
+};
+var ADD_SCHEMA = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["organ", "name"],
+    properties: {
+      organ: { type: "string", enum: ["stomach", "womb", "balls"] },
+      name: { type: "string" },
+      type: { type: "string", enum: ["Food", "Drink", "Prey", "Object", "Fluid"] },
+      volume: { type: "number", description: "Volume in liters (1 kg \u2248 1 L)." },
+      weightKg: { type: "number", description: "Weight in kg (converted 1:1 to liters)." },
+      effect: { type: "string", enum: ["none", "alcohol", "water", "spicy", "soothing", "fatty", "sedative"] },
+      material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
+      zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
+      gear: {
+        type: "array",
+        description: "Individual clothing/equipment items on prey (separate from physical appearance).",
+        items: {
+          type: "object",
+          required: ["name"],
+          properties: {
+            name: { type: "string" },
+            material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
+            zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
+            integrity: { type: "number" },
+            volume: { type: "number" }
+          }
+        }
+      },
+      willingness: { type: "string", enum: ["eager", "willing", "reluctant", "fighting"] },
+      entry: { type: "string", enum: ["head-first", "feet-first"] },
+      posture: { type: "string", enum: ["curled", "inverted", "folded", "crouched", "sprawled", "upright"] },
+      depth: { type: "string", enum: ["bottom", "middle", "top"] },
+      heightCm: { type: "number" },
+      build: { type: "string" },
+      appearance: { type: "string" },
+      pose: { type: "string" },
+      doing: { type: "string" },
+      speech: { type: "string" }
+    }
+  }
+};
+var UPDATE_SCHEMA = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["id"],
+    properties: {
+      id: { type: "string" },
+      willingness: { type: "string", enum: ["eager", "willing", "reluctant", "fighting"] },
+      entry: { type: "string", enum: ["head-first", "feet-first"] },
+      posture: { type: "string", enum: ["curled", "inverted", "folded", "crouched", "sprawled", "upright"] },
+      depth: { type: "string", enum: ["bottom", "middle", "top"] },
+      hold: { type: "boolean" },
+      pose: { type: "string" },
+      doing: { type: "string" },
+      speech: { type: "string" }
+    }
+  }
+};
+var REMOVE_SCHEMA = {
+  type: "array",
+  items: { type: "string" }
+};
 spindle.registerTool({
   name: "bio_patch",
   display_name: "Bio-Tracker Update",
-  description: "Record only what changed this turn in the character tracker (time, activity, added/updated/removed items, pred/prey actions, suppressing).",
+  description: "Record only what changed this turn in the character tracker (time, activity, added/updated/removed items, pred/prey actions, suppressing). Use `actors` array when updating 2+ characters in the same turn.",
   inline_available: true,
   parameters: {
     type: "object",
@@ -2766,20 +2894,21 @@ spindle.registerTool({
       },
       actors: {
         type: "array",
-        description: "Batch multiple per-character updates in ONE bio_patch call (use this whenever 2+ predators/NPCs are created or updated in the same turn). Each item accepts actor, inScene, character, activity, suppressing, sleeping, add, update, remove, actions.",
+        description: "Batch multiple per-character updates in ONE bio_patch call (use whenever 2+ predators/NPCs are created or updated in the same turn).",
         items: {
           type: "object",
+          required: ["actor"],
           properties: {
-            actor: { type: "string" },
+            actor: { type: "string", description: "Character name or id (auto-creates NPC if new)." },
             inScene: { type: "boolean" },
             activity: { type: "string", enum: ["resting", "normal", "active", "strenuous"] },
             suppressing: { type: "boolean" },
             sleeping: { type: "boolean" },
-            character: { type: "object" },
-            add: { type: "array", items: { type: "object" } },
-            update: { type: "array", items: { type: "object" } },
-            remove: { type: "array", items: { type: "string" } },
-            actions: { type: "array", items: { type: "object" } }
+            character: CHARACTER_SCHEMA,
+            add: ADD_SCHEMA,
+            update: UPDATE_SCHEMA,
+            remove: REMOVE_SCHEMA,
+            actions: ACTIONS_SCHEMA
           }
         }
       },
@@ -2789,132 +2918,11 @@ spindle.registerTool({
       suppressing: { type: "boolean" },
       sleeping: { type: "boolean" },
       note: { type: "string" },
-      character: {
-        type: "object",
-        description: "Update the target character profile (name, species, appearance, measurements, etc.).",
-        properties: {
-          name: { type: "string" },
-          species: { type: "string" },
-          gender: { type: "string" },
-          pronouns: { type: "string" },
-          age: { type: "string" },
-          skinTone: { type: "string", enum: ["fair", "light", "warm", "tan", "olive", "brown", "deep", "pale"] },
-          hair: { type: "string" },
-          eyes: { type: "string" },
-          build: { type: "string" },
-          features: { type: "string" },
-          outfit: { type: "string" },
-          heightCm: { type: "number" },
-          weightKg: { type: "number" },
-          breastSize: { type: "number", description: "EU cup scale (0=Flat, 1=A, 2=B, 3=C, 4=D, ...)." },
-          bustShape: { type: "string", enum: ["auto", "perky", "natural", "heavy", "pendulous"] },
-          hipSize: { type: "number" },
-          hasPenis: { type: "boolean" },
-          penisType: { type: "string", enum: ["human", "canine", "equine", "feline", "draconic", "demonic", "tentacle"] },
-          penisLengthCm: { type: "number" },
-          penisGirthCm: { type: "number" },
-          penisState: { type: "string", enum: ["soft", "half-hard", "hard", "engorged"] },
-          penisCut: { type: "string", enum: ["uncut", "cut"] },
-          ballsSize: { type: "number", description: "Balls scale (1=Grape, 2=Walnut, 3=Plum, 4=Egg, ...)." },
-          growthProfile: { type: "string", enum: ["balanced", "pear", "bust", "all-around"] }
-        }
-      },
-      actions: {
-        type: "array",
-        items: {
-          type: "object",
-          required: ["kind"],
-          properties: {
-            kind: {
-              type: "string",
-              enum: [
-                "rub",
-                "squeeze",
-                "burp",
-                "swallowAir",
-                "flex",
-                "crush",
-                "expelColon",
-                "thrash",
-                "pushUp",
-                "flip",
-                "pressOut",
-                "massage",
-                "tease",
-                "masturbate",
-                "gaspAir",
-                "settle"
-              ]
-            },
-            targetId: { type: "string" },
-            volume: { type: "number" }
-          }
-        }
-      },
-      add: {
-        type: "array",
-        items: {
-          type: "object",
-          required: ["organ", "name"],
-          properties: {
-            organ: { type: "string", enum: ["stomach", "womb", "balls"] },
-            name: { type: "string" },
-            type: { type: "string", enum: ["Food", "Drink", "Prey", "Object", "Fluid"] },
-            volume: { type: "number", description: "Volume in liters (1 kg \u2248 1 L)." },
-            weightKg: { type: "number", description: "Weight in kg (converted 1:1 to liters)." },
-            effect: { type: "string", enum: ["none", "alcohol", "water", "spicy", "soothing", "fatty", "sedative"] },
-            material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
-            zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
-            gear: {
-              type: "array",
-              description: "Individual clothing/equipment items on prey (separate from physical appearance).",
-              items: {
-                type: "object",
-                required: ["name"],
-                properties: {
-                  name: { type: "string" },
-                  material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
-                  zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
-                  integrity: { type: "number" },
-                  volume: { type: "number" }
-                }
-              }
-            },
-            willingness: { type: "string", enum: ["eager", "willing", "reluctant", "fighting"] },
-            entry: { type: "string", enum: ["head-first", "feet-first"] },
-            posture: { type: "string", enum: ["curled", "inverted", "folded", "crouched", "sprawled", "upright"] },
-            depth: { type: "string", enum: ["bottom", "middle", "top"] },
-            heightCm: { type: "number" },
-            build: { type: "string" },
-            appearance: { type: "string" },
-            pose: { type: "string" },
-            doing: { type: "string" },
-            speech: { type: "string" }
-          }
-        }
-      },
-      update: {
-        type: "array",
-        items: {
-          type: "object",
-          required: ["id"],
-          properties: {
-            id: { type: "string" },
-            willingness: { type: "string", enum: ["eager", "willing", "reluctant", "fighting"] },
-            entry: { type: "string", enum: ["head-first", "feet-first"] },
-            posture: { type: "string", enum: ["curled", "inverted", "folded", "crouched", "sprawled", "upright"] },
-            depth: { type: "string", enum: ["bottom", "middle", "top"] },
-            hold: { type: "boolean" },
-            pose: { type: "string" },
-            doing: { type: "string" },
-            speech: { type: "string" }
-          }
-        }
-      },
-      remove: {
-        type: "array",
-        items: { type: "string" }
-      }
+      character: CHARACTER_SCHEMA,
+      actions: ACTIONS_SCHEMA,
+      add: ADD_SCHEMA,
+      update: UPDATE_SCHEMA,
+      remove: REMOVE_SCHEMA
     }
   }
 });
@@ -2935,7 +2943,11 @@ spindle.on("TOOL_INVOCATION", async (payload) => {
   const preySummary = st.items.filter((i) => i.organ === "stomach" && i.type === "Prey").map((p) => `${p.name}: ${p.lifeState} ${Math.round(p.progress)}%${p.headSubmerged ? " (head under)" : ""}`).join("; ");
   const eventLine = result.events.length > 0 ? `Events: ${result.events.map((e) => e.message).join(" | ")}
 ` : "";
-  const nowLine = `Now (${st.time}): Stomach ${t.totalBellyL}/${t.capacityL}L (solid:${t.solidL}L slurry:${t.slurryL}L) | Acid ${Math.round(st.acid)}% | Indigestion ${Math.round(st.indigestion)}% | Belly: ${t.sizeLabel} (${t.shape}, ${t.feel}, ${t.loudnessLabel})` + (preySummary ? ` | Prey: ${preySummary}` : "");
+  const otherSummaries = st.actors.filter((a) => a.id !== st.activeActorId && a.inScene).map((a) => {
+    const aItems = a.items.map((p) => `${p.name}(${p.lifeState} ${Math.round(p.progress)}%)`).join(", ");
+    return `${a.character.name || a.id}: ${aItems || "empty"}`;
+  }).join(" | ");
+  const nowLine = `Now (${st.time}): Stomach ${t.totalBellyL}/${t.capacityL}L (solid:${t.solidL}L slurry:${t.slurryL}L) | Acid ${Math.round(st.acid)}% | Indigestion ${Math.round(st.indigestion)}% | Belly: ${t.sizeLabel} (${t.shape}, ${t.feel}, ${t.loudnessLabel})` + (preySummary ? ` | Prey: ${preySummary}` : "") + (otherSummaries ? ` | Other in-scene: ${otherSummaries}` : "");
   spindle.log.info(`[Bio-Tracker v2] TOOL_INVOCATION committed for ${chatId}: ${nowLine}`);
   const stopRule = alreadyCalled ? "STOP calling bio_patch \u2014 you already updated this turn. Narrate the outcomes above now." : "Narrate these updated outcomes accurately. Do NOT call bio_patch again this turn.";
   return `${eventLine}${nowLine}

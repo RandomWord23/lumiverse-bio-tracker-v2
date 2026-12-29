@@ -285,7 +285,7 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     }
   }
 
-  const rawAdds = asArray(raw.add)
+  const rawAdds = asArray(raw.add ?? raw.items ?? raw.prey)
   if (rawAdds.length > 0) {
     const adds: PatchAddItem[] = []
     for (const entry of rawAdds) {
@@ -402,7 +402,13 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     const subPatches: BioPatch[] = []
     for (const entry of raw.actors) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
-      const sub = normalizePatch(entry as Record<string, unknown>)
+      const obj = entry as Record<string, unknown>
+      // Forgive models that pass `name` or `id` instead of `actor` inside `actors[]`
+      const normalizedObj: Record<string, unknown> =
+        !obj.actor && (typeof obj.name === 'string' || typeof obj.id === 'string')
+          ? { ...obj, actor: obj.name ?? obj.id }
+          : obj
+      const sub = normalizePatch(normalizedObj)
       if (sub) {
         delete sub.actors // prevent recursive nesting
         subPatches.push(sub)
