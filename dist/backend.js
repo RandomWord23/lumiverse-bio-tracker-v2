@@ -293,6 +293,7 @@ function hydrateItems(rawItems) {
       effect: i.effect ?? "none",
       hold: Boolean(i.hold),
       entry: i.entry ?? "head-first",
+      posture: i.posture ?? (i.entry === "feet-first" ? "crouched" : "curled"),
       depth,
       depthPct,
       submersion: typeof i.submersion === "number" ? i.submersion : 0,
@@ -303,7 +304,14 @@ function hydrateItems(rawItems) {
       arousal: typeof i.arousal === "number" ? i.arousal : 0,
       orgasmCount: typeof i.orgasmCount === "number" ? i.orgasmCount : 0,
       gear: Array.isArray(i.gear) ? i.gear.map((g) => ({ ...g })) : [],
-      zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
+      zones: i.zones ? {
+        head: i.zones.head ?? 100,
+        torso: i.zones.torso ?? 100,
+        arms: i.zones.arms ?? i.zones.torso ?? 100,
+        pelvis: i.zones.pelvis ?? i.zones.torso ?? 100,
+        legs: i.zones.legs ?? 100,
+        feet: i.zones.feet ?? i.zones.legs ?? 100
+      } : { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
       morale: i.morale ?? (i.willingness === "willing" || i.willingness === "eager" ? "Calm / Content" : "Defiant")
     };
   });
@@ -535,6 +543,7 @@ var VALID_ORGANS = /* @__PURE__ */ new Set(["stomach", "womb", "balls"]);
 var VALID_TYPES = /* @__PURE__ */ new Set(["Food", "Drink", "Prey", "Object", "Fluid"]);
 var VALID_WILL = /* @__PURE__ */ new Set(["eager", "willing", "reluctant", "fighting"]);
 var VALID_ENTRY = /* @__PURE__ */ new Set(["head-first", "feet-first"]);
+var VALID_POSTURE = /* @__PURE__ */ new Set(["curled", "inverted", "folded", "crouched", "sprawled", "upright"]);
 var VALID_DEPTH = /* @__PURE__ */ new Set(["bottom", "middle", "top"]);
 var VALID_GEAR_MAT = /* @__PURE__ */ new Set(["cloth", "leather", "metal", "plastic", "silicone", "magic"]);
 var VALID_GEAR_ZONE = /* @__PURE__ */ new Set(["head", "torso", "legs", "accessory", "internal"]);
@@ -775,6 +784,8 @@ function normalizePatch(raw) {
       if (VALID_WILL.has(willRaw)) item.willingness = willRaw;
       const entryRaw = typeof e.entry === "string" ? e.entry.trim().toLowerCase() : "";
       if (VALID_ENTRY.has(entryRaw)) item.entry = entryRaw;
+      const postureRaw = typeof e.posture === "string" ? e.posture.trim().toLowerCase() : "";
+      if (VALID_POSTURE.has(postureRaw)) item.posture = postureRaw;
       const depthRaw = typeof e.depth === "string" ? e.depth.trim().toLowerCase() : "";
       if (VALID_DEPTH.has(depthRaw)) item.depth = depthRaw;
       const stam = parseNum(e.stamina);
@@ -826,6 +837,7 @@ function normalizePatch(raw) {
       if (typeof e.effect === "string" && VALID_EFFECTS.has(e.effect)) upd.effect = e.effect;
       if (typeof e.willingness === "string" && VALID_WILL.has(e.willingness)) upd.willingness = e.willingness;
       if (typeof e.entry === "string" && VALID_ENTRY.has(e.entry)) upd.entry = e.entry;
+      if (typeof e.posture === "string" && VALID_POSTURE.has(e.posture)) upd.posture = e.posture;
       if (typeof e.depth === "string" && VALID_DEPTH.has(e.depth)) upd.depth = e.depth;
       if (typeof e.stamina === "number" && Number.isFinite(e.stamina)) upd.stamina = clamp(e.stamina, 0, 100);
       const addGearList = normalizeGearList(e.addGear);
@@ -905,6 +917,7 @@ function applyPatch(base, patch) {
         effect: upd.effect ?? item.effect,
         willingness: upd.willingness ?? item.willingness,
         entry: upd.entry ?? item.entry,
+        posture: upd.posture ?? item.posture,
         depth: upd.depth ?? item.depth,
         depthPct: upd.depth ? depthToPct(upd.depth) : item.depthPct,
         stamina: upd.stamina ?? item.stamina,
@@ -968,6 +981,7 @@ function applyPatch(base, patch) {
         hold: add.hold ?? false,
         willingness: will,
         entry: add.entry ?? "head-first",
+        posture: add.posture ?? ((add.entry ?? "head-first") === "head-first" ? vol >= 35 ? "inverted" : "inverted" : vol >= 35 ? "crouched" : "upright"),
         depth: autoDepth,
         depthPct: autoDepthPct,
         submersion: 20,
@@ -992,7 +1006,7 @@ function applyPatch(base, patch) {
         ),
         material: add.material,
         zone: add.zone,
-        zones: { head: 100, torso: 100, legs: 100 },
+        zones: { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
         morale: will === "willing" || will === "eager" ? "Calm / Content" : "Defiant",
         struggleRate: 0,
         addedAt: clockNow,
@@ -1029,6 +1043,28 @@ var protocol_json_default = 'If anything changed, end your reply with one compac
 var organs_default = "Extra organs enabled: {{ORGANS}}. Use the matching `organ` name in `add`/`update` when items enter them.\n";
 
 // src/shared/telemetry.ts
+var POSTURE_LABEL = {
+  curled: "Curled / Fetal",
+  inverted: "Inverted / Head-Down",
+  folded: "Folded / Jackknifed",
+  crouched: "Crouched / Kneeling",
+  sprawled: "Sprawled / Horizontal",
+  upright: "Upright / Stretched"
+};
+var POSTURE_HEIGHTS = {
+  curled: { head: 0.62, torso: 0.48, arms: 0.56, pelvis: 0.25, legs: 0.28, feet: 0.18 },
+  inverted: { head: 0.1, torso: 0.46, arms: 0.2, pelvis: 0.64, legs: 0.82, feet: 0.94 },
+  folded: { head: 0.72, torso: 0.42, arms: 0.58, pelvis: 0.12, legs: 0.52, feet: 0.78 },
+  crouched: { head: 0.84, torso: 0.6, arms: 0.66, pelvis: 0.4, legs: 0.24, feet: 0.12 },
+  sprawled: { head: 0.46, torso: 0.42, arms: 0.44, pelvis: 0.42, legs: 0.44, feet: 0.46 },
+  upright: { head: 0.92, torso: 0.68, arms: 0.64, pelvis: 0.48, legs: 0.28, feet: 0.1 }
+};
+function getSubmergedParts(item) {
+  const heights = POSTURE_HEIGHTS[item.posture ?? "curled"] ?? POSTURE_HEIGHTS.curled;
+  const subFrac = clamp((item.submersion ?? 0) / 100, 0, 1);
+  const parts = ["head", "torso", "arms", "pelvis", "legs", "feet"];
+  return parts.filter((k) => subFrac >= heights[k] + 0.05);
+}
 var ACTIVITY_SLOSH = {
   resting: 0.65,
   normal: 1,
@@ -1204,10 +1240,13 @@ function formatItem(state, item, includeAppearance) {
   const pinFlag = item.pinnedBy ? ` pinned-under:"${item.pinnedBy}"` : "";
   const orgasmFlag = item.orgasmCount > 0 ? ` orgasms:${item.orgasmCount}` : "";
   const muffle = computeMuffleLabel(state, item);
+  const postureName = POSTURE_LABEL[item.posture ?? "curled"] ?? "Curled / Fetal";
+  const subParts = getSubmergedParts(item);
+  const subPartsStr = subParts.length > 0 ? ` submerged:[${subParts.join(",")}]` : "";
   const parts = [
     `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState}${sleepFlag} ${Math.round(item.progress)}%`,
-    `${item.entry} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${holdFlag}`,
-    `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
+    `${postureName} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${subPartsStr}${holdFlag}`,
+    `head:${item.zones.head}% torso:${item.zones.torso}% arms:${item.zones.arms ?? 100}% pelvis:${item.zones.pelvis ?? 100}% legs:${item.zones.legs}% feet:${item.zones.feet ?? 100}%`,
     `stamina:${Math.round(item.stamina)}% arousal:${Math.round(item.arousal ?? 0)}%${orgasmFlag} ${item.willingness} (${item.morale})`,
     `voice:${muffle}`
   ];
@@ -1481,7 +1520,8 @@ function runSingleAction(state, kind, targetId, volume, events) {
   if (!prey) return;
   prey.sleeping = false;
   if (kind === "thrash") {
-    const power = clamp(prey.stamina / 100 * (prey.zones.legs / 100), 0.15, 1);
+    const postureMult = prey.posture === "curled" || prey.posture === "folded" ? 0.72 : 1;
+    const power = clamp(prey.stamina / 100 * (prey.zones.legs / 100) * postureMult, 0.15, 1);
     const indGain = Math.round(18 * power * (state.suppressing ? 0.45 : 1));
     state.indigestion = clamp(state.indigestion + indGain, 0, 100);
     prey.stamina = clamp(prey.stamina - 16, 0, 100);
@@ -1513,43 +1553,58 @@ function runSingleAction(state, kind, targetId, volume, events) {
   if (kind === "flip") {
     const t = computeBellyTelemetry(state);
     let chance = t.fillPct < 55 ? 0.8 : t.fillPct < 85 ? 0.45 : t.fillPct < 100 ? 0.15 : 0.05;
+    const limbLeverage = clamp((prey.zones.legs + (prey.zones.arms ?? 100)) / 200, 0.4, 1);
+    chance *= limbLeverage;
     if (prey.pinnedBy || state.suppressing) chance *= 0.25;
     prey.stamina = clamp(prey.stamina - 16, 0, 100);
     state.indigestion = clamp(state.indigestion + 10, 0, 100);
     if (Math.random() < chance) {
-      prey.entry = prey.entry === "head-first" ? "feet-first" : "head-first";
-      prey.headSubmerged = prey.entry === "head-first" ? prey.submersion >= 30 : prey.submersion >= 80;
-      prey.doing = prey.entry === "feet-first" ? "twisted around right-side up!" : "flipped upside down";
+      let nextPosture;
+      if (prey.posture === "inverted" || prey.posture === "folded" || prey.posture === "sprawled") {
+        nextPosture = t.fillPct >= 55 ? "curled" : "crouched";
+        prey.entry = "feet-first";
+      } else if (prey.posture === "curled") {
+        nextPosture = t.fillPct < 45 ? "upright" : "crouched";
+        prey.entry = "feet-first";
+      } else {
+        nextPosture = "curled";
+      }
+      prey.posture = nextPosture;
+      const headH = POSTURE_HEIGHTS[nextPosture].head;
+      prey.headSubmerged = prey.submersion / 100 >= headH + 0.05;
+      prey.doing = `shifted into ${POSTURE_LABEL[nextPosture].toLowerCase()}`;
       events.push({
         category: "struggle",
-        message: `${prey.name} twisted inside with a huge belly lurch and flipped ${prey.entry}!`
+        message: `${prey.name} twisted inside with a huge belly lurch into ${POSTURE_LABEL[nextPosture]}!`
       });
     } else {
-      prey.doing = "wedged too tightly to flip around";
+      prey.doing = "wedged too tightly to shift posture";
       events.push({
         category: "struggle",
-        message: `${prey.name} tried to flip around, but it was too cramped (${Math.round(t.fillPct)}% full).`
+        message: `${prey.name} tried to shift posture, but it was too cramped (${Math.round(t.fillPct)}% full).`
       });
     }
     tryWakeSleepingPred(state, 0.65, prey.name, "twisting heavily inside", events);
     return;
   }
   if (kind === "pressOut") {
+    const armMult = clamp((prey.zones.arms ?? 100) / 100, 0.4, 1);
     prey.stamina = clamp(prey.stamina - 8, 0, 100);
-    state.indigestion = clamp(state.indigestion + 5, 0, 100);
-    state.arousal = Math.round(clamp(state.arousal + 6, 0, 100));
+    state.indigestion = clamp(state.indigestion + Math.round(5 * armMult), 0, 100);
+    state.arousal = Math.round(clamp(state.arousal + Math.round(6 * armMult), 0, 100));
     prey.doing = "pressing distinct hand and face outlines against the front belly wall";
     events.push({ category: "struggle", message: `${prey.name} pressed visibly outward against the belly wall.` });
     tryWakeSleepingPred(state, 0.65, prey.name, "pressing hard against the belly wall", events);
     return;
   }
   if (kind === "massage") {
+    const armMult = clamp((prey.zones.arms ?? 100) / 100, 0.4, 1);
     prey.stamina = clamp(prey.stamina - 6, 0, 100);
-    state.indigestion = clamp(state.indigestion - 10, 0, 100);
-    state.arousal = Math.round(clamp(state.arousal + 14, 0, 100));
+    state.indigestion = clamp(state.indigestion - Math.round(10 * armMult), 0, 100);
+    state.arousal = Math.round(clamp(state.arousal + Math.round(14 * armMult), 0, 100));
     prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 10, 0, 100));
     prey.doing = "gently kneading and massaging the warm stomach walls";
-    events.push({ category: "struggle", message: `${prey.name} massaged from inside (-10% indigestion, +14% arousal).` });
+    events.push({ category: "struggle", message: `${prey.name} massaged from inside (-${Math.round(10 * armMult)}% indigestion, +${Math.round(14 * armMult)}% arousal).` });
     tryWakeSleepingPred(state, 0.1, prey.name, "kneading softly inside", events);
     return;
   }
@@ -1658,20 +1713,17 @@ var DEPTH_HEIGHT = {
 };
 function computePreyZones(item) {
   const p = item.progress;
-  if (p <= 0.1) return { head: 100, torso: 100, legs: 100 };
-  const maxBias = 14 + item.submersion / 100 * 14;
-  const bias = maxBias * Math.min(1, p / 25);
-  if (item.entry === "head-first") {
-    return {
-      head: Math.round(clamp(100 - (p + bias), 0, 100)),
-      torso: Math.round(clamp(100 - p, 0, 100)),
-      legs: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100))
-    };
-  }
+  if (p <= 0.1) return { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 };
+  const heights = POSTURE_HEIGHTS[item.posture ?? "curled"] ?? POSTURE_HEIGHTS.curled;
+  const maxSwing = (18 + item.submersion / 100 * 16) * Math.min(1, p / 25);
+  const calc = (h) => Math.round(clamp(100 - (p + (0.5 - h) * maxSwing), 0, 100));
   return {
-    head: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100)),
-    torso: Math.round(clamp(100 - p, 0, 100)),
-    legs: Math.round(clamp(100 - (p + bias), 0, 100))
+    head: calc(heights.head),
+    torso: calc(heights.torso),
+    arms: calc(heights.arms),
+    pelvis: calc(heights.pelvis),
+    legs: calc(heights.legs),
+    feet: calc(heights.feet)
   };
 }
 function updateSubmersion(state) {
@@ -1697,7 +1749,8 @@ function updateSubmersion(state) {
     const pinBonus = item.pinnedBy ? 12 : 0;
     const sub = clamp((fluidHeight - normHeight * 0.72) / 0.65 * 100 + pinBonus, 10, 100);
     item.submersion = Math.round(sub);
-    item.headSubmerged = item.entry === "head-first" ? item.submersion >= 30 : item.submersion >= 80;
+    const headHeight = (POSTURE_HEIGHTS[item.posture ?? "curled"] ?? POSTURE_HEIGHTS.curled).head;
+    item.headSubmerged = item.submersion / 100 >= headHeight + 0.05;
   }
 }
 function runGiPipeline(state, settings, elapsedHours) {

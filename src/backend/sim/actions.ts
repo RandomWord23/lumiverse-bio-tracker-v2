@@ -1,6 +1,6 @@
 import { clamp, mixFreshAir, pctToDepth } from '../../shared/defaults.ts'
-import { computeBellyTelemetry, computeColonTelemetry } from '../../shared/telemetry.ts'
-import type { BioState, PatchAction, QueuedAction, TickEvent } from '../../shared/schema'
+import { computeBellyTelemetry, computeColonTelemetry, POSTURE_HEIGHTS, POSTURE_LABEL } from '../../shared/telemetry.ts'
+import type { BioState, PatchAction, PreyPosture, QueuedAction, TickEvent } from '../../shared/schema'
 
 function tryWakeSleepingPrey(
   state: BioState,
@@ -191,7 +191,8 @@ function runSingleAction(
   prey.sleeping = false
 
   if (kind === 'thrash') {
-    const power = clamp((prey.stamina / 100) * (prey.zones.legs / 100), 0.15, 1)
+    const postureMult = prey.posture === 'curled' || prey.posture === 'folded' ? 0.72 : 1.0
+    const power = clamp((prey.stamina / 100) * (prey.zones.legs / 100) * postureMult, 0.15, 1)
     const indGain = Math.round(18 * power * (state.suppressing ? 0.45 : 1))
     state.indigestion = clamp(state.indigestion + indGain, 0, 100)
     prey.stamina = clamp(prey.stamina - 16, 0, 100)
@@ -225,22 +226,35 @@ function runSingleAction(
   if (kind === 'flip') {
     const t = computeBellyTelemetry(state)
     let chance = t.fillPct < 55 ? 0.8 : t.fillPct < 85 ? 0.45 : t.fillPct < 100 ? 0.15 : 0.05
+    const limbLeverage = clamp(((prey.zones.legs + (prey.zones.arms ?? 100)) / 200), 0.4, 1)
+    chance *= limbLeverage
     if (prey.pinnedBy || state.suppressing) chance *= 0.25
     prey.stamina = clamp(prey.stamina - 16, 0, 100)
     state.indigestion = clamp(state.indigestion + 10, 0, 100)
     if (Math.random() < chance) {
-      prey.entry = prey.entry === 'head-first' ? 'feet-first' : 'head-first'
-      prey.headSubmerged = prey.entry === 'head-first' ? prey.submersion >= 30 : prey.submersion >= 80
-      prey.doing = prey.entry === 'feet-first' ? 'twisted around right-side up!' : 'flipped upside down'
+      let nextPosture: PreyPosture
+      if (prey.posture === 'inverted' || prey.posture === 'folded' || prey.posture === 'sprawled') {
+        nextPosture = t.fillPct >= 55 ? 'curled' : 'crouched'
+        prey.entry = 'feet-first'
+      } else if (prey.posture === 'curled') {
+        nextPosture = t.fillPct < 45 ? 'upright' : 'crouched'
+        prey.entry = 'feet-first'
+      } else {
+        nextPosture = 'curled'
+      }
+      prey.posture = nextPosture
+      const headH = POSTURE_HEIGHTS[nextPosture].head
+      prey.headSubmerged = prey.submersion / 100 >= headH + 0.05
+      prey.doing = `shifted into ${POSTURE_LABEL[nextPosture].toLowerCase()}`
       events.push({
         category: 'struggle',
-        message: `${prey.name} twisted inside with a huge belly lurch and flipped ${prey.entry}!`,
+        message: `${prey.name} twisted inside with a huge belly lurch into ${POSTURE_LABEL[nextPosture]}!`,
       })
     } else {
-      prey.doing = 'wedged too tightly to flip around'
+      prey.doing = 'wedged too tightly to shift posture'
       events.push({
         category: 'struggle',
-        message: `${prey.name} tried to flip around, but it was too cramped (${Math.round(t.fillPct)}% full).`,
+        message: `${prey.name} tried to shift posture, but it was too cramped (${Math.round(t.fillPct)}% full).`,
       })
     }
     tryWakeSleepingPred(state, 0.65, prey.name, 'twisting heavily inside', events)
@@ -248,9 +262,10 @@ function runSingleAction(
   }
 
   if (kind === 'pressOut') {
+    const armMult = clamp((prey.zones.arms ?? 100) / 100, 0.4, 1)
     prey.stamina = clamp(prey.stamina - 8, 0, 100)
-    state.indigestion = clamp(state.indigestion + 5, 0, 100)
-    state.arousal = Math.round(clamp(state.arousal + 6, 0, 100))
+    state.indigestion = clamp(state.indigestion + Math.round(5 * armMult), 0, 100)
+    state.arousal = Math.round(clamp(state.arousal + Math.round(6 * armMult), 0, 100))
     prey.doing = 'pressing distinct hand and face outlines against the front belly wall'
     events.push({ category: 'struggle', message: `${prey.name} pressed visibly outward against the belly wall.` })
     tryWakeSleepingPred(state, 0.65, prey.name, 'pressing hard against the belly wall', events)
@@ -258,12 +273,13 @@ function runSingleAction(
   }
 
   if (kind === 'massage') {
+    const armMult = clamp((prey.zones.arms ?? 100) / 100, 0.4, 1)
     prey.stamina = clamp(prey.stamina - 6, 0, 100)
-    state.indigestion = clamp(state.indigestion - 10, 0, 100)
-    state.arousal = Math.round(clamp(state.arousal + 14, 0, 100))
+    state.indigestion = clamp(state.indigestion - Math.round(10 * armMult), 0, 100)
+    state.arousal = Math.round(clamp(state.arousal + Math.round(14 * armMult), 0, 100))
     prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 10, 0, 100))
     prey.doing = 'gently kneading and massaging the warm stomach walls'
-    events.push({ category: 'struggle', message: `${prey.name} massaged from inside (-10% indigestion, +14% arousal).` })
+    events.push({ category: 'struggle', message: `${prey.name} massaged from inside (-${Math.round(10 * armMult)}% indigestion, +${Math.round(14 * armMult)}% arousal).` })
     tryWakeSleepingPred(state, 0.1, prey.name, 'kneading softly inside', events)
     return
   }

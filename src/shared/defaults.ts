@@ -337,6 +337,9 @@ function hydrateItems(rawItems: unknown): OrganItem[] {
       effect: i.effect ?? 'none',
       hold: Boolean(i.hold),
       entry: i.entry ?? 'head-first',
+      posture:
+        i.posture ??
+        (i.entry === 'feet-first' ? 'crouched' : 'curled'),
       depth,
       depthPct,
       submersion: typeof i.submersion === 'number' ? i.submersion : 0,
@@ -347,7 +350,16 @@ function hydrateItems(rawItems: unknown): OrganItem[] {
       arousal: typeof i.arousal === 'number' ? i.arousal : 0,
       orgasmCount: typeof i.orgasmCount === 'number' ? i.orgasmCount : 0,
       gear: Array.isArray(i.gear) ? i.gear.map((g: GearItem) => ({ ...g })) : [],
-      zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
+      zones: i.zones
+        ? {
+            head: i.zones.head ?? 100,
+            torso: i.zones.torso ?? 100,
+            arms: i.zones.arms ?? i.zones.torso ?? 100,
+            pelvis: i.zones.pelvis ?? i.zones.torso ?? 100,
+            legs: i.zones.legs ?? 100,
+            feet: i.zones.feet ?? i.zones.legs ?? 100,
+          }
+        : { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
       morale: i.morale ?? (i.willingness === 'willing' || i.willingness === 'eager' ? 'Calm / Content' : 'Defiant'),
     }
   })

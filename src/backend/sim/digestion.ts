@@ -1,4 +1,5 @@
 import { clamp, getStomachCapacity, pctToDepth } from '../../shared/defaults.ts'
+import { POSTURE_HEIGHTS } from '../../shared/telemetry.ts'
 import type {
   BioSettings,
   BioState,
@@ -48,24 +49,21 @@ const DEPTH_HEIGHT: Record<OrganItem['depth'], number> = {
   top: 0.75,
 }
 
-/** Auto-derive 3-zone integrity from overall progress, entry orientation, and submersion. */
+/** Auto-derive 6-part body integrity from overall progress, posture heights, and submersion. */
 export function computePreyZones(item: OrganItem): PreyZones {
   const p = item.progress
-  if (p <= 0.1) return { head: 100, torso: 100, legs: 100 }
-  // Scale directional bias smoothly by progress so fresh prey starts at 100/100/100
-  const maxBias = 14 + (item.submersion / 100) * 14
-  const bias = maxBias * Math.min(1, p / 25)
-  if (item.entry === 'head-first') {
-    return {
-      head: Math.round(clamp(100 - (p + bias), 0, 100)),
-      torso: Math.round(clamp(100 - p, 0, 100)),
-      legs: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100)),
-    }
-  }
+  if (p <= 0.1) return { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 }
+  const heights = POSTURE_HEIGHTS[item.posture ?? 'curled'] ?? POSTURE_HEIGHTS.curled
+  // Lower parts (height near 0) take noticeably faster acid wear than higher parts (height near 1)
+  const maxSwing = (18 + (item.submersion / 100) * 16) * Math.min(1, p / 25)
+  const calc = (h: number) => Math.round(clamp(100 - (p + (0.5 - h) * maxSwing), 0, 100))
   return {
-    head: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100)),
-    torso: Math.round(clamp(100 - p, 0, 100)),
-    legs: Math.round(clamp(100 - (p + bias), 0, 100)),
+    head: calc(heights.head),
+    torso: calc(heights.torso),
+    arms: calc(heights.arms),
+    pelvis: calc(heights.pelvis),
+    legs: calc(heights.legs),
+    feet: calc(heights.feet),
   }
 }
 
@@ -102,8 +100,8 @@ export function updateSubmersion(state: BioState): void {
     const pinBonus = item.pinnedBy ? 12 : 0
     const sub = clamp(((fluidHeight - normHeight * 0.72) / 0.65) * 100 + pinBonus, 10, 100)
     item.submersion = Math.round(sub)
-    item.headSubmerged =
-      item.entry === 'head-first' ? item.submersion >= 30 : item.submersion >= 80
+    const headHeight = (POSTURE_HEIGHTS[item.posture ?? 'curled'] ?? POSTURE_HEIGHTS.curled).head
+    item.headSubmerged = item.submersion / 100 >= headHeight + 0.05
   }
 }
 

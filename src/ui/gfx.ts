@@ -373,32 +373,98 @@ export function renderStomachGfx(
 }
 
 /**
- * 2. Prey 3-Zone Mini Body Silhouette SVG
- * Flips upside-down for head-first, colors Head/Torso/Legs by real integrity,
- * and draws a live translucent liquid waterline at item.submersion%.
+ * 2. Prey 6-Part Posture Silhouette SVG
+ * Draws the prey in their actual stomach posture (curled, inverted, folded,
+ * crouched, sprawled, upright), coloring all 6 body parts by real integrity
+ * with the live liquid waterline cutting across whichever parts are submerged.
  */
 export function renderPreySilhouetteGfx(item: OrganItem): HTMLElement {
   const wrap = document.createElement('div')
   wrap.className = 'bt2-prey-gfx'
 
-  const headCol = zoneColor(item.zones.head)
-  const torsoCol = zoneColor(item.zones.torso)
-  const legsCol = zoneColor(item.zones.legs)
-  const flip = item.entry === 'head-first' ? 'transform="rotate(180 32 46)"' : ''
+  const z = item.zones
+  const partFill = (pct: number) =>
+    `fill="${zoneColor(pct)}" fill-opacity="${clamp(0.28 + (pct / 100) * 0.72, 0.22, 1).toFixed(2)}" stroke="rgba(255,255,255,0.48)" stroke-width="0.9"`
+  const headAttr = partFill(z.head ?? 100)
+  const torsoAttr = partFill(z.torso ?? 100)
+  const armsAttr = partFill(z.arms ?? z.torso ?? 100)
+  const pelvisAttr = partFill(z.pelvis ?? z.torso ?? 100)
+  const legsAttr = partFill(z.legs ?? 100)
+  const feetAttr = partFill(z.feet ?? z.legs ?? 100)
+
+  const posture = item.posture ?? (item.entry === 'feet-first' ? 'crouched' : 'curled')
+  let bodySvg = ''
+
+  if (posture === 'curled') {
+    // Fetal ball: pelvis/legs/feet tucked low, curved back, head & arms tucked near chest/knees
+    bodySvg = `
+      <path d="M 22,36 C 14,44 16,60 28,66 L 38,62 C 30,56 30,44 36,38 Z" ${torsoAttr}/>
+      <ellipse cx="32" cy="67" rx="11" ry="7" ${pelvisAttr}/>
+      <path d="M 38,65 C 49,64 51,50 42,46 C 36,44 33,52 38,58 Z" ${legsAttr}/>
+      <ellipse cx="42" cy="74" rx="6.5" ry="3.8" transform="rotate(-14 42 74)" ${feetAttr}/>
+      <path d="M 30,42 C 38,44 43,50 41,56" fill="none" stroke="${zoneColor(z.arms ?? 100)}" stroke-width="5.2" stroke-linecap="round"/>
+      <circle cx="35" cy="31" r="8.2" ${headAttr}/>
+    `
+  } else if (posture === 'folded') {
+    // Jackknifed V: pelvis at bottom, torso+head angled up-left, legs+feet angled up-right
+    bodySvg = `
+      <ellipse cx="32" cy="72" rx="11" ry="7" ${pelvisAttr}/>
+      <path d="M 25,68 L 15,40 L 25,36 L 34,64 Z" ${torsoAttr}/>
+      <path d="M 36,66 L 46,34 L 54,37 L 43,69 Z" ${legsAttr}/>
+      <ellipse cx="51" cy="29" rx="5.5" ry="3.5" transform="rotate(-24 51 29)" ${feetAttr}/>
+      <path d="M 23,44 L 35,48" fill="none" stroke="${zoneColor(z.arms ?? 100)}" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="19" cy="28" r="8" ${headAttr}/>
+    `
+  } else if (posture === 'crouched') {
+    // Kneeling/crouched: feet & folded legs low, torso & head higher
+    bodySvg = `
+      <ellipse cx="22" cy="79" rx="7" ry="3.8" ${feetAttr}/>
+      <ellipse cx="42" cy="79" rx="7" ry="3.8" ${feetAttr}/>
+      <rect x="17" y="63" width="13" height="14" rx="5" ${legsAttr}/>
+      <rect x="34" y="63" width="13" height="14" rx="5" ${legsAttr}/>
+      <rect x="21" y="53" width="22" height="13" rx="6" ${pelvisAttr}/>
+      <rect x="21" y="31" width="22" height="23" rx="7" ${torsoAttr}/>
+      <rect x="14" y="34" width="6" height="18" rx="3" ${armsAttr}/>
+      <rect x="44" y="34" width="6" height="18" rx="3" ${armsAttr}/>
+      <circle cx="32" cy="20" r="8" ${headAttr}/>
+    `
+  } else if (posture === 'sprawled') {
+    // Horizontal sprawl across the middle: all parts at roughly the same fluid depth
+    bodySvg = `
+      <circle cx="13" cy="48" r="7" ${headAttr}/>
+      <rect x="21" y="41" width="16" height="14" rx="5" ${torsoAttr}/>
+      <rect x="23" y="34" width="13" height="5.5" rx="2.5" ${armsAttr}/>
+      <rect x="36" y="42" width="9" height="12" rx="4" ${pelvisAttr}/>
+      <rect x="44" y="43" width="12" height="10" rx="4" ${legsAttr}/>
+      <ellipse cx="57" cy="48" rx="3.2" ry="5.5" ${feetAttr}/>
+    `
+  } else {
+    // Upright or Inverted (180° flip)
+    const flip = posture === 'inverted' ? 'transform="rotate(180 32 46)"' : ''
+    bodySvg = `
+      <g ${flip}>
+        <circle cx="32" cy="16" r="7.8" ${headAttr}/>
+        <rect x="22" y="26" width="20" height="20" rx="6" ${torsoAttr}/>
+        <rect x="14" y="28" width="6" height="19" rx="3" ${armsAttr}/>
+        <rect x="44" y="28" width="6" height="19" rx="3" ${armsAttr}/>
+        <rect x="22" y="45" width="20" height="11" rx="5" ${pelvisAttr}/>
+        <rect x="22" y="55" width="8.5" height="21" rx="4" ${legsAttr}/>
+        <rect x="33.5" y="55" width="8.5" height="21" rx="4" ${legsAttr}/>
+        <ellipse cx="26" cy="79" rx="5" ry="3.2" ${feetAttr}/>
+        <ellipse cx="38" cy="79" rx="5" ry="3.2" ${feetAttr}/>
+      </g>
+    `
+  }
+
   const waterTop = clamp(88 - (item.submersion / 100) * 80, 6, 88)
   const waterH = Math.max(0, 92 - waterTop)
-  const deadOpacity = item.lifeState === 'dead' ? '0.52' : '0.92'
+  const deadOpacity = item.lifeState === 'dead' ? '0.52' : '0.94'
 
   wrap.innerHTML = `
     <svg viewBox="0 0 64 92" class="bt2-svg-prey">
       <rect x="2" y="2" width="60" height="88" rx="10" fill="rgba(0,0,0,0.22)" stroke="rgba(255,255,255,0.1)"/>
-      <g ${flip} opacity="${deadOpacity}">
-        <circle cx="32" cy="18" r="8.5" fill="${headCol}" fill-opacity="${clamp(0.25 + (item.zones.head / 100) * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
-        <rect x="21" y="29" width="22" height="26" rx="7" fill="${torsoCol}" fill-opacity="${clamp(0.25 + (item.zones.torso / 100) * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
-        <rect x="13" y="31" width="6" height="20" rx="3" fill="${torsoCol}" fill-opacity="0.7"/>
-        <rect x="45" y="31" width="6" height="20" rx="3" fill="${torsoCol}" fill-opacity="0.7"/>
-        <rect x="22" y="57" width="8.5" height="25" rx="4" fill="${legsCol}" fill-opacity="${clamp(0.25 + (item.zones.legs / 100) * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
-        <rect x="33.5" y="57" width="8.5" height="25" rx="4" fill="${legsCol}" fill-opacity="${clamp(0.25 + (item.zones.legs / 100) * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
+      <g opacity="${deadOpacity}">
+        ${bodySvg}
       </g>
       <rect x="3" y="${waterTop.toFixed(1)}" width="58" height="${waterH.toFixed(1)}" rx="6" fill="rgba(52, 211, 153, 0.26)"/>
       <line x1="3" y1="${waterTop.toFixed(1)}" x2="61" y2="${waterTop.toFixed(1)}" stroke="rgba(110, 231, 183, 0.85)" stroke-width="1.4" stroke-dasharray="3 2"/>

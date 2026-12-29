@@ -1,5 +1,5 @@
 import { gearConditionLabel } from '../../shared/defaults.ts'
-import { computeItemEtaHours, computeMuffleLabel } from '../../shared/telemetry.ts'
+import { computeItemEtaHours, computeMuffleLabel, POSTURE_LABEL } from '../../shared/telemetry.ts'
 import type {
   BioSettings,
   BioState,
@@ -12,6 +12,7 @@ import type {
   Organ,
   OrganItem,
   PreyActionKind,
+  PreyPosture,
   Willingness,
 } from '../../shared/schema'
 import { h, progressBar, segmentedControl, switchRow } from '../components'
@@ -98,14 +99,19 @@ function renderPreyDetails(
     ]),
   )
 
-  // Live Prey 3-Zone Silhouette GFX + Roomy Zone Bars
+  // Live Prey 6-Part Posture Silhouette GFX + Clean 2×3 Body Part Grid
   box.append(
     h('div', { className: 'bt2-prey-top-row' }, [
       renderPreySilhouetteGfx(item),
       h('div', { className: 'bt2-prey-zones-col' }, [
-        progressBar('Head', `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? 'crit' : 'accent'),
-        progressBar('Torso', `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? 'crit' : 'accent'),
-        progressBar('Legs', `${item.zones.legs}%`, item.zones.legs, 'accent'),
+        h('div', { className: 'bt2-grid-2' }, [
+          progressBar('Head', `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? 'crit' : 'accent'),
+          progressBar('Torso', `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? 'crit' : 'accent'),
+          progressBar('Arms', `${item.zones.arms ?? 100}%`, item.zones.arms ?? 100, 'accent'),
+          progressBar('Pelvis', `${item.zones.pelvis ?? 100}%`, item.zones.pelvis ?? 100, 'accent'),
+          progressBar('Legs', `${item.zones.legs}%`, item.zones.legs, 'accent'),
+          progressBar('Feet', `${item.zones.feet ?? 100}%`, item.zones.feet ?? 100, 'accent'),
+        ]),
       ]),
     ]),
   )
@@ -137,7 +143,7 @@ function renderPreyDetails(
     // ── VIEW MODE: clean, non-interactive display (no accidental mobile keyboard!) ──
     const posTags = h('div', { className: 'bt2-feel-tags' }, [
       h('span', { className: 'bt2-feel-tag', text: item.willingness }),
-      h('span', { className: 'bt2-feel-tag', text: item.entry }),
+      h('span', { className: 'bt2-feel-tag', text: POSTURE_LABEL[item.posture ?? 'curled'] ?? item.posture }),
     ])
     if (item.hold) {
       posTags.append(h('span', { className: 'bt2-feel-tag', text: '⏸ HELD' }))
@@ -234,8 +240,11 @@ function renderPreyDetails(
         makeSelect<Willingness>('Willingness', ['eager', 'willing', 'reluctant', 'fighting'], item.willingness, (v) =>
           updateItem({ willingness: v }),
         ),
-        makeSelect<EntryOrientation>('Orientation', ['head-first', 'feet-first'], item.entry, (v) =>
-          updateItem({ entry: v }),
+        makeSelect<PreyPosture>(
+          'Posture',
+          ['curled', 'inverted', 'folded', 'crouched', 'sprawled', 'upright'],
+          item.posture ?? 'curled',
+          (v) => updateItem({ posture: v, entry: v === 'inverted' ? 'head-first' : 'feet-first' }),
         ),
       ]),
       switchRow('Hold (pause breakdown & air drain)', item.hold, (hold) => updateItem({ hold })),
@@ -596,6 +605,7 @@ export function renderContentsTab(
             hold: false,
             willingness: 'reluctant',
             entry: entrySel.value as EntryOrientation,
+            posture: entrySel.value === 'head-first' ? 'inverted' : 'crouched',
             depth: 'middle',
             depthPct: 50,
             submersion: 20,
@@ -610,7 +620,7 @@ export function renderContentsTab(
             gear: [],
             material: tp === 'Object' ? (matSel.value as GearMaterial) : undefined,
             zone: tp === 'Object' ? 'accessory' : undefined,
-            zones: { head: 100, torso: 100, legs: 100 },
+            zones: { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
             morale: 'Defiant',
             struggleRate: 0,
             addedAt: 0,

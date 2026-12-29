@@ -1,5 +1,40 @@
 import { clamp, getStomachCapacity } from './defaults.ts'
-import type { BellyTelemetry, BioSettings, BioState, ColonTelemetry, OrganItem, WasteConsistency } from './schema'
+import type {
+  BellyTelemetry,
+  BioSettings,
+  BioState,
+  ColonTelemetry,
+  OrganItem,
+  PreyPosture,
+  PreyZones,
+  WasteConsistency,
+} from './schema'
+
+export const POSTURE_LABEL: Record<PreyPosture, string> = {
+  curled: 'Curled / Fetal',
+  inverted: 'Inverted / Head-Down',
+  folded: 'Folded / Jackknifed',
+  crouched: 'Crouched / Kneeling',
+  sprawled: 'Sprawled / Horizontal',
+  upright: 'Upright / Stretched',
+}
+
+/** Per-body-part relative vertical height inside the stomach (0 = lowest in acid, 1 = highest near air). */
+export const POSTURE_HEIGHTS: Record<PreyPosture, PreyZones> = {
+  curled: { head: 0.62, torso: 0.48, arms: 0.56, pelvis: 0.25, legs: 0.28, feet: 0.18 },
+  inverted: { head: 0.1, torso: 0.46, arms: 0.2, pelvis: 0.64, legs: 0.82, feet: 0.94 },
+  folded: { head: 0.72, torso: 0.42, arms: 0.58, pelvis: 0.12, legs: 0.52, feet: 0.78 },
+  crouched: { head: 0.84, torso: 0.6, arms: 0.66, pelvis: 0.4, legs: 0.24, feet: 0.12 },
+  sprawled: { head: 0.46, torso: 0.42, arms: 0.44, pelvis: 0.42, legs: 0.44, feet: 0.46 },
+  upright: { head: 0.92, torso: 0.68, arms: 0.64, pelvis: 0.48, legs: 0.28, feet: 0.1 },
+}
+
+export function getSubmergedParts(item: Pick<OrganItem, 'posture' | 'submersion'>): (keyof PreyZones)[] {
+  const heights = POSTURE_HEIGHTS[item.posture ?? 'curled'] ?? POSTURE_HEIGHTS.curled
+  const subFrac = clamp((item.submersion ?? 0) / 100, 0, 1)
+  const parts: (keyof PreyZones)[] = ['head', 'torso', 'arms', 'pelvis', 'legs', 'feet']
+  return parts.filter((k) => subFrac >= heights[k] + 0.05)
+}
 
 const ACTIVITY_SLOSH: Record<BioState['activity'], number> = {
   resting: 0.65,

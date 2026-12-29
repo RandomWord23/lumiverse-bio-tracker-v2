@@ -472,6 +472,28 @@ function resolveSkinPalette(preset, customHex) {
 }
 
 // src/shared/telemetry.ts
+var POSTURE_LABEL = {
+  curled: "Curled / Fetal",
+  inverted: "Inverted / Head-Down",
+  folded: "Folded / Jackknifed",
+  crouched: "Crouched / Kneeling",
+  sprawled: "Sprawled / Horizontal",
+  upright: "Upright / Stretched"
+};
+var POSTURE_HEIGHTS = {
+  curled: { head: 0.62, torso: 0.48, arms: 0.56, pelvis: 0.25, legs: 0.28, feet: 0.18 },
+  inverted: { head: 0.1, torso: 0.46, arms: 0.2, pelvis: 0.64, legs: 0.82, feet: 0.94 },
+  folded: { head: 0.72, torso: 0.42, arms: 0.58, pelvis: 0.12, legs: 0.52, feet: 0.78 },
+  crouched: { head: 0.84, torso: 0.6, arms: 0.66, pelvis: 0.4, legs: 0.24, feet: 0.12 },
+  sprawled: { head: 0.46, torso: 0.42, arms: 0.44, pelvis: 0.42, legs: 0.44, feet: 0.46 },
+  upright: { head: 0.92, torso: 0.68, arms: 0.64, pelvis: 0.48, legs: 0.28, feet: 0.1 }
+};
+function getSubmergedParts(item) {
+  const heights = POSTURE_HEIGHTS[item.posture ?? "curled"] ?? POSTURE_HEIGHTS.curled;
+  const subFrac = clamp((item.submersion ?? 0) / 100, 0, 1);
+  const parts = ["head", "torso", "arms", "pelvis", "legs", "feet"];
+  return parts.filter((k) => subFrac >= heights[k] + 0.05);
+}
 var ACTIVITY_SLOSH = {
   resting: 0.65,
   normal: 1,
@@ -1853,7 +1875,8 @@ function runSingleAction(state, kind, targetId, volume, events) {
   if (!prey) return;
   prey.sleeping = false;
   if (kind === "thrash") {
-    const power = clamp(prey.stamina / 100 * (prey.zones.legs / 100), 0.15, 1);
+    const postureMult = prey.posture === "curled" || prey.posture === "folded" ? 0.72 : 1;
+    const power = clamp(prey.stamina / 100 * (prey.zones.legs / 100) * postureMult, 0.15, 1);
     const indGain = Math.round(18 * power * (state.suppressing ? 0.45 : 1));
     state.indigestion = clamp(state.indigestion + indGain, 0, 100);
     prey.stamina = clamp(prey.stamina - 16, 0, 100);
@@ -1885,43 +1908,58 @@ function runSingleAction(state, kind, targetId, volume, events) {
   if (kind === "flip") {
     const t = computeBellyTelemetry(state);
     let chance = t.fillPct < 55 ? 0.8 : t.fillPct < 85 ? 0.45 : t.fillPct < 100 ? 0.15 : 0.05;
+    const limbLeverage = clamp((prey.zones.legs + (prey.zones.arms ?? 100)) / 200, 0.4, 1);
+    chance *= limbLeverage;
     if (prey.pinnedBy || state.suppressing) chance *= 0.25;
     prey.stamina = clamp(prey.stamina - 16, 0, 100);
     state.indigestion = clamp(state.indigestion + 10, 0, 100);
     if (Math.random() < chance) {
-      prey.entry = prey.entry === "head-first" ? "feet-first" : "head-first";
-      prey.headSubmerged = prey.entry === "head-first" ? prey.submersion >= 30 : prey.submersion >= 80;
-      prey.doing = prey.entry === "feet-first" ? "twisted around right-side up!" : "flipped upside down";
+      let nextPosture;
+      if (prey.posture === "inverted" || prey.posture === "folded" || prey.posture === "sprawled") {
+        nextPosture = t.fillPct >= 55 ? "curled" : "crouched";
+        prey.entry = "feet-first";
+      } else if (prey.posture === "curled") {
+        nextPosture = t.fillPct < 45 ? "upright" : "crouched";
+        prey.entry = "feet-first";
+      } else {
+        nextPosture = "curled";
+      }
+      prey.posture = nextPosture;
+      const headH = POSTURE_HEIGHTS[nextPosture].head;
+      prey.headSubmerged = prey.submersion / 100 >= headH + 0.05;
+      prey.doing = `shifted into ${POSTURE_LABEL[nextPosture].toLowerCase()}`;
       events.push({
         category: "struggle",
-        message: `${prey.name} twisted inside with a huge belly lurch and flipped ${prey.entry}!`
+        message: `${prey.name} twisted inside with a huge belly lurch into ${POSTURE_LABEL[nextPosture]}!`
       });
     } else {
-      prey.doing = "wedged too tightly to flip around";
+      prey.doing = "wedged too tightly to shift posture";
       events.push({
         category: "struggle",
-        message: `${prey.name} tried to flip around, but it was too cramped (${Math.round(t.fillPct)}% full).`
+        message: `${prey.name} tried to shift posture, but it was too cramped (${Math.round(t.fillPct)}% full).`
       });
     }
     tryWakeSleepingPred(state, 0.65, prey.name, "twisting heavily inside", events);
     return;
   }
   if (kind === "pressOut") {
+    const armMult = clamp((prey.zones.arms ?? 100) / 100, 0.4, 1);
     prey.stamina = clamp(prey.stamina - 8, 0, 100);
-    state.indigestion = clamp(state.indigestion + 5, 0, 100);
-    state.arousal = Math.round(clamp(state.arousal + 6, 0, 100));
+    state.indigestion = clamp(state.indigestion + Math.round(5 * armMult), 0, 100);
+    state.arousal = Math.round(clamp(state.arousal + Math.round(6 * armMult), 0, 100));
     prey.doing = "pressing distinct hand and face outlines against the front belly wall";
     events.push({ category: "struggle", message: `${prey.name} pressed visibly outward against the belly wall.` });
     tryWakeSleepingPred(state, 0.65, prey.name, "pressing hard against the belly wall", events);
     return;
   }
   if (kind === "massage") {
+    const armMult = clamp((prey.zones.arms ?? 100) / 100, 0.4, 1);
     prey.stamina = clamp(prey.stamina - 6, 0, 100);
-    state.indigestion = clamp(state.indigestion - 10, 0, 100);
-    state.arousal = Math.round(clamp(state.arousal + 14, 0, 100));
+    state.indigestion = clamp(state.indigestion - Math.round(10 * armMult), 0, 100);
+    state.arousal = Math.round(clamp(state.arousal + Math.round(14 * armMult), 0, 100));
     prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 10, 0, 100));
     prey.doing = "gently kneading and massaging the warm stomach walls";
-    events.push({ category: "struggle", message: `${prey.name} massaged from inside (-10% indigestion, +14% arousal).` });
+    events.push({ category: "struggle", message: `${prey.name} massaged from inside (-${Math.round(10 * armMult)}% indigestion, +${Math.round(14 * armMult)}% arousal).` });
     tryWakeSleepingPred(state, 0.1, prey.name, "kneading softly inside", events);
     return;
   }
@@ -2030,20 +2068,17 @@ var DEPTH_HEIGHT = {
 };
 function computePreyZones(item) {
   const p = item.progress;
-  if (p <= 0.1) return { head: 100, torso: 100, legs: 100 };
-  const maxBias = 14 + item.submersion / 100 * 14;
-  const bias = maxBias * Math.min(1, p / 25);
-  if (item.entry === "head-first") {
-    return {
-      head: Math.round(clamp(100 - (p + bias), 0, 100)),
-      torso: Math.round(clamp(100 - p, 0, 100)),
-      legs: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100))
-    };
-  }
+  if (p <= 0.1) return { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 };
+  const heights = POSTURE_HEIGHTS[item.posture ?? "curled"] ?? POSTURE_HEIGHTS.curled;
+  const maxSwing = (18 + item.submersion / 100 * 16) * Math.min(1, p / 25);
+  const calc = (h2) => Math.round(clamp(100 - (p + (0.5 - h2) * maxSwing), 0, 100));
   return {
-    head: Math.round(clamp(100 - Math.max(0, p - bias), 0, 100)),
-    torso: Math.round(clamp(100 - p, 0, 100)),
-    legs: Math.round(clamp(100 - (p + bias), 0, 100))
+    head: calc(heights.head),
+    torso: calc(heights.torso),
+    arms: calc(heights.arms),
+    pelvis: calc(heights.pelvis),
+    legs: calc(heights.legs),
+    feet: calc(heights.feet)
   };
 }
 function updateSubmersion(state) {
@@ -2069,7 +2104,8 @@ function updateSubmersion(state) {
     const pinBonus = item.pinnedBy ? 12 : 0;
     const sub = clamp((fluidHeight - normHeight * 0.72) / 0.65 * 100 + pinBonus, 10, 100);
     item.submersion = Math.round(sub);
-    item.headSubmerged = item.entry === "head-first" ? item.submersion >= 30 : item.submersion >= 80;
+    const headHeight = (POSTURE_HEIGHTS[item.posture ?? "curled"] ?? POSTURE_HEIGHTS.curled).head;
+    item.headSubmerged = item.submersion / 100 >= headHeight + 0.05;
   }
 }
 function runGiPipeline(state, settings, elapsedHours) {
@@ -3123,23 +3159,79 @@ function renderStomachGfx(state, t, mode) {
 function renderPreySilhouetteGfx(item) {
   const wrap = document.createElement("div");
   wrap.className = "bt2-prey-gfx";
-  const headCol = zoneColor(item.zones.head);
-  const torsoCol = zoneColor(item.zones.torso);
-  const legsCol = zoneColor(item.zones.legs);
-  const flip = item.entry === "head-first" ? 'transform="rotate(180 32 46)"' : "";
+  const z = item.zones;
+  const partFill = (pct) => `fill="${zoneColor(pct)}" fill-opacity="${clamp2(0.28 + pct / 100 * 0.72, 0.22, 1).toFixed(2)}" stroke="rgba(255,255,255,0.48)" stroke-width="0.9"`;
+  const headAttr = partFill(z.head ?? 100);
+  const torsoAttr = partFill(z.torso ?? 100);
+  const armsAttr = partFill(z.arms ?? z.torso ?? 100);
+  const pelvisAttr = partFill(z.pelvis ?? z.torso ?? 100);
+  const legsAttr = partFill(z.legs ?? 100);
+  const feetAttr = partFill(z.feet ?? z.legs ?? 100);
+  const posture = item.posture ?? (item.entry === "feet-first" ? "crouched" : "curled");
+  let bodySvg = "";
+  if (posture === "curled") {
+    bodySvg = `
+      <path d="M 22,36 C 14,44 16,60 28,66 L 38,62 C 30,56 30,44 36,38 Z" ${torsoAttr}/>
+      <ellipse cx="32" cy="67" rx="11" ry="7" ${pelvisAttr}/>
+      <path d="M 38,65 C 49,64 51,50 42,46 C 36,44 33,52 38,58 Z" ${legsAttr}/>
+      <ellipse cx="42" cy="74" rx="6.5" ry="3.8" transform="rotate(-14 42 74)" ${feetAttr}/>
+      <path d="M 30,42 C 38,44 43,50 41,56" fill="none" stroke="${zoneColor(z.arms ?? 100)}" stroke-width="5.2" stroke-linecap="round"/>
+      <circle cx="35" cy="31" r="8.2" ${headAttr}/>
+    `;
+  } else if (posture === "folded") {
+    bodySvg = `
+      <ellipse cx="32" cy="72" rx="11" ry="7" ${pelvisAttr}/>
+      <path d="M 25,68 L 15,40 L 25,36 L 34,64 Z" ${torsoAttr}/>
+      <path d="M 36,66 L 46,34 L 54,37 L 43,69 Z" ${legsAttr}/>
+      <ellipse cx="51" cy="29" rx="5.5" ry="3.5" transform="rotate(-24 51 29)" ${feetAttr}/>
+      <path d="M 23,44 L 35,48" fill="none" stroke="${zoneColor(z.arms ?? 100)}" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="19" cy="28" r="8" ${headAttr}/>
+    `;
+  } else if (posture === "crouched") {
+    bodySvg = `
+      <ellipse cx="22" cy="79" rx="7" ry="3.8" ${feetAttr}/>
+      <ellipse cx="42" cy="79" rx="7" ry="3.8" ${feetAttr}/>
+      <rect x="17" y="63" width="13" height="14" rx="5" ${legsAttr}/>
+      <rect x="34" y="63" width="13" height="14" rx="5" ${legsAttr}/>
+      <rect x="21" y="53" width="22" height="13" rx="6" ${pelvisAttr}/>
+      <rect x="21" y="31" width="22" height="23" rx="7" ${torsoAttr}/>
+      <rect x="14" y="34" width="6" height="18" rx="3" ${armsAttr}/>
+      <rect x="44" y="34" width="6" height="18" rx="3" ${armsAttr}/>
+      <circle cx="32" cy="20" r="8" ${headAttr}/>
+    `;
+  } else if (posture === "sprawled") {
+    bodySvg = `
+      <circle cx="13" cy="48" r="7" ${headAttr}/>
+      <rect x="21" y="41" width="16" height="14" rx="5" ${torsoAttr}/>
+      <rect x="23" y="34" width="13" height="5.5" rx="2.5" ${armsAttr}/>
+      <rect x="36" y="42" width="9" height="12" rx="4" ${pelvisAttr}/>
+      <rect x="44" y="43" width="12" height="10" rx="4" ${legsAttr}/>
+      <ellipse cx="57" cy="48" rx="3.2" ry="5.5" ${feetAttr}/>
+    `;
+  } else {
+    const flip = posture === "inverted" ? 'transform="rotate(180 32 46)"' : "";
+    bodySvg = `
+      <g ${flip}>
+        <circle cx="32" cy="16" r="7.8" ${headAttr}/>
+        <rect x="22" y="26" width="20" height="20" rx="6" ${torsoAttr}/>
+        <rect x="14" y="28" width="6" height="19" rx="3" ${armsAttr}/>
+        <rect x="44" y="28" width="6" height="19" rx="3" ${armsAttr}/>
+        <rect x="22" y="45" width="20" height="11" rx="5" ${pelvisAttr}/>
+        <rect x="22" y="55" width="8.5" height="21" rx="4" ${legsAttr}/>
+        <rect x="33.5" y="55" width="8.5" height="21" rx="4" ${legsAttr}/>
+        <ellipse cx="26" cy="79" rx="5" ry="3.2" ${feetAttr}/>
+        <ellipse cx="38" cy="79" rx="5" ry="3.2" ${feetAttr}/>
+      </g>
+    `;
+  }
   const waterTop = clamp2(88 - item.submersion / 100 * 80, 6, 88);
   const waterH = Math.max(0, 92 - waterTop);
-  const deadOpacity = item.lifeState === "dead" ? "0.52" : "0.92";
+  const deadOpacity = item.lifeState === "dead" ? "0.52" : "0.94";
   wrap.innerHTML = `
     <svg viewBox="0 0 64 92" class="bt2-svg-prey">
       <rect x="2" y="2" width="60" height="88" rx="10" fill="rgba(0,0,0,0.22)" stroke="rgba(255,255,255,0.1)"/>
-      <g ${flip} opacity="${deadOpacity}">
-        <circle cx="32" cy="18" r="8.5" fill="${headCol}" fill-opacity="${clamp2(0.25 + item.zones.head / 100 * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
-        <rect x="21" y="29" width="22" height="26" rx="7" fill="${torsoCol}" fill-opacity="${clamp2(0.25 + item.zones.torso / 100 * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
-        <rect x="13" y="31" width="6" height="20" rx="3" fill="${torsoCol}" fill-opacity="0.7"/>
-        <rect x="45" y="31" width="6" height="20" rx="3" fill="${torsoCol}" fill-opacity="0.7"/>
-        <rect x="22" y="57" width="8.5" height="25" rx="4" fill="${legsCol}" fill-opacity="${clamp2(0.25 + item.zones.legs / 100 * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
-        <rect x="33.5" y="57" width="8.5" height="25" rx="4" fill="${legsCol}" fill-opacity="${clamp2(0.25 + item.zones.legs / 100 * 0.75, 0.2, 1).toFixed(2)}" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
+      <g opacity="${deadOpacity}">
+        ${bodySvg}
       </g>
       <rect x="3" y="${waterTop.toFixed(1)}" width="58" height="${waterH.toFixed(1)}" rx="6" fill="rgba(52, 211, 153, 0.26)"/>
       <line x1="3" y1="${waterTop.toFixed(1)}" x2="61" y2="${waterTop.toFixed(1)}" stroke="rgba(110, 231, 183, 0.85)" stroke-width="1.4" stroke-dasharray="3 2"/>
@@ -3748,6 +3840,7 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
               hold: false,
               willingness: "fighting",
               entry: "head-first",
+              posture: "inverted",
               depth: "bottom",
               depthPct: 18,
               submersion: 45,
@@ -3763,7 +3856,7 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
                 { id: `g${state.nextItemId}a`, name: "Shirt", material: "cloth", zone: "torso", integrity: 100, volume: 0.3 },
                 { id: `g${state.nextItemId}b`, name: "Toy", material: "silicone", zone: "internal", integrity: 100, volume: 0.2 }
               ],
-              zones: { head: 100, torso: 100, legs: 100 },
+              zones: { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
               morale: "Defiant",
               struggleRate: 10,
               addedAt: 0,
@@ -4929,9 +5022,14 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
     h("div", { className: "bt2-prey-top-row" }, [
       renderPreySilhouetteGfx(item),
       h("div", { className: "bt2-prey-zones-col" }, [
-        progressBar("Head", `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? "crit" : "accent"),
-        progressBar("Torso", `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? "crit" : "accent"),
-        progressBar("Legs", `${item.zones.legs}%`, item.zones.legs, "accent")
+        h("div", { className: "bt2-grid-2" }, [
+          progressBar("Head", `${item.zones.head}%`, item.zones.head, item.zones.head < 35 ? "crit" : "accent"),
+          progressBar("Torso", `${item.zones.torso}%`, item.zones.torso, item.zones.torso < 30 ? "crit" : "accent"),
+          progressBar("Arms", `${item.zones.arms ?? 100}%`, item.zones.arms ?? 100, "accent"),
+          progressBar("Pelvis", `${item.zones.pelvis ?? 100}%`, item.zones.pelvis ?? 100, "accent"),
+          progressBar("Legs", `${item.zones.legs}%`, item.zones.legs, "accent"),
+          progressBar("Feet", `${item.zones.feet ?? 100}%`, item.zones.feet ?? 100, "accent")
+        ])
       ])
     ])
   );
@@ -4957,7 +5055,7 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
   if (!isEditing) {
     const posTags = h("div", { className: "bt2-feel-tags" }, [
       h("span", { className: "bt2-feel-tag", text: item.willingness }),
-      h("span", { className: "bt2-feel-tag", text: item.entry })
+      h("span", { className: "bt2-feel-tag", text: POSTURE_LABEL[item.posture ?? "curled"] ?? item.posture })
     ]);
     if (item.hold) {
       posTags.append(h("span", { className: "bt2-feel-tag", text: "\u23F8 HELD" }));
@@ -5048,10 +5146,10 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
           (v) => updateItem({ willingness: v })
         ),
         makeSelect(
-          "Orientation",
-          ["head-first", "feet-first"],
-          item.entry,
-          (v) => updateItem({ entry: v })
+          "Posture",
+          ["curled", "inverted", "folded", "crouched", "sprawled", "upright"],
+          item.posture ?? "curled",
+          (v) => updateItem({ posture: v, entry: v === "inverted" ? "head-first" : "feet-first" })
         )
       ]),
       switchRow("Hold (pause breakdown & air drain)", item.hold, (hold) => updateItem({ hold })),
@@ -5376,6 +5474,7 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
             hold: false,
             willingness: "reluctant",
             entry: entrySel.value,
+            posture: entrySel.value === "head-first" ? "inverted" : "crouched",
             depth: "middle",
             depthPct: 50,
             submersion: 20,
@@ -5390,7 +5489,7 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
             gear: [],
             material: tp === "Object" ? matSel.value : void 0,
             zone: tp === "Object" ? "accessory" : void 0,
-            zones: { head: 100, torso: 100, legs: 100 },
+            zones: { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
             morale: "Defiant",
             struggleRate: 0,
             addedAt: 0
@@ -5513,10 +5612,13 @@ function formatItem(state, item, includeAppearance) {
   const pinFlag = item.pinnedBy ? ` pinned-under:"${item.pinnedBy}"` : "";
   const orgasmFlag = item.orgasmCount > 0 ? ` orgasms:${item.orgasmCount}` : "";
   const muffle = computeMuffleLabel(state, item);
+  const postureName = POSTURE_LABEL[item.posture ?? "curled"] ?? "Curled / Fetal";
+  const subParts = getSubmergedParts(item);
+  const subPartsStr = subParts.length > 0 ? ` submerged:[${subParts.join(",")}]` : "";
   const parts = [
     `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState}${sleepFlag} ${Math.round(item.progress)}%`,
-    `${item.entry} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${holdFlag}`,
-    `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
+    `${postureName} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${subPartsStr}${holdFlag}`,
+    `head:${item.zones.head}% torso:${item.zones.torso}% arms:${item.zones.arms ?? 100}% pelvis:${item.zones.pelvis ?? 100}% legs:${item.zones.legs}% feet:${item.zones.feet ?? 100}%`,
     `stamina:${Math.round(item.stamina)}% arousal:${Math.round(item.arousal ?? 0)}%${orgasmFlag} ${item.willingness} (${item.morale})`,
     `voice:${muffle}`
   ];

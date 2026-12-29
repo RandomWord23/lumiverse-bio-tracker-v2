@@ -21,6 +21,7 @@ export interface TransitingGear {
 }
 export type Willingness = 'eager' | 'willing' | 'reluctant' | 'fighting'
 export type EntryOrientation = 'head-first' | 'feet-first'
+export type PreyPosture = 'curled' | 'inverted' | 'folded' | 'crouched' | 'sprawled' | 'upright'
 export type StackDepth = 'bottom' | 'middle' | 'top'
 export type LifeState = 'alert' | 'dazed' | 'unconscious' | 'dead'
 export type ConsumableEffect = 'none' | 'alcohol' | 'water' | 'spicy' | 'soothing' | 'fatty' | 'sedative'
@@ -157,7 +158,10 @@ export interface ActorSlot {
 export interface PreyZones {
   head: number
   torso: number
+  arms: number
+  pelvis: number
   legs: number
+  feet: number
 }
 
 export interface OrganItem {
@@ -180,6 +184,8 @@ export interface OrganItem {
   // ── Prey-specific physical & vitality state ──
   willingness: Willingness
   entry: EntryOrientation
+  /** Physical posture inside the stomach; determines per-body-part acid heights & SVG silhouette. */
+  posture: PreyPosture
   depth: StackDepth
   /** Continuous vertical depth 0..100% (0 = pinned at bottom/fundus, 100 = pressed up at throat/top). */
   depthPct: number
@@ -459,6 +465,7 @@ export interface PatchAddItem {
   effect?: ConsumableEffect
   willingness?: Willingness
   entry?: EntryOrientation
+  posture?: PreyPosture
   depth?: StackDepth
   stamina?: number
   material?: GearMaterial
@@ -485,6 +492,7 @@ export interface PatchUpdateItem {
   effect?: ConsumableEffect
   willingness?: Willingness
   entry?: EntryOrientation
+  posture?: PreyPosture
   depth?: StackDepth
   stamina?: number
   addGear?: PatchGearInput[]

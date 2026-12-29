@@ -334,3 +334,18 @@ test('new prey interactions (masturbate, massage, flip) and pred/prey sleep auto
   const woke = runTick(res.state, '12:30', settings)
   assert.equal(woke.state.sleeping, false)
 })
+
+test('6-part body zones wear according to stomach posture heights', () => {
+  const settings = createDefaultSettings()
+  const base = createDefaultState()
+  base.acid = 70
+  const { state: foldedState } = applyPatch(base, {
+    add: [{ organ: 'stomach', name: 'Aya', type: 'Prey', weightKg: 40, posture: 'folded', willingness: 'willing' }],
+  })
+  const after2h = runTick(foldedState, '14:00', settings)
+  const aya = after2h.state.items[0]
+  assert.ok(aya)
+  // In folded/jackknifed posture, pelvis sits lowest in acid while head & feet stay higher
+  assert.ok(aya.zones.pelvis < aya.zones.head)
+  assert.ok(aya.zones.pelvis < aya.zones.feet)
+})

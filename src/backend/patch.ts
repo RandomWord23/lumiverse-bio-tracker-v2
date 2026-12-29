@@ -28,6 +28,7 @@ import type {
   PenisCut,
   PenisState,
   PenisType,
+  PreyPosture,
   SkinTonePreset,
   StackDepth,
   Willingness,
@@ -37,6 +38,7 @@ const VALID_ORGANS: ReadonlySet<string> = new Set(['stomach', 'womb', 'balls'])
 const VALID_TYPES: ReadonlySet<string> = new Set(['Food', 'Drink', 'Prey', 'Object', 'Fluid'])
 const VALID_WILL: ReadonlySet<string> = new Set(['eager', 'willing', 'reluctant', 'fighting'])
 const VALID_ENTRY: ReadonlySet<string> = new Set(['head-first', 'feet-first'])
+const VALID_POSTURE: ReadonlySet<string> = new Set(['curled', 'inverted', 'folded', 'crouched', 'sprawled', 'upright'])
 const VALID_DEPTH: ReadonlySet<string> = new Set(['bottom', 'middle', 'top'])
 const VALID_GEAR_MAT: ReadonlySet<string> = new Set(['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'])
 const VALID_GEAR_ZONE: ReadonlySet<string> = new Set(['head', 'torso', 'legs', 'accessory', 'internal'])
@@ -307,6 +309,8 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
       if (VALID_WILL.has(willRaw)) item.willingness = willRaw as Willingness
       const entryRaw = typeof e.entry === 'string' ? e.entry.trim().toLowerCase() : ''
       if (VALID_ENTRY.has(entryRaw)) item.entry = entryRaw as EntryOrientation
+      const postureRaw = typeof e.posture === 'string' ? e.posture.trim().toLowerCase() : ''
+      if (VALID_POSTURE.has(postureRaw)) item.posture = postureRaw as PreyPosture
       const depthRaw = typeof e.depth === 'string' ? e.depth.trim().toLowerCase() : ''
       if (VALID_DEPTH.has(depthRaw)) item.depth = depthRaw as StackDepth
       const stam = parseNum(e.stamina)
@@ -359,6 +363,7 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
       if (typeof e.effect === 'string' && VALID_EFFECTS.has(e.effect)) upd.effect = e.effect as ConsumableEffect
       if (typeof e.willingness === 'string' && VALID_WILL.has(e.willingness)) upd.willingness = e.willingness as Willingness
       if (typeof e.entry === 'string' && VALID_ENTRY.has(e.entry)) upd.entry = e.entry as EntryOrientation
+      if (typeof e.posture === 'string' && VALID_POSTURE.has(e.posture)) upd.posture = e.posture as PreyPosture
       if (typeof e.depth === 'string' && VALID_DEPTH.has(e.depth)) upd.depth = e.depth as StackDepth
       if (typeof e.stamina === 'number' && Number.isFinite(e.stamina)) upd.stamina = clamp(e.stamina, 0, 100)
       const addGearList = normalizeGearList(e.addGear)
@@ -454,6 +459,7 @@ export function applyPatch(
         effect: upd.effect ?? item.effect,
         willingness: upd.willingness ?? item.willingness,
         entry: upd.entry ?? item.entry,
+        posture: upd.posture ?? item.posture,
         depth: upd.depth ?? item.depth,
         depthPct: upd.depth ? depthToPct(upd.depth) : item.depthPct,
         stamina: upd.stamina ?? item.stamina,
@@ -522,6 +528,15 @@ export function applyPatch(
         hold: add.hold ?? false,
         willingness: will,
         entry: add.entry ?? 'head-first',
+        posture:
+          add.posture ??
+          ((add.entry ?? 'head-first') === 'head-first'
+            ? vol >= 35
+              ? 'inverted'
+              : 'inverted'
+            : vol >= 35
+              ? 'crouched'
+              : 'upright'),
         depth: autoDepth,
         depthPct: autoDepthPct,
         submersion: 20,
@@ -546,7 +561,7 @@ export function applyPatch(
         ),
         material: add.material,
         zone: add.zone,
-        zones: { head: 100, torso: 100, legs: 100 },
+        zones: { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
         morale: will === 'willing' || will === 'eager' ? 'Calm / Content' : 'Defiant',
         struggleRate: 0,
         addedAt: clockNow,

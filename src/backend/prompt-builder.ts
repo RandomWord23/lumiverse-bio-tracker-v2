@@ -3,7 +3,13 @@ import toolsPrompt from '../prompts/protocol-tools.txt'
 import jsonPrompt from '../prompts/protocol-json.txt'
 import organsPrompt from '../prompts/organs.txt'
 import { formatEuCup, formatPenisSummary, switchActiveActor } from '../shared/defaults.ts'
-import { computeBellyTelemetry, computeColonTelemetry, computeMuffleLabel } from '../shared/telemetry.ts'
+import {
+  computeBellyTelemetry,
+  computeColonTelemetry,
+  computeMuffleLabel,
+  getSubmergedParts,
+  POSTURE_LABEL,
+} from '../shared/telemetry.ts'
 import type { BioSettings, BioState, Organ, OrganItem } from '../shared/schema'
 
 function formatItem(state: BioState, item: OrganItem, includeAppearance: boolean): string {
@@ -33,10 +39,13 @@ function formatItem(state: BioState, item: OrganItem, includeAppearance: boolean
   const pinFlag = item.pinnedBy ? ` pinned-under:"${item.pinnedBy}"` : ''
   const orgasmFlag = item.orgasmCount > 0 ? ` orgasms:${item.orgasmCount}` : ''
   const muffle = computeMuffleLabel(state, item)
+  const postureName = POSTURE_LABEL[item.posture ?? 'curled'] ?? 'Curled / Fetal'
+  const subParts = getSubmergedParts(item)
+  const subPartsStr = subParts.length > 0 ? ` submerged:[${subParts.join(',')}]` : ''
   const parts: string[] = [
     `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState}${sleepFlag} ${Math.round(item.progress)}%`,
-    `${item.entry} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${holdFlag}`,
-    `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
+    `${postureName} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${subPartsStr}${holdFlag}`,
+    `head:${item.zones.head}% torso:${item.zones.torso}% arms:${item.zones.arms ?? 100}% pelvis:${item.zones.pelvis ?? 100}% legs:${item.zones.legs}% feet:${item.zones.feet ?? 100}%`,
     `stamina:${Math.round(item.stamina)}% arousal:${Math.round(item.arousal ?? 0)}%${orgasmFlag} ${item.willingness} (${item.morale})`,
     `voice:${muffle}`,
   ]
