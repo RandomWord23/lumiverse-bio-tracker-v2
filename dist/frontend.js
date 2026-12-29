@@ -55,7 +55,7 @@ function createDefaultActor(id, role, name = "") {
     acidPotency: 1,
     slurryL: 0,
     gasL: 0,
-    airL: 2,
+    airL: 0,
     oxygenPct: 100,
     alcoholBoost: 0,
     indigestion: 0,
@@ -1559,7 +1559,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
     const ventedGas = Number((state.gasL * 0.75).toFixed(2));
     const ventedAir = Number((state.airL * 0.35).toFixed(2));
     state.gasL = Math.max(0, Number((state.gasL - ventedGas).toFixed(2)));
-    state.airL = Math.max(0.2, Number((state.airL - ventedAir).toFixed(2)));
+    state.airL = Math.max(0, Number((state.airL - ventedAir).toFixed(2)));
     state.indigestion = clamp(state.indigestion - 8, 0, 100);
     events.push({
       category: "digestion",
@@ -1596,7 +1596,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
     state.acid = clamp(state.acid + 10, 0, 100);
     state.indigestion = clamp(state.indigestion + 18, 0, 100);
     const lostAir = Number((state.airL * 0.35).toFixed(2));
-    state.airL = Math.max(0.2, Number((state.airL - lostAir).toFixed(2)));
+    state.airL = Math.max(0, Number((state.airL - lostAir).toFixed(2)));
     state.gasL = Math.max(0, Number((state.gasL * 0.8).toFixed(2)));
     for (const item of state.items) {
       if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
@@ -2585,28 +2585,6 @@ function renderStomachGfx(state, t, mode) {
         `<circle cx="${bx}" cy="202" r="${r}" fill="rgba(255,255,255,0.48)" class="bt2-bubble" style="animation-duration:${bubbleDur}s;animation-delay:-${delay}s"/>`
       );
     }
-    const stomItems = state.items.filter((i) => i.organ === "stomach");
-    const depthY = { bottom: 162, middle: 122, top: 82 };
-    const typeFill = {
-      Prey: "#ec4899",
-      Food: "#f59e0b",
-      Drink: "#06b6d4",
-      Object: "#a855f7",
-      Fluid: "#818cf8"
-    };
-    const markersSvg = stomItems.slice(0, 6).map((item, idx) => {
-      const spread = stomItems.length > 1 ? (idx - (Math.min(stomItems.length, 6) - 1) / 2) * 34 : 0;
-      const ix = clamp2(122 + spread, 64, 180);
-      const iy = depthY[item.depth] ?? 122;
-      const mr = clamp2(10 + Math.sqrt(item.volume) * 1.9, 10, 22);
-      const color = typeFill[item.type] ?? "#f59e0b";
-      const pulse = item.type === "Prey" && item.lifeState !== "dead" && item.willingness === "fighting" ? " bt2-prey-thrash" : "";
-      const label = item.name.length > 8 ? `${item.name.slice(0, 7)}\u2026` : item.name;
-      return `<g class="${pulse}">
-        <circle cx="${ix.toFixed(1)}" cy="${iy}" r="${mr.toFixed(1)}" fill="${color}" fill-opacity="${item.lifeState === "dead" && item.type === "Prey" ? "0.48" : "0.86"}" stroke="rgba(255,255,255,0.72)" stroke-width="1.3"/>
-        <text x="${ix.toFixed(1)}" y="${iy + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">${label.replace(/[<>&]/g, "")}</text>
-      </g>`;
-    });
     const waveSpeed = Math.max(2.2, 6.5 - t.loudnessPct / 100 * 3.8).toFixed(2);
     const strokeCol = isOver ? "#f43f5e" : "rgba(255,255,255,0.36)";
     wrap.innerHTML = `
@@ -2625,7 +2603,6 @@ function renderStomachGfx(state, t, mode) {
               <path d="M -40 ${liquidY.toFixed(1)} Q 15 ${(liquidY - 7).toFixed(1)} 70 ${liquidY.toFixed(1)} T 180 ${liquidY.toFixed(1)} T 290 ${liquidY.toFixed(1)} T 400 ${liquidY.toFixed(1)} L 400 240 L -40 240 Z" fill="url(#btLiqGrad)"/>
             </g>
             ${bubblesSvg.join("")}
-            ${markersSvg.join("")}
           </g>
           <path d="${g.frontPath}" fill="none" stroke="${strokeCol}" stroke-width="${isOver ? 2.4 : 1.7}"/>
         </svg>

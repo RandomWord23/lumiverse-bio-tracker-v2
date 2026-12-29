@@ -39,7 +39,7 @@ function runSingleAction(
     const ventedGas = Number((state.gasL * 0.75).toFixed(2))
     const ventedAir = Number((state.airL * 0.35).toFixed(2))
     state.gasL = Math.max(0, Number((state.gasL - ventedGas).toFixed(2)))
-    state.airL = Math.max(0.2, Number((state.airL - ventedAir).toFixed(2)))
+    state.airL = Math.max(0, Number((state.airL - ventedAir).toFixed(2)))
     state.indigestion = clamp(state.indigestion - 8, 0, 100)
     events.push({
       category: 'digestion',
@@ -80,7 +80,7 @@ function runSingleAction(
     state.acid = clamp(state.acid + 10, 0, 100)
     state.indigestion = clamp(state.indigestion + 18, 0, 100)
     const lostAir = Number((state.airL * 0.35).toFixed(2))
-    state.airL = Math.max(0.2, Number((state.airL - lostAir).toFixed(2)))
+    state.airL = Math.max(0, Number((state.airL - lostAir).toFixed(2)))
     state.gasL = Math.max(0, Number((state.gasL * 0.8).toFixed(2)))
     for (const item of state.items) {
       if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {

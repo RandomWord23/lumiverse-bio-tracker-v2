@@ -55,7 +55,7 @@ function createDefaultActor(id, role, name = "") {
     acidPotency: 1,
     slurryL: 0,
     gasL: 0,
-    airL: 2,
+    airL: 0,
     oxygenPct: 100,
     alcoholBoost: 0,
     indigestion: 0,
@@ -880,6 +880,13 @@ function applyPatch(base, patch) {
       const autoDepth = add.depth ?? (existingStomachCount + offset === 0 ? "bottom" : existingStomachCount + offset === 1 ? "middle" : "top");
       offset++;
       const id = `i${next.nextItemId++}`;
+      if (add.organ === "stomach") {
+        const gulpedAir = Number((0.2 + Math.random() * 0.8).toFixed(2));
+        next.airL = Number((next.airL + gulpedAir).toFixed(2));
+        if (next.oxygenPct < 100) {
+          next.oxygenPct = Math.round(clamp(next.oxygenPct + 18, 0, 100));
+        }
+      }
       next.items.push({
         id,
         organ: add.organ,
@@ -1194,7 +1201,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
     const ventedGas = Number((state.gasL * 0.75).toFixed(2));
     const ventedAir = Number((state.airL * 0.35).toFixed(2));
     state.gasL = Math.max(0, Number((state.gasL - ventedGas).toFixed(2)));
-    state.airL = Math.max(0.2, Number((state.airL - ventedAir).toFixed(2)));
+    state.airL = Math.max(0, Number((state.airL - ventedAir).toFixed(2)));
     state.indigestion = clamp(state.indigestion - 8, 0, 100);
     events.push({
       category: "digestion",
@@ -1231,7 +1238,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
     state.acid = clamp(state.acid + 10, 0, 100);
     state.indigestion = clamp(state.indigestion + 18, 0, 100);
     const lostAir = Number((state.airL * 0.35).toFixed(2));
-    state.airL = Math.max(0.2, Number((state.airL - lostAir).toFixed(2)));
+    state.airL = Math.max(0, Number((state.airL - lostAir).toFixed(2)));
     state.gasL = Math.max(0, Number((state.gasL * 0.8).toFixed(2)));
     for (const item of state.items) {
       if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {

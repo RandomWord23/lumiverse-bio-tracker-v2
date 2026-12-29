@@ -67,7 +67,7 @@ export function createDefaultActor(id: string, role: 'player' | 'npc', name = ''
     acidPotency: 1.0,
     slurryL: 0,
     gasL: 0,
-    airL: 2.0,
+    airL: 0,
     oxygenPct: 100,
     alcoholBoost: 0,
     indigestion: 0,
