@@ -1631,7 +1631,8 @@ function runGiPipeline(state, settings, elapsedHours) {
         state.colonRemains.push({
           id: `rem_${item.id}`,
           name: `${item.name} (remains)`,
-          volume: remainsL
+          volume: remainsL,
+          transitPct: 0
         });
         events.push({
           category: "digestion",
@@ -1723,6 +1724,13 @@ function runGiPipeline(state, settings, elapsedHours) {
       }
     }
     state.smallIntestineGear = stillTransiting;
+  }
+  if (state.colonRemains.length > 0) {
+    const remDelta = 16 * actMult * speedMult * elapsedHours;
+    for (const rem of state.colonRemains) {
+      const cur = typeof rem.transitPct === "number" ? rem.transitPct : 50;
+      rem.transitPct = Math.round(clamp(cur + remDelta, 0, 100));
+    }
   }
   for (const g of newlyDetachedGear) {
     state.smallIntestineGear.push({ item: g, transitPct: 0 });

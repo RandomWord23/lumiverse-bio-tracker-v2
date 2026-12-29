@@ -205,6 +205,8 @@ export interface ColonRemains {
   id: string
   name: string
   volume: number
+  /** Transit progress 0..100% through the colon (0=cecum, 40=transverse, 75=descending, 100=rectum). */
+  transitPct?: number
 }
 
 export type EggShell = 'soft-gel' | 'leathery' | 'hard'
