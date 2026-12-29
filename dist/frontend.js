@@ -2687,7 +2687,7 @@ function renderPreySilhouetteGfx(item) {
   `;
   return wrap;
 }
-function renderGiFlowGfx(state, simple = false) {
+function renderGiFlowGfx(state, simple = false, mode = "xray") {
   const wrap = document.createElement("div");
   wrap.className = "bt2-gfx-flow";
   const stomActive = state.slurryL > 0.05;
@@ -2718,58 +2718,140 @@ function renderGiFlowGfx(state, simple = false) {
   const colonCap = Math.max(2, state.character.weightKg * 0.12);
   const colonFill = clamp2(state.colonWasteL / colonCap, 0, 1.2);
   const colonOver = colonFill >= 1;
-  const smallOp = clamp2(0.18 + Math.min(1, state.smallIntestineL / 10) * 0.72, 0.18, 0.9);
-  const colonOp = clamp2(0.16 + Math.min(1, colonFill) * 0.78, 0.16, 0.94);
-  const colonPath = "M 80,104 C 60,104 46,90 46,72 L 46,38 C 46,20 62,14 82,14 L 198,14 C 218,14 234,22 234,40 L 234,76 C 234,94 218,104 196,104 C 176,104 168,112 162,126";
-  const smallPath = "M 96,34 C 122,28 158,28 184,36 C 200,42 198,54 176,56 C 146,58 112,48 92,56 C 72,64 78,76 104,76 C 136,76 168,66 190,74 C 204,80 198,90 170,92 C 138,94 104,84 86,94";
-  const gearBeads = state.smallIntestineGear.slice(0, 6).map((tg) => {
+  const smallSw = 15 + Math.min(4.5, state.smallIntestineL * 0.25);
+  const smallOp = clamp2(0.24 + Math.min(1, state.smallIntestineL / 8) * 0.72, 0.24, 0.96);
+  const colonOp = clamp2(0.18 + Math.min(1, colonFill) * 0.78, 0.18, 0.96);
+  const isXray = mode === "xray";
+  const haustraCoords = [
+    // [cx, cy, rx, ry, rot]
+    // Ascending colon (left side going up)
+    [46, 134, 19, 17, 6],
+    [44, 114, 18, 13, -4],
+    [44, 94, 18, 13, 3],
+    [45, 74, 18, 13, -3],
+    [48, 54, 19, 14, 14],
+    // Hepatic flexure + Transverse colon (across top)
+    [66, 39, 17, 15, 32],
+    [88, 34, 16, 15, 2],
+    [112, 37, 16, 14, -4],
+    [136, 38, 16, 14, 3],
+    [160, 36, 16, 14, -3],
+    [184, 33, 16, 15, 4],
+    [208, 34, 17, 15, -22],
+    // Splenic flexure + Descending colon (right side going down)
+    [226, 50, 18, 14, -14],
+    [228, 70, 17, 13, 3],
+    [227, 90, 17, 13, -3],
+    [225, 110, 17, 13, 4],
+    [219, 130, 18, 13, 24],
+    // Sigmoid curve -> Rectum
+    [200, 145, 17, 13, 36],
+    [176, 152, 16, 12, 12],
+    [152, 158, 15, 13, -18],
+    [140, 172, 12, 14, 0]
+  ];
+  const colonWallPath = haustraCoords.map(([x, y, rx, ry, rot]) => {
+    const rScale = colonOver ? 1.07 : 1 + Math.min(0.06, colonFill * 0.05);
+    return `<ellipse cx="${x}" cy="${y}" rx="${(rx * rScale).toFixed(1)}" ry="${(ry * rScale).toFixed(1)}" transform="rotate(${rot} ${x} ${y})" fill="url(#btColTissue)" stroke="${colonOver ? "#f43f5e" : "#5e1f27"}" stroke-width="1.15"/>`;
+  }).join("");
+  const colonSheen = haustraCoords.map(
+    ([x, y, rx, ry, rot]) => `<ellipse cx="${(x - 3).toFixed(1)}" cy="${(y - 4).toFixed(1)}" rx="${(rx * 0.48).toFixed(1)}" ry="${(ry * 0.36).toFixed(1)}" transform="rotate(${rot} ${x} ${y})" fill="rgba(255,232,226,0.22)"/>`
+  ).join("");
+  const teniaPath = "M 46,138 C 42,102 42,66 52,46 C 72,32 118,40 162,36 C 202,32 224,38 228,62 C 230,96 226,128 202,144 C 178,154 146,154 140,174";
+  const smallBack = "M 94,54 C 122,48 160,50 184,58 C 202,64 198,80 174,80 C 138,80 100,68 78,80 C 64,88 70,104 98,104";
+  const smallFront = "M 98,104 C 134,104 176,90 198,102 C 210,110 198,128 168,126 C 132,124 94,114 78,124 C 66,132 76,144 106,142 C 138,140 166,132 184,138";
+  const ileocecal = "M 64,130 L 82,128";
+  const gearBeads = isXray ? state.smallIntestineGear.slice(0, 6).map((tg) => {
     const f = clamp2(tg.transitPct / 100, 0, 1);
     const row = Math.floor(f * 3);
     const local = f * 3 % 1;
-    const bx = row === 1 ? 186 - local * 98 : 92 + local * 98;
-    const by = 36 + row * 24 + Math.sin(local * Math.PI) * 4;
-    return `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="5" fill="#a855f7" stroke="#fff" stroke-width="1.2"/>`;
-  }).join("");
-  const colonCount = state.colonGear.length + state.colonRemains.length;
-  const colonBeads = Array.from({ length: Math.min(5, colonCount) }).map((_, idx) => {
-    const cx = 226 - idx % 2 * 10;
-    const cy = 62 + Math.floor(idx / 2) * 14;
-    return `<circle cx="${cx}" cy="${cy}" r="4" fill="#fbbf24" stroke="#fff" stroke-width="1"/>`;
-  }).join("");
+    const bx = row === 1 ? 188 - local * 102 : 86 + local * 102;
+    const by = 62 + row * 30 + Math.sin(local * Math.PI) * 5;
+    return `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="5" fill="#c084fc" stroke="#fff" stroke-width="1.2"/>`;
+  }).join("") : "";
+  const boneSvg = isXray && state.colonRemains.length > 0 ? state.colonRemains.slice(0, 2).map((_, idx) => {
+    const by = 78 + idx * 28;
+    return `<g transform="translate(226,${by}) rotate(86) scale(0.72)">
+              <rect x="-10" y="-2.8" width="20" height="5.6" rx="2.5" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
+              <circle cx="-11" cy="-3" r="3" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
+              <circle cx="-11" cy="3" r="3" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
+              <circle cx="11" cy="-3" r="3" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
+              <circle cx="11" cy="3" r="3" fill="#f5f0e6" stroke="#b8ae9c" stroke-width="0.9"/>
+            </g>`;
+  }).join("") : "";
+  const colonGearSvg = isXray ? state.colonGear.slice(0, 4).map((_, idx) => {
+    const cx = 196 - idx * 14;
+    const cy = 146 + idx % 2 * 3;
+    return `<circle cx="${cx}" cy="${cy}" r="4.2" fill="#fbbf24" stroke="#fff" stroke-width="1"/>`;
+  }).join("") : "";
   wrap.className = "bt2-gfx-box";
   wrap.innerHTML = `
-    <svg viewBox="0 0 280 134" class="bt2-svg-flow">
+    <svg viewBox="0 0 280 192" class="bt2-svg-flow">
       <defs>
-        <filter id="btIntGlow" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="2.5" result="b"/>
+        <radialGradient id="btColTissue" cx="38%" cy="32%" r="68%">
+          <stop offset="0%" stop-color="${isXray ? "#b86872" : "#e69ea6"}"/>
+          <stop offset="52%" stop-color="${isXray ? "#7f3c46" : "#bc6470"}"/>
+          <stop offset="100%" stop-color="${isXray ? "#3e181f" : "#6b2a34"}"/>
+        </radialGradient>
+        <linearGradient id="btSmTissue" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${isXray ? "#d98a92" : "#f2b8bc"}"/>
+          <stop offset="55%" stop-color="${isXray ? "#a3515c" : "#cb7580"}"/>
+          <stop offset="100%" stop-color="${isXray ? "#59232c" : "#7a343f"}"/>
+        </linearGradient>
+        <filter id="btCoilShad" x="-15%" y="-15%" width="130%" height="130%">
+          <feDropShadow dx="0" dy="2.5" stdDeviation="2.5" flood-color="#1a0508" flood-opacity="0.58"/>
+        </filter>
+        <filter id="btSlurryGlow" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="2" result="b"/>
           <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
         </filter>
       </defs>
 
-      <!-- Colon Outer Wall -->
-      <path d="${colonPath}" fill="none" stroke="rgba(168, 108, 92, 0.42)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="${colonPath}" fill="none" stroke="${colonOver ? "#ef4444" : "#783f32"}" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
-      <!-- Colon Live Waste Fill -->
-      <path d="${colonPath}" fill="none" stroke="${colonOver ? "#f43f5e" : "#b45309"}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" opacity="${colonOp.toFixed(2)}"/>
-      ${colonHas ? `<path d="${colonPath}" fill="none" stroke="${colonOver ? "#fecaca" : "#fde68a"}" stroke-width="2.5" stroke-dasharray="4 10" opacity="0.45" class="bt2-flow-dash"/>` : ""}
+      <!-- Tiny Appendix off Cecum -->
+      <path d="M 42,148 C 38,158 34,166 28,162" fill="none" stroke="url(#btColTissue)" stroke-width="5.5" stroke-linecap="round"/>
 
-      <!-- Small Intestine Coils Outer Wall -->
-      <path d="${smallPath}" fill="none" stroke="rgba(224, 148, 134, 0.42)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="${smallPath}" fill="none" stroke="#9e5358" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" opacity="0.62"/>
-      <!-- Small Intestine Live Slurry Core -->
-      <path d="${smallPath}" fill="none" stroke="#34d399" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" opacity="${smallOp.toFixed(2)}" ${smallActive ? 'filter="url(#btIntGlow)"' : ""}/>
-      ${smallActive ? `<path d="${smallPath}" fill="none" stroke="#ecfdf5" stroke-width="2.4" stroke-dasharray="5 9" opacity="0.7" class="bt2-flow-dash"/>` : ""}
+      <!-- Segmented Haustral Colon -->
+      <g opacity="${isXray ? "0.68" : "0.96"}" filter="url(#btCoilShad)">
+        ${colonWallPath}
+        ${isXray ? "" : colonSheen}
+      </g>
 
-      <!-- Stomach inlet glow badge -->
-      <circle cx="96" cy="34" r="6" fill="${stomActive ? "var(--bt2-accent, #5b8def)" : "rgba(255,255,255,0.22)"}" stroke="#fff" stroke-width="1.2"/>
+      <!-- Colon Tenia Coli band -->
+      <path d="${teniaPath}" fill="none" stroke="rgba(255,220,214,0.22)" stroke-width="2.2" stroke-linecap="round"/>
 
-      <!-- Gear & remains beads -->
+      <!-- X-Ray Colon Live Waste Fill -->
+      ${isXray && colonHas ? `<path d="${teniaPath}" fill="none" stroke="${colonOver ? "#f43f5e" : "#b45309"}" stroke-width="11" stroke-linecap="round" opacity="${colonOp.toFixed(2)}"/>
+             <path d="${teniaPath}" fill="none" stroke="${colonOver ? "#fecaca" : "#fde68a"}" stroke-width="2.2" stroke-dasharray="4 10" opacity="0.48" class="bt2-flow-dash"/>` : ""}
+
+      <!-- Ileocecal junction -->
+      <path d="${ileocecal}" fill="none" stroke="url(#btSmTissue)" stroke-width="11" stroke-linecap="round"/>
+
+      <!-- Small Intestine Back Layer -->
+      <g filter="url(#btCoilShad)">
+        <path d="${smallBack}" fill="none" stroke="#59202a" stroke-width="${(smallSw + 2.5).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${smallBack}" fill="none" stroke="url(#btSmTissue)" stroke-width="${smallSw.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        ${isXray && smallActive ? `<path d="${smallBack}" fill="none" stroke="#34d399" stroke-width="6.5" stroke-linecap="round" opacity="${smallOp.toFixed(2)}" filter="url(#btSlurryGlow)"/>
+               <path d="${smallBack}" fill="none" stroke="#ecfdf5" stroke-width="2" stroke-dasharray="5 9" opacity="0.72" class="bt2-flow-dash"/>` : ""}
+      </g>
+
+      <!-- Small Intestine Front Layer (3D overlap!) -->
+      <g filter="url(#btCoilShad)">
+        <path d="${smallFront}" fill="none" stroke="#59202a" stroke-width="${(smallSw + 2.5).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${smallFront}" fill="none" stroke="url(#btSmTissue)" stroke-width="${smallSw.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        ${isXray ? smallActive ? `<path d="${smallFront}" fill="none" stroke="#34d399" stroke-width="6.5" stroke-linecap="round" opacity="${smallOp.toFixed(2)}" filter="url(#btSlurryGlow)"/>
+                 <path d="${smallFront}" fill="none" stroke="#ecfdf5" stroke-width="2" stroke-dasharray="5 9" opacity="0.72" class="bt2-flow-dash"/>` : "" : `<path d="${smallFront}" fill="none" stroke="rgba(255,235,230,0.22)" stroke-width="3" stroke-linecap="round" transform="translate(-1,-2)"/>`}
+      </g>
+
+      <!-- Duodenum inlet stub from Stomach -->
+      <circle cx="94" cy="54" r="6" fill="${stomActive ? "var(--bt2-accent, #5b8def)" : "rgba(255,255,255,0.24)"}" stroke="#fff" stroke-width="1.2"/>
+
+      <!-- X-Ray Gear Beads & Whole Bone Remains -->
       ${gearBeads}
-      ${colonBeads}
+      ${boneSvg}
+      ${colonGearSvg}
 
-      <!-- Clean micro labels -->
-      <text x="12" y="16" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">SLURRY ${state.slurryL.toFixed(1)}L</text>
-      <text x="140" y="124" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.7">SMALL INT ${state.smallIntestineL.toFixed(1)}L \xB7 COLON ${state.colonWasteL.toFixed(1)}L</text>
+      <!-- Clean bottom micro legend -->
+      <text x="140" y="186" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.72">SMALL INT ${state.smallIntestineL.toFixed(1)}L \xB7 COLON ${state.colonWasteL.toFixed(1)}L${colonOver ? " (OVERFULL!)" : ""}</text>
     </svg>
   `;
   return wrap;
@@ -2778,6 +2860,7 @@ function renderGiFlowGfx(state, simple = false) {
 // src/ui/tabs/belly-tab.ts
 var sandboxOpen = false;
 var bellyView = "front";
+var giView = "xray";
 function advanceClockOneHour(clock) {
   const cur = parseClock(clock) ?? 12;
   const next = (cur + 1) % 24;
@@ -2939,8 +3022,25 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
     h("div", { className: "bt2-card-head" }, [
       h("div", { className: "bt2-card-title", text: "\u{1F300} Lower GI Pipeline" }),
       expelBtn
-    ]),
-    renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram)),
+    ])
+  ]);
+  if (!settings.simpleGiDiagram) {
+    lowerCard.append(
+      segmentedControl(
+        [
+          { value: "exterior", label: "Exterior" },
+          { value: "xray", label: "X-Ray" }
+        ],
+        giView,
+        (next) => {
+          giView = next;
+          onRerender();
+        }
+      )
+    );
+  }
+  lowerCard.append(
+    renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram), giView),
     h("div", { className: "bt2-grid-2" }, [
       h("div", { className: "bt2-stat-tile" }, [
         h("div", { className: "bt2-stat-label", text: "Small Intestine" }),
@@ -2953,7 +3053,7 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
         h("div", { className: "bt2-empty", text: colonSub })
       ])
     ])
-  ]);
+  );
   if (state.smallIntestineGear.length > 0) {
     const list = h("div", { className: "bt2-gear-list" });
     list.append(h("div", { className: "bt2-card-title", text: "Transiting Intestines (health locked)" }));

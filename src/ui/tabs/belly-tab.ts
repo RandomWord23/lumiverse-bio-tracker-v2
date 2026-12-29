@@ -3,10 +3,11 @@ import { createDefaultState, getStomachCapacity, parseClock } from '../../shared
 import { computeBellyTelemetry } from '../../shared/telemetry.ts'
 import type { ActivityLevel, BioSettings, BioState, PredActionKind } from '../../shared/schema'
 import { h, progressBar, rangeRow, segmentedControl, switchRow } from '../components'
-import { renderGiFlowGfx, renderStomachGfx, type BellyViewMode } from '../gfx'
+import { renderGiFlowGfx, renderStomachGfx, type BellyViewMode, type GiViewMode } from '../gfx'
 
 let sandboxOpen = false
 let bellyView: BellyViewMode = 'front'
+let giView: GiViewMode = 'xray'
 
 function advanceClockOneHour(clock: string): string {
   const cur = parseClock(clock) ?? 12
@@ -193,7 +194,26 @@ export function renderBellyTab(
       h('div', { className: 'bt2-card-title', text: '🌀 Lower GI Pipeline' }),
       expelBtn,
     ]),
-    renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram)),
+  ])
+
+  if (!settings.simpleGiDiagram) {
+    lowerCard.append(
+      segmentedControl<GiViewMode>(
+        [
+          { value: 'exterior', label: 'Exterior' },
+          { value: 'xray', label: 'X-Ray' },
+        ],
+        giView,
+        (next) => {
+          giView = next
+          onRerender()
+        },
+      ),
+    )
+  }
+
+  lowerCard.append(
+    renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram), giView),
     h('div', { className: 'bt2-grid-2' }, [
       h('div', { className: 'bt2-stat-tile' }, [
         h('div', { className: 'bt2-stat-label', text: 'Small Intestine' }),
@@ -206,7 +226,7 @@ export function renderBellyTab(
         h('div', { className: 'bt2-empty', text: colonSub }),
       ]),
     ]),
-  ])
+  )
 
   if (state.smallIntestineGear.length > 0) {
     const list = h('div', { className: 'bt2-gear-list' })
