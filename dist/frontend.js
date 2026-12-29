@@ -2883,53 +2883,57 @@ function renderGiFlowGfx(state, simple = false, mode = "xray") {
   const showUpperWindow = isXray && colonFill >= 0.62;
   const wasteTopY = Math.round(186 - clamp2(colonFill / 0.75, 0.15, 1) * 98);
   const wasteGrad = isSoftWaste ? "url(#btWasteSoft)" : "url(#btWasteFirm)";
-  const wasteStroke = isSoftWaste ? "#3f2e14" : "#261d0f";
+  const wasteCrease = isSoftWaste ? "rgba(64, 42, 14, 0.55)" : "rgba(38, 24, 10, 0.62)";
   const lowerWasteLobes = colonHas ? `
       <g clip-path="url(#btLowerWinClip)">
         <g clip-path="url(#btLowerFillMask)" class="bt2-bolus-shift">
           <!-- Base packed waste mass -->
           <rect x="122" y="80" width="84" height="122" fill="${wasteGrad}"/>
-          <!-- Organic segmented contoured lobes & dark crease folds -->
-          <path d="M 164,96 C 178,94 192,102 194,116 C 196,130 182,138 168,134 C 154,130 152,112 164,96 Z" fill="${wasteGrad}" stroke="${wasteStroke}" stroke-width="1.8"/>
-          <path d="M 148,134 C 162,126 184,132 188,148 C 192,162 176,174 160,168 C 146,162 140,146 148,134 Z" fill="${wasteGrad}" stroke="${wasteStroke}" stroke-width="1.8"/>
-          <path d="M 134,162 C 148,154 170,162 174,176 C 178,190 156,198 140,192 C 128,188 126,172 134,162 Z" fill="${wasteGrad}" stroke="${wasteStroke}" stroke-width="1.8"/>
-          <path d="M 176,144 C 186,140 196,150 192,164 C 188,176 174,174 172,162 Z" fill="${wasteGrad}" stroke="${wasteStroke}" stroke-width="1.5"/>
-          <!-- Subtle organic crease shading -->
-          <path d="M 152,150 C 162,154 172,152 178,158 M 140,174 C 150,178 160,178 166,184" fill="none" stroke="rgba(28,18,8,0.45)" stroke-width="1.4" stroke-linecap="round"/>
-          ${isSoftWaste || state.gasL > 1.5 ? `<circle cx="174" cy="126" r="3" fill="rgba(254,243,199,0.5)" class="bt2-gas-bob"/>
-                 <circle cx="162" cy="158" r="2.5" fill="rgba(254,243,199,0.45)" class="bt2-gas-bob" style="animation-delay:-1.1s"/>` : ""}
+          <!-- Softly shaded 3D contoured waste lobes (no harsh ink outlines) -->
+          <path d="M 164,96 C 178,94 192,102 194,116 C 196,130 182,138 168,134 C 154,130 152,112 164,96 Z" fill="${wasteGrad}" stroke="${wasteCrease}" stroke-width="1.3"/>
+          <path d="M 148,134 C 162,126 184,132 188,148 C 192,162 176,174 160,168 C 146,162 140,146 148,134 Z" fill="${wasteGrad}" stroke="${wasteCrease}" stroke-width="1.3"/>
+          <path d="M 134,162 C 148,154 170,162 174,176 C 178,190 156,198 140,192 C 128,188 126,172 134,162 Z" fill="${wasteGrad}" stroke="${wasteCrease}" stroke-width="1.3"/>
+          <path d="M 176,144 C 186,140 196,150 192,164 C 188,176 174,174 172,162 Z" fill="${wasteGrad}" stroke="${wasteCrease}" stroke-width="1.1"/>
+          <!-- Soft wet specular highlights & crease shadows -->
+          <ellipse cx="170" cy="112" rx="9" ry="5" transform="rotate(-18 170 112)" fill="rgba(255,232,196,0.16)" filter="url(#btSoftTissue)"/>
+          <ellipse cx="164" cy="146" rx="10" ry="5.5" transform="rotate(-14 164 146)" fill="rgba(255,232,196,0.15)" filter="url(#btSoftTissue)"/>
+          <ellipse cx="150" cy="174" rx="9" ry="5" transform="rotate(-8 150 174)" fill="rgba(255,232,196,0.14)" filter="url(#btSoftTissue)"/>
+          ${isSoftWaste || state.gasL > 1.5 ? `<circle cx="174" cy="126" r="2.8" fill="rgba(254,243,199,0.5)" class="bt2-gas-bob"/>
+                 <circle cx="162" cy="158" r="2.4" fill="rgba(254,243,199,0.45)" class="bt2-gas-bob" style="animation-delay:-1.1s"/>` : ""}
           ${state.colonRemains.length > 0 ? `<!-- Whole bones peeking cleanly out of the packed mass (never shards!) -->
-                 <g stroke="#3d3326" stroke-width="1.2">
-                   <path d="M 196,112 L 180,116 C 176,117 176,121 181,121 L 196,118 Z" fill="#eae2d0"/>
-                   <path d="M 197,123 L 182,126 C 178,127 178,131 183,131 L 197,129 Z" fill="#eae2d0"/>
-                   <path d="M 154,134 L 160,141 C 162,143 159,146 156,144 L 150,137 Z" fill="#eae2d0"/>
+                 <g stroke="rgba(96,82,66,0.65)" stroke-width="0.9">
+                   <path d="M 196,112 L 180,116 C 176,117 176,121 181,121 L 196,118 Z" fill="url(#btBoneGrad)"/>
+                   <path d="M 197,123 L 182,126 C 178,127 178,131 183,131 L 197,129 Z" fill="url(#btBoneGrad)"/>
+                   <path d="M 154,134 L 160,141 C 162,143 159,146 156,144 L 150,137 Z" fill="url(#btBoneGrad)"/>
                  </g>` : ""}
           ${state.colonGear.slice(0, 4).map((_, idx) => {
     const gx = 166 - idx * 10;
     const gy = 176 + idx % 2 * 5;
-    return `<circle cx="${gx}" cy="${gy}" r="4.2" fill="#fbbf24" stroke="#261d0f" stroke-width="1.2"/>`;
+    return `<circle cx="${gx}" cy="${gy}" r="4.2" fill="#fbbf24" stroke="rgba(255,255,255,0.75)" stroke-width="1"/>`;
   }).join("")}
         </g>
-        <!-- Inner rim shadow along cutaway edge -->
-        <path d="${lowerWindowPath}" fill="none" stroke="rgba(20,8,6,0.55)" stroke-width="3.5"/>
+        <!-- Soft recessed shadow along cutaway wall -->
+        <path d="${lowerWindowPath}" fill="none" stroke="rgba(26,8,10,0.62)" stroke-width="4.5" filter="url(#btSoftTissue)"/>
       </g>
     ` : "";
   const upperWasteLobes = showUpperWindow && colonHas ? `
       <g clip-path="url(#btUpperWinClip)">
         <g class="bt2-bolus-shift" style="animation-delay:-1.4s">
           <rect x="46" y="24" width="150" height="62" fill="${wasteGrad}"/>
-          <path d="M 136,42 C 154,36 178,38 184,52 C 188,64 166,72 146,68 C 132,64 128,48 136,42 Z" fill="${wasteGrad}" stroke="${wasteStroke}" stroke-width="1.8"/>
-          <path d="M 88,36 C 108,34 134,42 136,56 C 138,70 112,78 92,70 C 78,64 76,44 88,36 Z" fill="${wasteGrad}" stroke="${wasteStroke}" stroke-width="1.8"/>
-          ${colonFill >= 0.85 ? `<path d="M 52,36 C 68,30 88,38 90,54 C 92,66 72,72 58,62 C 48,54 46,42 52,36 Z" fill="${wasteGrad}" stroke="${wasteStroke}" stroke-width="1.8"/>` : ""}
+          <path d="M 136,42 C 154,36 178,38 184,52 C 188,64 166,72 146,68 C 132,64 128,48 136,42 Z" fill="${wasteGrad}" stroke="${wasteCrease}" stroke-width="1.3"/>
+          <path d="M 88,36 C 108,34 134,42 136,56 C 138,70 112,78 92,70 C 78,64 76,44 88,36 Z" fill="${wasteGrad}" stroke="${wasteCrease}" stroke-width="1.3"/>
+          ${colonFill >= 0.85 ? `<path d="M 52,36 C 68,30 88,38 90,54 C 92,66 72,72 58,62 C 48,54 46,42 52,36 Z" fill="${wasteGrad}" stroke="${wasteCrease}" stroke-width="1.3"/>` : ""}
+          <ellipse cx="158" cy="50" rx="12" ry="4.5" fill="rgba(255,232,196,0.14)" filter="url(#btSoftTissue)"/>
+          <ellipse cx="108" cy="50" rx="12" ry="4.5" fill="rgba(255,232,196,0.14)" filter="url(#btSoftTissue)"/>
           ${state.colonRemains.length > 0 ? `<g transform="translate(116,54) rotate(-12) scale(0.7)" opacity="0.92">
-                  <rect x="-10" y="-2.8" width="20" height="5.6" rx="2.5" fill="#eae2d0" stroke="#3d3326" stroke-width="1.1"/>
-                  <circle cx="-11" cy="-3" r="3" fill="#eae2d0" stroke="#3d3326" stroke-width="1.1"/>
-                  <circle cx="-11" cy="3" r="3" fill="#eae2d0" stroke="#3d3326" stroke-width="1.1"/>
-                  <circle cx="11" cy="-3" r="3" fill="#eae2d0" stroke="#3d3326" stroke-width="1.1"/>
-                  <circle cx="11" cy="3" r="3" fill="#eae2d0" stroke="#3d3326" stroke-width="1.1"/>
+                  <rect x="-10" y="-2.8" width="20" height="5.6" rx="2.5" fill="url(#btBoneGrad)" stroke="rgba(96,82,66,0.65)" stroke-width="0.9"/>
+                  <circle cx="-11" cy="-3" r="3" fill="url(#btBoneGrad)" stroke="rgba(96,82,66,0.65)" stroke-width="0.9"/>
+                  <circle cx="-11" cy="3" r="3" fill="url(#btBoneGrad)" stroke="rgba(96,82,66,0.65)" stroke-width="0.9"/>
+                  <circle cx="11" cy="-3" r="3" fill="url(#btBoneGrad)" stroke="rgba(96,82,66,0.65)" stroke-width="0.9"/>
+                  <circle cx="11" cy="3" r="3" fill="url(#btBoneGrad)" stroke="rgba(96,82,66,0.65)" stroke-width="0.9"/>
                 </g>` : ""}
         </g>
-        <path d="${upperWindowPath}" fill="none" stroke="rgba(20,8,6,0.5)" stroke-width="3"/>
+        <path d="${upperWindowPath}" fill="none" stroke="rgba(26,8,10,0.58)" stroke-width="4" filter="url(#btSoftTissue)"/>
       </g>
     ` : "";
   const loopWaypoints = [
@@ -2950,80 +2954,95 @@ function renderGiFlowGfx(state, simple = false, mode = "xray") {
     const [x2, y2] = loopWaypoints[Math.min(loopWaypoints.length - 1, i + 1)];
     const bx = x1 + (x2 - x1) * t;
     const by = y1 + (y2 - y1) * t;
-    return `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="4.6" fill="#c084fc" stroke="#1e1014" stroke-width="1.4"/>`;
+    return `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="4.5" fill="#c084fc" stroke="rgba(255,255,255,0.85)" stroke-width="1.1"/>`;
   }).join("") : "";
   wrap.className = "bt2-gfx-box";
   wrap.innerHTML = `
     <svg viewBox="0 0 220 236" class="bt2-svg-gi">
       <defs>
-        <!-- Painterly warm rose-mauve colon tissue (matching reference!) -->
-        <radialGradient id="btColMass" cx="38%" cy="28%" r="72%">
-          <stop offset="0%" stop-color="#c28e88"/>
-          <stop offset="52%" stop-color="#9e6d68"/>
-          <stop offset="100%" stop-color="${colonOver ? "#7a3338" : "#6e4946"}"/>
+        <!-- Soft shaded fleshy rose-pink colon matching the Belly/Anatomy vector style -->
+        <radialGradient id="btColMass" cx="36%" cy="24%" r="74%">
+          <stop offset="0%" stop-color="#e3a0a8"/>
+          <stop offset="48%" stop-color="#b96370"/>
+          <stop offset="86%" stop-color="${colonOver ? "#8c2b3b" : "#7d3642"}"/>
+          <stop offset="100%" stop-color="#4e1d26"/>
         </radialGradient>
-        <!-- Warm fleshy pink packed small intestine mass -->
-        <radialGradient id="btSmMass" cx="42%" cy="34%" r="68%">
-          <stop offset="0%" stop-color="#f2b7b1"/>
-          <stop offset="58%" stop-color="#df9791"/>
-          <stop offset="100%" stop-color="#b56b69"/>
+        <!-- Soft warm pink packed small intestine mass -->
+        <radialGradient id="btSmMass" cx="40%" cy="32%" r="70%">
+          <stop offset="0%" stop-color="#f7c4c4"/>
+          <stop offset="55%" stop-color="#dd8e94"/>
+          <stop offset="100%" stop-color="#9e4d58"/>
         </radialGradient>
-        <!-- Contoured olive-brown waste shading -->
-        <radialGradient id="btWasteFirm" cx="35%" cy="30%" r="70%">
-          <stop offset="0%" stop-color="#947c4c"/>
-          <stop offset="60%" stop-color="#6e5932"/>
-          <stop offset="100%" stop-color="#47381e"/>
+        <!-- Softly shaded 3D contoured waste -->
+        <radialGradient id="btWasteFirm" cx="34%" cy="28%" r="72%">
+          <stop offset="0%" stop-color="#9c7a48"/>
+          <stop offset="58%" stop-color="#6e5128"/>
+          <stop offset="100%" stop-color="#3f2b12"/>
         </radialGradient>
-        <radialGradient id="btWasteSoft" cx="35%" cy="30%" r="70%">
-          <stop offset="0%" stop-color="#b89551"/>
-          <stop offset="60%" stop-color="#8a6b31"/>
-          <stop offset="100%" stop-color="#57411b"/>
+        <radialGradient id="btWasteSoft" cx="34%" cy="28%" r="72%">
+          <stop offset="0%" stop-color="#c49a52"/>
+          <stop offset="58%" stop-color="#8f6729"/>
+          <stop offset="100%" stop-color="#523712"/>
         </radialGradient>
-        <radialGradient id="btChymePool" cx="50%" cy="52%" r="52%">
-          <stop offset="0%" stop-color="#e5be60" stop-opacity="0.72"/>
-          <stop offset="70%" stop-color="#c99a42" stop-opacity="0.34"/>
-          <stop offset="100%" stop-color="#c99a42" stop-opacity="0"/>
+        <linearGradient id="btBoneGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f7f1e3"/>
+          <stop offset="100%" stop-color="#cfc3ad"/>
+        </linearGradient>
+        <radialGradient id="btChymePool" cx="50%" cy="52%" r="54%">
+          <stop offset="0%" stop-color="#e8c166" stop-opacity="0.72"/>
+          <stop offset="68%" stop-color="#c99940" stop-opacity="0.32"/>
+          <stop offset="100%" stop-color="#c99940" stop-opacity="0"/>
         </radialGradient>
         <clipPath id="btSmClip"><path d="${colonInnerCutout}"/></clipPath>
+        <clipPath id="btColClip"><path d="${colonOuterPath}"/></clipPath>
         <clipPath id="btLowerWinClip"><path d="${lowerWindowPath}"/></clipPath>
         <clipPath id="btUpperWinClip"><path d="${upperWindowPath}"/></clipPath>
         <clipPath id="btLowerFillMask"><rect x="118" y="${wasteTopY}" width="92" height="${210 - wasteTopY}"/></clipPath>
         <filter id="btOrgShadow" x="-12%" y="-12%" width="124%" height="124%">
-          <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#120608" flood-opacity="0.55"/>
+          <feDropShadow dx="0" dy="3.5" stdDeviation="3.5" flood-color="#120408" flood-opacity="0.6"/>
+        </filter>
+        <filter id="btSoftTissue" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="1.8"/>
+        </filter>
+        <filter id="btCreaseBlur" x="-15%" y="-15%" width="130%" height="130%">
+          <feGaussianBlur stdDeviation="1.1"/>
         </filter>
       </defs>
 
       <g transform="translate(110,114) scale(${swellScale.toFixed(3)}) translate(-110,-114)" filter="url(#btOrgShadow)">
-        <!-- 1. Continuous Organic Colon Outer Mass -->
+        <!-- 1. Continuous Soft-Shaded Organic Colon -->
         <g class="${colonAnimCls}">
-          <path d="${colonOuterPath}" fill="url(#btColMass)" stroke="${colonOver ? "#f43f5e" : "#1b1112"}" stroke-width="3.2" stroke-linejoin="round"/>
-          <!-- Soft painterly volume shading & upper subsurface bulges -->
-          <path d="M 32,70 C 42,46 68,26 98,32 C 82,42 74,56 84,68 C 66,68 48,74 32,70 Z" fill="rgba(255,226,218,0.12)"/>
-          <path d="M 152,40 C 172,26 192,28 198,46 C 188,52 174,52 160,56 Z" fill="rgba(255,226,218,0.14)"/>
-          ${colonRemainsOrFull(state, colonFill) ? `<!-- Subtle subsurface indentations/bulges pressing against upper colon wall -->
-                 <ellipse cx="72" cy="48" rx="9" ry="12" transform="rotate(-14 72 48)" fill="rgba(48,26,24,0.28)"/>
-                 <ellipse cx="94" cy="54" rx="7" ry="9" transform="rotate(18 94 54)" fill="rgba(48,26,24,0.24)"/>
-                 <ellipse cx="98" cy="36" rx="10" ry="6" transform="rotate(24 98 36)" fill="rgba(48,26,24,0.22)"/>` : ""}
-          <!-- Soft lower shadow along underside of transverse colon -->
-          <path d="M 46,72 C 70,96 106,102 146,86 C 164,78 176,74 182,66" fill="none" stroke="rgba(45,22,22,0.42)" stroke-width="7" stroke-linecap="round"/>
+          <path d="${colonOuterPath}" fill="url(#btColMass)" stroke="${colonOver ? "#f43f5e" : "#5e212d"}" stroke-width="1.5" stroke-linejoin="round"/>
+          <g clip-path="url(#btColClip)">
+            <!-- Soft sculpted glossy tissue highlights (Vexa-style rim & sheen) -->
+            <ellipse cx="64" cy="40" rx="28" ry="14" transform="rotate(-14 64 40)" fill="rgba(255,234,232,0.22)" filter="url(#btSoftTissue)"/>
+            <ellipse cx="176" cy="40" rx="22" ry="12" transform="rotate(14 176 40)" fill="rgba(255,234,232,0.2)" filter="url(#btSoftTissue)"/>
+            <ellipse cx="32" cy="124" rx="9" ry="28" fill="rgba(255,230,228,0.16)" filter="url(#btSoftTissue)"/>
+            <ellipse cx="192" cy="128" rx="9" ry="28" fill="rgba(255,230,228,0.15)" filter="url(#btSoftTissue)"/>
+            <!-- Subtle sculpted haustral dimples (soft shaded, never beaded) -->
+            <path d="M 38,94 C 44,96 48,96 52,94 M 36,134 C 42,136 46,136 50,134 M 108,34 C 110,44 108,52 104,58 M 150,36 C 148,46 150,54 154,60" fill="none" stroke="rgba(72,22,32,0.38)" stroke-width="3.2" stroke-linecap="round" filter="url(#btCreaseBlur)"/>
+            ${colonRemainsOrFull(state, colonFill) ? `<!-- Subtle subsurface indentations/bulges pressing into upper colon wall -->
+                   <ellipse cx="74" cy="48" rx="8.5" ry="11" transform="rotate(-14 74 48)" fill="rgba(68,22,30,0.3)" filter="url(#btSoftTissue)"/>
+                   <ellipse cx="94" cy="54" rx="6.5" ry="8.5" transform="rotate(18 94 54)" fill="rgba(68,22,30,0.26)" filter="url(#btSoftTissue)"/>` : ""}
+            <!-- Deep ambient shadow along lower colon overhang -->
+            <path d="M 44,72 C 70,96 106,102 146,86 C 164,78 176,74 184,66" fill="none" stroke="rgba(54,16,24,0.52)" stroke-width="9" stroke-linecap="round" filter="url(#btSoftTissue)"/>
+            <!-- Soft rim darkening along bottom edge -->
+            <path d="${colonOuterPath}" fill="none" stroke="rgba(48,14,22,0.45)" stroke-width="6" filter="url(#btSoftTissue)"/>
+          </g>
         </g>
 
-        <!-- 2. Packed Squishy Small Intestine Mass (fills entire inner cavity \u2014 zero holes!) -->
+        <!-- 2. Packed Soft-Shaded Small Intestine Mass (zero holes, soft 3D folds!) -->
         <g class="bt2-coil-wave" style="animation-duration:${coilDur}">
           <path d="${colonInnerCutout}" fill="url(#btSmMass)"/>
           <g clip-path="url(#btSmClip)">
-            <!-- Soft pink fold shading -->
-            <path d="M 42,102 C 62,96 82,112 96,104 C 118,92 140,104 166,94" fill="none" stroke="rgba(145,70,70,0.34)" stroke-width="10" stroke-linecap="round"/>
-            <path d="M 46,136 C 68,128 84,148 104,140 C 122,132 138,144 152,134" fill="none" stroke="rgba(145,70,70,0.32)" stroke-width="10" stroke-linecap="round"/>
-            <path d="M 56,162 C 78,154 96,170 122,162" fill="none" stroke="rgba(130,60,62,0.34)" stroke-width="9" stroke-linecap="round"/>
-            <!-- Soft specular highlights on plump folds -->
-            <path d="M 52,92 C 66,88 78,94 86,96 M 58,124 C 72,118 86,124 94,132 M 118,122 C 132,112 148,108 158,104" fill="none" stroke="rgba(255,232,228,0.28)" stroke-width="4" stroke-linecap="round"/>
+            <!-- Deep recessed cavity shadow under transverse colon overhang -->
+            <path d="M 44,76 C 72,102 112,104 176,76" fill="none" stroke="rgba(78,26,36,0.48)" stroke-width="11" stroke-linecap="round" filter="url(#btSoftTissue)"/>
 
             <!-- X-Ray Small Intestine Warm Slurry Glow inside the folds -->
             ${isXray && smallActive ? `<ellipse cx="104" cy="132" rx="54" ry="44" fill="url(#btChymePool)" opacity="${smallOp.toFixed(2)}" class="bt2-peristalsis"/>` : ""}
 
-            <!-- Bold organic ink fold lines (packed squishy intestine look!) -->
-            <g fill="none" stroke="#1f1112" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <!-- Soft shaded 3D fold creases (blurred ambient occlusion + delicate fleshy contour \u2014 NO black comic ink!) -->
+            <g fill="none" stroke="rgba(96,34,46,0.48)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#btCreaseBlur)">
               <path d="M 46,96 C 58,104 72,96 82,102"/>
               <path d="M 60,104 C 50,116 56,128 70,130 C 84,132 94,142 86,154 C 78,164 60,156 58,142"/>
               <path d="M 48,122 C 42,136 48,152 62,162 C 78,172 98,166 104,146 C 108,132 104,122 96,118"/>
@@ -3032,25 +3051,45 @@ function renderGiFlowGfx(state, simple = false, mode = "xray") {
               <path d="M 162,92 C 142,104 120,118 118,136 C 116,148 128,152 142,146"/>
               <path d="M 114,142 C 106,156 108,170 120,176"/>
               <path d="M 142,84 C 142,96 152,100 164,90"/>
-              <path d="M 134,136 C 140,130 148,126 154,124"/>
+            </g>
+            <!-- Delicate inner crease definition -->
+            <g fill="none" stroke="rgba(78,24,34,0.68)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M 46,96 C 58,104 72,96 82,102"/>
+              <path d="M 60,104 C 50,116 56,128 70,130 C 84,132 94,142 86,154 C 78,164 60,156 58,142"/>
+              <path d="M 48,122 C 42,136 48,152 62,162 C 78,172 98,166 104,146 C 108,132 104,122 96,118"/>
+              <path d="M 74,104 C 86,116 102,108 106,96"/>
+              <path d="M 96,122 C 110,112 122,100 136,106"/>
+              <path d="M 162,92 C 142,104 120,118 118,136 C 116,148 128,152 142,146"/>
+              <path d="M 114,142 C 106,156 108,170 120,176"/>
+              <path d="M 142,84 C 142,96 152,100 164,90"/>
+            </g>
+            <!-- Glossy wet pink highlights on the rounded top of each fold -->
+            <g fill="none" stroke="rgba(255,236,236,0.34)" stroke-width="3.6" stroke-linecap="round" filter="url(#btCreaseBlur)">
+              <path d="M 54,90 C 66,86 78,90 86,92"/>
+              <path d="M 62,118 C 72,114 84,120 92,126"/>
+              <path d="M 54,140 C 60,150 74,158 88,154"/>
+              <path d="M 102,112 C 116,102 130,96 142,98"/>
+              <path d="M 126,128 C 138,118 150,112 158,108"/>
             </g>
           </g>
 
-          <!-- Clean ink overlap border where colon drapes over the small intestine -->
-          <path d="M 44,70 C 60,88 86,102 108,96 C 128,92 146,84 166,78 C 174,76 178,72 182,66" fill="none" stroke="#1b1112" stroke-width="3" stroke-linecap="round"/>
-          <path d="M 180,70 C 172,94 156,114 144,138 C 138,150 142,164 128,176" fill="none" stroke="#1b1112" stroke-width="3" stroke-linecap="round"/>
+          <!-- Soft fleshy overlap shadow where colon drapes over small intestine -->
+          <path d="M 44,70 C 60,88 86,102 108,96 C 128,92 146,84 166,78 C 174,76 178,72 182,66" fill="none" stroke="#63222e" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M 180,70 C 172,94 156,114 144,138 C 138,150 142,164 128,176" fill="none" stroke="#63222e" stroke-width="1.6" stroke-linecap="round"/>
         </g>
 
-        <!-- 3. X-Ray Cutaway Window(s) on Colon (hollow when empty, packed contoured waste + bones when full) -->
+        <!-- 3. X-Ray Soft-Rimmed Cutaway Window(s) on Colon -->
         ${isXray ? `
-              <!-- Lower descending/sigmoid cutaway window -->
-              <path d="${lowerWindowPath}" fill="#2b1915" stroke="#1b1112" stroke-width="2.8" stroke-linejoin="round"/>
+              <!-- Lower descending/sigmoid cutaway window with soft pink sliced-wall lip -->
+              <path d="${lowerWindowPath}" fill="none" stroke="#eab0b8" stroke-width="3.4" stroke-linejoin="round" opacity="0.58"/>
+              <path d="${lowerWindowPath}" fill="#281216" stroke="#591e28" stroke-width="1.5" stroke-linejoin="round"/>
               ${lowerWasteLobes}
-              <path d="${lowerWindowPath}" fill="none" stroke="#1b1112" stroke-width="2.6" stroke-linejoin="round"/>
-              ${showUpperWindow ? `<!-- Upper transverse cutaway window when >62% full -->
-                     <path d="${upperWindowPath}" fill="#2b1915" stroke="#1b1112" stroke-width="2.4" stroke-linejoin="round"/>
+              <path d="${lowerWindowPath}" fill="none" stroke="#591e28" stroke-width="1.4" stroke-linejoin="round"/>
+              ${showUpperWindow ? `<!-- Upper transverse cutaway window when >=62% full -->
+                     <path d="${upperWindowPath}" fill="none" stroke="#eab0b8" stroke-width="3" stroke-linejoin="round" opacity="0.52"/>
+                     <path d="${upperWindowPath}" fill="#281216" stroke="#591e28" stroke-width="1.4" stroke-linejoin="round"/>
                      ${upperWasteLobes}
-                     <path d="${upperWindowPath}" fill="none" stroke="#1b1112" stroke-width="2.4" stroke-linejoin="round"/>` : ""}
+                     <path d="${upperWindowPath}" fill="none" stroke="#591e28" stroke-width="1.3" stroke-linejoin="round"/>` : ""}
             ` : ""}
 
         <!-- X-Ray Transiting Gear Beads inside Small Intestine -->
