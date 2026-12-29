@@ -67,6 +67,12 @@ const VALID_ACTIONS: ReadonlySet<string> = new Set([
   'thrash',
   'pushUp',
   'settle',
+  'flip',
+  'pressOut',
+  'massage',
+  'masturbate',
+  'gaspAir',
+  'tease',
 ])
 
 const PATCH_TAG_RE = /<bio_patch>([\s\S]*?)<\/bio_patch>/gi
@@ -200,6 +206,11 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
 
   if (typeof raw.suppressing === 'boolean') {
     patch.suppressing = raw.suppressing
+    hasAnything = true
+  }
+
+  if (typeof raw.sleeping === 'boolean') {
+    patch.sleeping = raw.sleeping
     hasAnything = true
   }
 
@@ -415,6 +426,13 @@ export function applyPatch(
   if (patch.character) next.character = { ...next.character, ...patch.character }
   if (patch.activity) next.activity = patch.activity
   if (typeof patch.suppressing === 'boolean') next.suppressing = patch.suppressing
+  if (typeof patch.sleeping === 'boolean') {
+    next.sleeping = patch.sleeping
+    if (patch.sleeping) {
+      next.suppressing = false
+      next.activity = 'resting'
+    }
+  }
 
   if (patch.remove?.length) {
     const dropIds = new Set(patch.remove)
@@ -509,6 +527,7 @@ export function applyPatch(
         submersion: 20,
         headSubmerged: false,
         lifeState: type === 'Prey' ? 'alert' : 'dead',
+        sleeping: false,
         stamina: add.stamina ?? 100,
         breath: 100,
         arousal: 0,

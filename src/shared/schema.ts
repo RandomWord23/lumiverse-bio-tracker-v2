@@ -29,7 +29,16 @@ export type WasteConsistency = 'firm' | 'normal' | 'soft' | 'churning'
 export type ProtocolMode = 'auto' | 'tools' | 'json'
 
 export type PredActionKind = 'rub' | 'squeeze' | 'burp' | 'swallowAir' | 'flex' | 'crush' | 'expelColon'
-export type PreyActionKind = 'thrash' | 'pushUp' | 'settle'
+export type PreyActionKind =
+  | 'thrash'
+  | 'pushUp'
+  | 'settle'
+  | 'flip'
+  | 'pressOut'
+  | 'massage'
+  | 'masturbate'
+  | 'gaspAir'
+  | 'tease'
 
 export interface QueuedAction {
   id: string
@@ -106,6 +115,7 @@ export interface ActorSlot {
   alcoholBoost: number
   indigestion: number
   suppressing: boolean
+  sleeping: boolean
   smallIntestineL: number
   smallIntestineGear: TransitingGear[]
   colonWasteL: number
@@ -179,6 +189,8 @@ export interface OrganItem {
   submersion: number
   headSubmerged: boolean
   lifeState: LifeState
+  /** When true, live prey is currently asleep (low O2 use, 0 struggle; pred actions can wake them). */
+  sleeping: boolean
   /** Stamina 0..100 (drops with struggle/acid/heat; 0 when dead). */
   stamina: number
   /** Personal breath reserve 0..100 (drops fast when headSubmerged or oxygen=0). */
@@ -338,6 +350,8 @@ export interface BioState {
   indigestion: number
   /** Whether pred is actively suppressing struggling prey. */
   suppressing: boolean
+  /** Whether pred is currently asleep (prey actions / high indigestion can wake them). */
+  sleeping: boolean
 
   // ── Small Intestine (Stage 2: Drain & Absorption) ──
   smallIntestineL: number
@@ -504,6 +518,7 @@ export interface BioPatch {
   activity?: ActivityLevel
   character?: Partial<CharacterStats>
   suppressing?: boolean
+  sleeping?: boolean
   actions?: PatchAction[]
   add?: PatchAddItem[]
   update?: PatchUpdateItem[]

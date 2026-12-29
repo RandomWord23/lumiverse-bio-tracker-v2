@@ -29,11 +29,12 @@ function formatItem(state: BioState, item: OrganItem, includeAppearance: boolean
 
   const headFlag = item.headSubmerged ? ' head-under' : ''
   const holdFlag = item.hold ? ' HELD' : ''
+  const sleepFlag = item.sleeping ? ' ASLEEP' : ''
   const pinFlag = item.pinnedBy ? ` pinned-under:"${item.pinnedBy}"` : ''
   const orgasmFlag = item.orgasmCount > 0 ? ` orgasms:${item.orgasmCount}` : ''
   const muffle = computeMuffleLabel(state, item)
   const parts: string[] = [
-    `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState} ${Math.round(item.progress)}%`,
+    `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState}${sleepFlag} ${Math.round(item.progress)}%`,
     `${item.entry} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${holdFlag}`,
     `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
     `stamina:${Math.round(item.stamina)}% arousal:${Math.round(item.arousal ?? 0)}%${orgasmFlag} ${item.willingness} (${item.morale})`,
@@ -72,8 +73,9 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
   const speciesStr = state.character.species ? ` ${state.character.species}` : ''
   const bustLabel = formatEuCup(state.character.breastSize, state.character.bustShape).full
   const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : ''
+  const sleepStateStr = state.sleeping ? ' [SLEEPING]' : ''
   lines.push(
-    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
+    `State (${charName}${speciesStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
   lines.push(
     `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}°C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,

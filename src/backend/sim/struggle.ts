@@ -1,5 +1,5 @@
 import { clamp } from '../../shared/defaults.ts'
-import { computeBellyTelemetry } from '../../shared/telemetry.ts'
+import { computeBellyTelemetry, computeColonTelemetry } from '../../shared/telemetry.ts'
 import type { BioState, OrganItem, TickEvent } from '../../shared/schema'
 
 const WILL_STRUGGLE: Record<string, number> = {
@@ -19,6 +19,7 @@ const WILL_AIR_USE: Record<string, number> = {
 function deriveMorale(item: OrganItem): string {
   if (item.lifeState === 'dead') return 'Still'
   if (item.lifeState === 'unconscious') return 'Unconscious'
+  if (item.sleeping) return 'Asleep / Peaceful'
   if (item.willingness === 'eager' || item.willingness === 'willing') {
     if (item.arousal >= 80 || item.orgasmCount > 0) return 'Blissed-out / Melting'
     if (item.stamina < 35 || item.lifeState === 'dazed') return 'Drowsy / Drifting'
@@ -75,19 +76,40 @@ export function runStruggleAndVitality(state: BioState, elapsedHours: number): T
       // Head under liquid or no oxygen left: breath drops rapidly (~6-10 min to expire)
       const drainRate = item.willingness === 'fighting' ? 900 : 650 // %/hr (~6-9 min)
       item.breath = clamp(item.breath - drainRate * elapsedHours, 0, 100)
+      if (item.sleeping && item.breath < 75) {
+        item.sleeping = false
+        events.push({ category: 'struggle', message: `${item.name} jolted awake gasping for air!` })
+      }
     } else {
-      // Breathing from shared stomach air pocket
-      const airRate = (14 * (WILL_AIR_USE[item.willingness] ?? 1)) / Math.max(0.6, state.airL * 0.5)
+      // Breathing from shared stomach air pocket (sleeping prey uses much less air)
+      const sleepAirMult = item.sleeping ? 0.4 : 1.0
+      const airRate = (14 * (WILL_AIR_USE[item.willingness] ?? 1) * sleepAirMult) / Math.max(0.6, state.airL * 0.5)
       totalOxygenDrain += airRate * elapsedHours
       item.breath = clamp(item.breath + 40 * elapsedHours, 0, 100)
     }
 
     // Stamina drain (no-pain realistic fatigue from warmth, exertion, heat, sedative/alcohol)
-    const willFactor = Math.max(0, WILL_STRUGGLE[item.willingness] ?? 0.55)
+    const willFactor = item.sleeping ? 0 : Math.max(0, WILL_STRUGGLE[item.willingness] ?? 0.55)
     const alcoholRelax = state.alcoholBoost > 10 ? 6 : 0
     const heatPenalty = (state.tempC ?? 37) >= 38.8 ? ((state.tempC ?? 37) - 38.2) * 5.5 : 0
-    const staminaLoss = (8 + 14 * willFactor + state.acid * 0.08 + alcoholRelax + heatPenalty) * elapsedHours
+    const staminaLoss = (item.sleeping ? 2 + heatPenalty * 0.5 : 8 + 14 * willFactor + state.acid * 0.08 + alcoholRelax + heatPenalty) * elapsedHours
     item.stamina = clamp(item.stamina - staminaLoss, 0, 100)
+
+    // Organic chance for warm/willing/tired prey to drift off to sleep
+    if (
+      !item.sleeping &&
+      !item.headSubmerged &&
+      item.lifeState !== 'unconscious' &&
+      (item.willingness === 'eager' || item.willingness === 'willing' || item.stamina < 35) &&
+      (state.alcoholBoost > 15 || item.orgasmCount > 0 || (state.tempC ?? 37) >= 38.2)
+    ) {
+      if (Math.random() < clamp(0.18 * elapsedHours, 0, 0.5)) {
+        item.sleeping = true
+        item.speech = undefined
+        item.doing = 'drifted off to sleep inside'
+        events.push({ category: 'struggle', message: `${item.name} drifted off to sleep inside the warm stomach.` })
+      }
+    }
 
     // Prey arousal & orgasms (warmth, willing disposition, internal silicone/toys, tight walls)
     const hasInternalToy = item.gear.some((g) => g.zone === 'internal')
@@ -96,15 +118,17 @@ export function runStruggleAndVitality(state: BioState, elapsedHours: number): T
       ((state.tempC ?? 37) >= 38.5 ? 8 : 3) +
       (hasInternalToy ? 14 : 0) +
       (telemetry.fillPct >= 80 ? 6 : 0)
-    item.arousal = Math.round(clamp((item.arousal ?? 0) + basePreyArousal * elapsedHours, 0, 100))
+    item.arousal = Math.round(clamp((item.arousal ?? 0) + basePreyArousal * (item.sleeping ? 0.35 : 1) * elapsedHours, 0, 100))
     if (item.arousal >= 100) {
       item.orgasmCount = (item.orgasmCount ?? 0) + 1
       item.arousal = 15
       item.stamina = clamp(item.stamina - 14, 0, 100)
       state.indigestion = Math.round(clamp(state.indigestion - 5, 0, 100))
+      // Prey orgasm ripple feeds +10% arousal straight back into the pred!
+      state.arousal = Math.round(clamp(state.arousal + 10, 0, 100))
       events.push({
         category: 'struggle',
-        message: `${item.name} climaxed inside (#${item.orgasmCount}), trembling against the stomach walls.`,
+        message: `${item.name} climaxed inside (#${item.orgasmCount}), trembling against the stomach walls (+10% pred arousal).`,
       })
     }
 
@@ -143,8 +167,8 @@ export function runStruggleAndVitality(state: BioState, elapsedHours: number): T
 
     item.morale = deriveMorale(item)
 
-    // Effective struggle rate (drops with legs integrity, stamina, unconsciousness, and alcohol)
-    if (item.lifeState === 'unconscious') {
+    // Effective struggle rate (drops to 0 when unconscious or asleep)
+    if (item.lifeState === 'unconscious' || item.sleeping) {
       item.struggleRate = 0
     } else {
       const legsMult = clamp(item.zones.legs / 100, 0.2, 1)
@@ -178,6 +202,18 @@ export function runStruggleAndVitality(state: BioState, elapsedHours: number): T
     (positiveStruggle + calmingStruggle + overPressure + actPenalty - (hasLivePrey ? 5 : 14) - restBonus) *
     elapsedHours
   state.indigestion = Math.round(clamp(state.indigestion + netIndigestion, 0, 100))
+
+  // Auto-wake sleeping pred if indigestion spikes or colon hits 100%+
+  if (state.sleeping) {
+    const ct = computeColonTelemetry(state)
+    if (state.indigestion >= 75) {
+      state.sleeping = false
+      events.push({ category: 'struggle', message: 'Jolted awake by heavy indigestion and churning!' })
+    } else if (ct.fillPct >= 100) {
+      state.sleeping = false
+      events.push({ category: 'digestion', message: 'Woken up by an overfull, cramping colon!' })
+    }
+  }
 
   // 4. Forced regurgitation at 100% indigestion (ejects topmost active/fighting item)
   if (state.indigestion >= 100) {

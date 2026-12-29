@@ -61,6 +61,7 @@ function createDefaultActor(id, role, name = "") {
     alcoholBoost: 0,
     indigestion: 0,
     suppressing: false,
+    sleeping: false,
     smallIntestineL: 0,
     smallIntestineGear: [],
     colonWasteL: 0,
@@ -170,6 +171,7 @@ function extractActorFields(a) {
     alcoholBoost: a.alcoholBoost,
     indigestion: a.indigestion,
     suppressing: a.suppressing,
+    sleeping: Boolean(a.sleeping),
     smallIntestineL: a.smallIntestineL,
     smallIntestineGear: a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct, item: { ...t.item } })),
     colonWasteL: a.colonWasteL,
@@ -223,6 +225,7 @@ function syncActiveActorToRoster(state) {
       alcoholBoost: next.alcoholBoost,
       indigestion: next.indigestion,
       suppressing: next.suppressing,
+      sleeping: Boolean(next.sleeping),
       smallIntestineL: next.smallIntestineL,
       smallIntestineGear: next.smallIntestineGear,
       colonWasteL: next.colonWasteL,
@@ -295,6 +298,7 @@ function hydrateItems(rawItems) {
       submersion: typeof i.submersion === "number" ? i.submersion : 0,
       headSubmerged: Boolean(i.headSubmerged),
       lifeState: i.lifeState ?? (i.type === "Prey" ? "alert" : "dead"),
+      sleeping: Boolean(i.sleeping),
       breath: typeof i.breath === "number" ? i.breath : 100,
       arousal: typeof i.arousal === "number" ? i.arousal : 0,
       orgasmCount: typeof i.orgasmCount === "number" ? i.orgasmCount : 0,
@@ -363,6 +367,7 @@ function hydrateState(raw) {
         alcoholBoost: raw.alcoholBoost ?? 0,
         indigestion: raw.indigestion ?? 0,
         suppressing: Boolean(raw.suppressing),
+        sleeping: Boolean(raw.sleeping),
         smallIntestineL: raw.smallIntestineL ?? 0,
         smallIntestineGear,
         colonWasteL: raw.colonWasteL ?? 0,
@@ -559,7 +564,13 @@ var VALID_ACTIONS = /* @__PURE__ */ new Set([
   "expelColon",
   "thrash",
   "pushUp",
-  "settle"
+  "settle",
+  "flip",
+  "pressOut",
+  "massage",
+  "masturbate",
+  "gaspAir",
+  "tease"
 ]);
 var PATCH_TAG_RE = /<bio_patch>([\s\S]*?)<\/bio_patch>/gi;
 var TYPE_CANON = {
@@ -670,6 +681,10 @@ function normalizePatch(raw) {
   }
   if (typeof raw.suppressing === "boolean") {
     patch.suppressing = raw.suppressing;
+    hasAnything = true;
+  }
+  if (typeof raw.sleeping === "boolean") {
+    patch.sleeping = raw.sleeping;
     hasAnything = true;
   }
   const note = shortStr(raw.note, 200);
@@ -864,6 +879,13 @@ function applyPatch(base, patch) {
   if (patch.character) next.character = { ...next.character, ...patch.character };
   if (patch.activity) next.activity = patch.activity;
   if (typeof patch.suppressing === "boolean") next.suppressing = patch.suppressing;
+  if (typeof patch.sleeping === "boolean") {
+    next.sleeping = patch.sleeping;
+    if (patch.sleeping) {
+      next.suppressing = false;
+      next.activity = "resting";
+    }
+  }
   if (patch.remove?.length) {
     const dropIds = new Set(patch.remove);
     next.items = next.items.filter((item) => !dropIds.has(item.id));
@@ -951,6 +973,7 @@ function applyPatch(base, patch) {
         submersion: 20,
         headSubmerged: false,
         lifeState: type === "Prey" ? "alert" : "dead",
+        sleeping: false,
         stamina: add.stamina ?? 100,
         breath: 100,
         arousal: 0,
@@ -1177,11 +1200,12 @@ function formatItem(state, item, includeAppearance) {
   }
   const headFlag = item.headSubmerged ? " head-under" : "";
   const holdFlag = item.hold ? " HELD" : "";
+  const sleepFlag = item.sleeping ? " ASLEEP" : "";
   const pinFlag = item.pinnedBy ? ` pinned-under:"${item.pinnedBy}"` : "";
   const orgasmFlag = item.orgasmCount > 0 ? ` orgasms:${item.orgasmCount}` : "";
   const muffle = computeMuffleLabel(state, item);
   const parts = [
-    `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState} ${Math.round(item.progress)}%`,
+    `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState}${sleepFlag} ${Math.round(item.progress)}%`,
     `${item.entry} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${holdFlag}`,
     `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
     `stamina:${Math.round(item.stamina)}% arousal:${Math.round(item.arousal ?? 0)}%${orgasmFlag} ${item.willingness} (${item.morale})`,
@@ -1210,8 +1234,9 @@ function buildCompactPrompt(state, settings) {
   const speciesStr = state.character.species ? ` ${state.character.species}` : "";
   const bustLabel = formatEuCup(state.character.breastSize, state.character.bustShape).full;
   const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : "";
+  const sleepStateStr = state.sleeping ? " [SLEEPING]" : "";
   lines.push(
-    `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `State (${charName}${speciesStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
   lines.push(
     `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
@@ -1298,6 +1323,25 @@ ${npcLines.join("\n")}`);
 }
 
 // src/backend/sim/actions.ts
+function tryWakeSleepingPrey(state, chance, actionDesc, events) {
+  for (const item of state.items) {
+    if (item.organ !== "stomach" || item.type !== "Prey" || item.lifeState === "dead" || !item.sleeping) continue;
+    if (Math.random() < chance) {
+      item.sleeping = false;
+      item.doing = `woken up by ${actionDesc}`;
+      events.push({ category: "struggle", message: `${item.name} woke up from ${actionDesc}!` });
+    } else {
+      events.push({ category: "struggle", message: `${item.name} stirred faintly in their sleep.` });
+    }
+  }
+}
+function tryWakeSleepingPred(state, chance, preyName, reason, events) {
+  if (!state.sleeping) return;
+  if (Math.random() < chance) {
+    state.sleeping = false;
+    events.push({ category: "struggle", message: `Woken up by ${preyName} ${reason}!` });
+  }
+}
 function runSingleAction(state, kind, targetId, volume, events) {
   if (kind === "rub") {
     state.indigestion = clamp(state.indigestion - 16, 0, 100);
@@ -1313,6 +1357,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
       }
     }
     events.push({ category: "digestion", message: "Gentle belly rub settled indigestion and gas." });
+    tryWakeSleepingPrey(state, 0.2, "the gentle belly rub", events);
     return;
   }
   if (kind === "squeeze") {
@@ -1334,6 +1379,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
       }
     }
     events.push({ category: "struggle", message: `Firm belly squeeze compressed prey${pushedNote}.` });
+    tryWakeSleepingPrey(state, 0.65, "the firm belly squeeze", events);
     return;
   }
   if (kind === "burp") {
@@ -1346,6 +1392,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
       category: "digestion",
       message: `Relieved ${ventedGas.toFixed(1)}L gas (+${ventedAir.toFixed(1)}L air).`
     });
+    tryWakeSleepingPrey(state, 0.3, "the loud burp and shift", events);
     return;
   }
   if (kind === "swallowAir") {
@@ -1370,6 +1417,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
       }
     }
     events.push({ category: "struggle", message: "Flexed abs tightly, pinning prey down and restricting movement." });
+    tryWakeSleepingPrey(state, 0.75, "the tight ab flex", events);
     return;
   }
   if (kind === "crush") {
@@ -1392,6 +1440,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
       category: "struggle",
       message: `Crushed belly hard \u2014 forced out ${lostAir.toFixed(1)}L air and drained prey (+18% indigestion).`
     });
+    tryWakeSleepingPrey(state, 0.95, "the heavy crush", events);
     return;
   }
   if (kind === "expelColon") {
@@ -1430,6 +1479,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
     (i) => i.id === targetId && i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead"
   );
   if (!prey) return;
+  prey.sleeping = false;
   if (kind === "thrash") {
     const power = clamp(prey.stamina / 100 * (prey.zones.legs / 100), 0.15, 1);
     const indGain = Math.round(18 * power * (state.suppressing ? 0.45 : 1));
@@ -1438,6 +1488,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
     state.oxygenPct = clamp(state.oxygenPct - 10, 0, 100);
     prey.doing = "thrashing hard";
     events.push({ category: "struggle", message: `${prey.name} thrashed violently (+${indGain}% indigestion).` });
+    tryWakeSleepingPred(state, 0.85, prey.name, "thrashing violently", events);
     return;
   }
   if (kind === "pushUp") {
@@ -1456,6 +1507,97 @@ function runSingleAction(state, kind, targetId, volume, events) {
       prey.doing = "pinned down while pushing";
       events.push({ category: "struggle", message: `${prey.name} tried to push up, held down by suppression.` });
     }
+    tryWakeSleepingPred(state, 0.85, prey.name, "shoving upward", events);
+    return;
+  }
+  if (kind === "flip") {
+    const t = computeBellyTelemetry(state);
+    let chance = t.fillPct < 55 ? 0.8 : t.fillPct < 85 ? 0.45 : t.fillPct < 100 ? 0.15 : 0.05;
+    if (prey.pinnedBy || state.suppressing) chance *= 0.25;
+    prey.stamina = clamp(prey.stamina - 16, 0, 100);
+    state.indigestion = clamp(state.indigestion + 10, 0, 100);
+    if (Math.random() < chance) {
+      prey.entry = prey.entry === "head-first" ? "feet-first" : "head-first";
+      prey.headSubmerged = prey.entry === "head-first" ? prey.submersion >= 30 : prey.submersion >= 80;
+      prey.doing = prey.entry === "feet-first" ? "twisted around right-side up!" : "flipped upside down";
+      events.push({
+        category: "struggle",
+        message: `${prey.name} twisted inside with a huge belly lurch and flipped ${prey.entry}!`
+      });
+    } else {
+      prey.doing = "wedged too tightly to flip around";
+      events.push({
+        category: "struggle",
+        message: `${prey.name} tried to flip around, but it was too cramped (${Math.round(t.fillPct)}% full).`
+      });
+    }
+    tryWakeSleepingPred(state, 0.65, prey.name, "twisting heavily inside", events);
+    return;
+  }
+  if (kind === "pressOut") {
+    prey.stamina = clamp(prey.stamina - 8, 0, 100);
+    state.indigestion = clamp(state.indigestion + 5, 0, 100);
+    state.arousal = Math.round(clamp(state.arousal + 6, 0, 100));
+    prey.doing = "pressing distinct hand and face outlines against the front belly wall";
+    events.push({ category: "struggle", message: `${prey.name} pressed visibly outward against the belly wall.` });
+    tryWakeSleepingPred(state, 0.65, prey.name, "pressing hard against the belly wall", events);
+    return;
+  }
+  if (kind === "massage") {
+    prey.stamina = clamp(prey.stamina - 6, 0, 100);
+    state.indigestion = clamp(state.indigestion - 10, 0, 100);
+    state.arousal = Math.round(clamp(state.arousal + 14, 0, 100));
+    prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 10, 0, 100));
+    prey.doing = "gently kneading and massaging the warm stomach walls";
+    events.push({ category: "struggle", message: `${prey.name} massaged from inside (-10% indigestion, +14% arousal).` });
+    tryWakeSleepingPred(state, 0.1, prey.name, "kneading softly inside", events);
+    return;
+  }
+  if (kind === "masturbate") {
+    prey.stamina = clamp(prey.stamina - 8, 0, 100);
+    state.arousal = Math.round(clamp(state.arousal + 8, 0, 100));
+    prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 32, 0, 100));
+    prey.doing = "masturbating inside the warm, pulsing walls";
+    if (prey.arousal >= 100) {
+      prey.orgasmCount = (prey.orgasmCount ?? 0) + 1;
+      prey.arousal = 15;
+      prey.stamina = clamp(prey.stamina - 12, 0, 100);
+      state.arousal = Math.round(clamp(state.arousal + 10, 0, 100));
+      events.push({
+        category: "struggle",
+        message: `${prey.name} masturbated to climax inside (#${prey.orgasmCount}), trembling against the walls!`
+      });
+    } else {
+      events.push({ category: "struggle", message: `${prey.name} is masturbating inside (${prey.arousal}% arousal).` });
+    }
+    tryWakeSleepingPred(state, 0.35, prey.name, "squirming rhythmically inside", events);
+    return;
+  }
+  if (kind === "gaspAir") {
+    prey.stamina = clamp(prey.stamina - 10, 0, 100);
+    if (!state.suppressing) {
+      prey.depthPct = Math.round(clamp((prey.depthPct ?? 50) + 12, 5, 95));
+      prey.depth = pctToDepth(prey.depthPct);
+    }
+    if (state.airL > 0.2 && state.oxygenPct > 10) {
+      prey.breath = clamp(prey.breath + 22, 0, 100);
+      state.oxygenPct = Math.round(clamp(state.oxygenPct - 6, 0, 100));
+      prey.doing = "straining upward to gasp from the air pocket";
+      events.push({ category: "struggle", message: `${prey.name} strained up and gasped for air (+22% breath).` });
+    } else {
+      prey.doing = "gasping desperately with almost no air left";
+      events.push({ category: "struggle", message: `${prey.name} gasped for air, but the pocket is nearly spent!` });
+    }
+    tryWakeSleepingPred(state, 0.45, prey.name, "straining upward for air", events);
+    return;
+  }
+  if (kind === "tease") {
+    prey.stamina = clamp(prey.stamina - 7, 0, 100);
+    state.arousal = Math.round(clamp(state.arousal + 16, 0, 100));
+    prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 14, 0, 100));
+    prey.doing = "grinding and teasing rhythmically against the sensitive lower walls";
+    events.push({ category: "struggle", message: `${prey.name} teased and ground against the inner walls (+16% arousal).` });
+    tryWakeSleepingPred(state, 0.35, prey.name, "teasing from inside", events);
     return;
   }
   if (kind === "settle") {
@@ -1464,6 +1606,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
     prey.doing = "settling in calmly";
     prey.morale = "Content";
     events.push({ category: "struggle", message: `${prey.name} settled in comfortably.` });
+    tryWakeSleepingPred(state, 0.1, prey.name, "settling in", events);
   }
 }
 function runActions(state, queued, patchActions) {
@@ -2082,6 +2225,7 @@ var WILL_AIR_USE = {
 function deriveMorale(item) {
   if (item.lifeState === "dead") return "Still";
   if (item.lifeState === "unconscious") return "Unconscious";
+  if (item.sleeping) return "Asleep / Peaceful";
   if (item.willingness === "eager" || item.willingness === "willing") {
     if (item.arousal >= 80 || item.orgasmCount > 0) return "Blissed-out / Melting";
     if (item.stamina < 35 || item.lifeState === "dazed") return "Drowsy / Drifting";
@@ -2124,27 +2268,41 @@ function runStruggleAndVitality(state, elapsedHours) {
     if (item.headSubmerged || state.oxygenPct <= 2 || state.airL <= 0.15) {
       const drainRate = item.willingness === "fighting" ? 900 : 650;
       item.breath = clamp(item.breath - drainRate * elapsedHours, 0, 100);
+      if (item.sleeping && item.breath < 75) {
+        item.sleeping = false;
+        events.push({ category: "struggle", message: `${item.name} jolted awake gasping for air!` });
+      }
     } else {
-      const airRate = 14 * (WILL_AIR_USE[item.willingness] ?? 1) / Math.max(0.6, state.airL * 0.5);
+      const sleepAirMult = item.sleeping ? 0.4 : 1;
+      const airRate = 14 * (WILL_AIR_USE[item.willingness] ?? 1) * sleepAirMult / Math.max(0.6, state.airL * 0.5);
       totalOxygenDrain += airRate * elapsedHours;
       item.breath = clamp(item.breath + 40 * elapsedHours, 0, 100);
     }
-    const willFactor = Math.max(0, WILL_STRUGGLE[item.willingness] ?? 0.55);
+    const willFactor = item.sleeping ? 0 : Math.max(0, WILL_STRUGGLE[item.willingness] ?? 0.55);
     const alcoholRelax = state.alcoholBoost > 10 ? 6 : 0;
     const heatPenalty = (state.tempC ?? 37) >= 38.8 ? ((state.tempC ?? 37) - 38.2) * 5.5 : 0;
-    const staminaLoss = (8 + 14 * willFactor + state.acid * 0.08 + alcoholRelax + heatPenalty) * elapsedHours;
+    const staminaLoss = (item.sleeping ? 2 + heatPenalty * 0.5 : 8 + 14 * willFactor + state.acid * 0.08 + alcoholRelax + heatPenalty) * elapsedHours;
     item.stamina = clamp(item.stamina - staminaLoss, 0, 100);
+    if (!item.sleeping && !item.headSubmerged && item.lifeState !== "unconscious" && (item.willingness === "eager" || item.willingness === "willing" || item.stamina < 35) && (state.alcoholBoost > 15 || item.orgasmCount > 0 || (state.tempC ?? 37) >= 38.2)) {
+      if (Math.random() < clamp(0.18 * elapsedHours, 0, 0.5)) {
+        item.sleeping = true;
+        item.speech = void 0;
+        item.doing = "drifted off to sleep inside";
+        events.push({ category: "struggle", message: `${item.name} drifted off to sleep inside the warm stomach.` });
+      }
+    }
     const hasInternalToy = item.gear.some((g) => g.zone === "internal");
     const basePreyArousal = (item.willingness === "eager" ? 24 : item.willingness === "willing" ? 16 : 4) + ((state.tempC ?? 37) >= 38.5 ? 8 : 3) + (hasInternalToy ? 14 : 0) + (telemetry.fillPct >= 80 ? 6 : 0);
-    item.arousal = Math.round(clamp((item.arousal ?? 0) + basePreyArousal * elapsedHours, 0, 100));
+    item.arousal = Math.round(clamp((item.arousal ?? 0) + basePreyArousal * (item.sleeping ? 0.35 : 1) * elapsedHours, 0, 100));
     if (item.arousal >= 100) {
       item.orgasmCount = (item.orgasmCount ?? 0) + 1;
       item.arousal = 15;
       item.stamina = clamp(item.stamina - 14, 0, 100);
       state.indigestion = Math.round(clamp(state.indigestion - 5, 0, 100));
+      state.arousal = Math.round(clamp(state.arousal + 10, 0, 100));
       events.push({
         category: "struggle",
-        message: `${item.name} climaxed inside (#${item.orgasmCount}), trembling against the stomach walls.`
+        message: `${item.name} climaxed inside (#${item.orgasmCount}), trembling against the stomach walls (+10% pred arousal).`
       });
     }
     if (item.speech && item.speech.trim()) {
@@ -2176,7 +2334,7 @@ function runStruggleAndVitality(state, elapsedHours) {
       item.lifeState = "alert";
     }
     item.morale = deriveMorale(item);
-    if (item.lifeState === "unconscious") {
+    if (item.lifeState === "unconscious" || item.sleeping) {
       item.struggleRate = 0;
     } else {
       const legsMult = clamp(item.zones.legs / 100, 0.2, 1);
@@ -2202,6 +2360,16 @@ function runStruggleAndVitality(state, elapsedHours) {
   const calmingStruggle = Math.min(0, totalStruggle);
   const netIndigestion = (positiveStruggle + calmingStruggle + overPressure + actPenalty - (hasLivePrey ? 5 : 14) - restBonus) * elapsedHours;
   state.indigestion = Math.round(clamp(state.indigestion + netIndigestion, 0, 100));
+  if (state.sleeping) {
+    const ct = computeColonTelemetry(state);
+    if (state.indigestion >= 75) {
+      state.sleeping = false;
+      events.push({ category: "struggle", message: "Jolted awake by heavy indigestion and churning!" });
+    } else if (ct.fillPct >= 100) {
+      state.sleeping = false;
+      events.push({ category: "digestion", message: "Woken up by an overfull, cramping colon!" });
+    }
+  }
   if (state.indigestion >= 100) {
     const candidates = state.items.filter(
       (i) => i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead" && i.willingness !== "willing" && i.willingness !== "eager"

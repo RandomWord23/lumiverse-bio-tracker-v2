@@ -1,6 +1,38 @@
 import { clamp, mixFreshAir, pctToDepth } from '../../shared/defaults.ts'
-import { computeColonTelemetry } from '../../shared/telemetry.ts'
+import { computeBellyTelemetry, computeColonTelemetry } from '../../shared/telemetry.ts'
 import type { BioState, PatchAction, QueuedAction, TickEvent } from '../../shared/schema'
+
+function tryWakeSleepingPrey(
+  state: BioState,
+  chance: number,
+  actionDesc: string,
+  events: TickEvent[],
+): void {
+  for (const item of state.items) {
+    if (item.organ !== 'stomach' || item.type !== 'Prey' || item.lifeState === 'dead' || !item.sleeping) continue
+    if (Math.random() < chance) {
+      item.sleeping = false
+      item.doing = `woken up by ${actionDesc}`
+      events.push({ category: 'struggle', message: `${item.name} woke up from ${actionDesc}!` })
+    } else {
+      events.push({ category: 'struggle', message: `${item.name} stirred faintly in their sleep.` })
+    }
+  }
+}
+
+function tryWakeSleepingPred(
+  state: BioState,
+  chance: number,
+  preyName: string,
+  reason: string,
+  events: TickEvent[],
+): void {
+  if (!state.sleeping) return
+  if (Math.random() < chance) {
+    state.sleeping = false
+    events.push({ category: 'struggle', message: `Woken up by ${preyName} ${reason}!` })
+  }
+}
 
 function runSingleAction(
   state: BioState,
@@ -23,6 +55,7 @@ function runSingleAction(
       }
     }
     events.push({ category: 'digestion', message: 'Gentle belly rub settled indigestion and gas.' })
+    tryWakeSleepingPrey(state, 0.2, 'the gentle belly rub', events)
     return
   }
 
@@ -46,6 +79,7 @@ function runSingleAction(
       }
     }
     events.push({ category: 'struggle', message: `Firm belly squeeze compressed prey${pushedNote}.` })
+    tryWakeSleepingPrey(state, 0.65, 'the firm belly squeeze', events)
     return
   }
 
@@ -59,6 +93,7 @@ function runSingleAction(
       category: 'digestion',
       message: `Relieved ${ventedGas.toFixed(1)}L gas (+${ventedAir.toFixed(1)}L air).`,
     })
+    tryWakeSleepingPrey(state, 0.3, 'the loud burp and shift', events)
     return
   }
 
@@ -85,6 +120,7 @@ function runSingleAction(
       }
     }
     events.push({ category: 'struggle', message: 'Flexed abs tightly, pinning prey down and restricting movement.' })
+    tryWakeSleepingPrey(state, 0.75, 'the tight ab flex', events)
     return
   }
 
@@ -109,6 +145,7 @@ function runSingleAction(
       category: 'struggle',
       message: `Crushed belly hard — forced out ${lostAir.toFixed(1)}L air and drained prey (+18% indigestion).`,
     })
+    tryWakeSleepingPrey(state, 0.95, 'the heavy crush', events)
     return
   }
 
@@ -150,6 +187,8 @@ function runSingleAction(
     (i) => i.id === targetId && i.organ === 'stomach' && i.type === 'Prey' && i.lifeState !== 'dead',
   )
   if (!prey) return
+  // Taking an intentional action wakes the prey if they were asleep
+  prey.sleeping = false
 
   if (kind === 'thrash') {
     const power = clamp((prey.stamina / 100) * (prey.zones.legs / 100), 0.15, 1)
@@ -159,6 +198,7 @@ function runSingleAction(
     state.oxygenPct = clamp(state.oxygenPct - 10, 0, 100)
     prey.doing = 'thrashing hard'
     events.push({ category: 'struggle', message: `${prey.name} thrashed violently (+${indGain}% indigestion).` })
+    tryWakeSleepingPred(state, 0.85, prey.name, 'thrashing violently', events)
     return
   }
 
@@ -178,6 +218,103 @@ function runSingleAction(
       prey.doing = 'pinned down while pushing'
       events.push({ category: 'struggle', message: `${prey.name} tried to push up, held down by suppression.` })
     }
+    tryWakeSleepingPred(state, 0.85, prey.name, 'shoving upward', events)
+    return
+  }
+
+  if (kind === 'flip') {
+    const t = computeBellyTelemetry(state)
+    let chance = t.fillPct < 55 ? 0.8 : t.fillPct < 85 ? 0.45 : t.fillPct < 100 ? 0.15 : 0.05
+    if (prey.pinnedBy || state.suppressing) chance *= 0.25
+    prey.stamina = clamp(prey.stamina - 16, 0, 100)
+    state.indigestion = clamp(state.indigestion + 10, 0, 100)
+    if (Math.random() < chance) {
+      prey.entry = prey.entry === 'head-first' ? 'feet-first' : 'head-first'
+      prey.headSubmerged = prey.entry === 'head-first' ? prey.submersion >= 30 : prey.submersion >= 80
+      prey.doing = prey.entry === 'feet-first' ? 'twisted around right-side up!' : 'flipped upside down'
+      events.push({
+        category: 'struggle',
+        message: `${prey.name} twisted inside with a huge belly lurch and flipped ${prey.entry}!`,
+      })
+    } else {
+      prey.doing = 'wedged too tightly to flip around'
+      events.push({
+        category: 'struggle',
+        message: `${prey.name} tried to flip around, but it was too cramped (${Math.round(t.fillPct)}% full).`,
+      })
+    }
+    tryWakeSleepingPred(state, 0.65, prey.name, 'twisting heavily inside', events)
+    return
+  }
+
+  if (kind === 'pressOut') {
+    prey.stamina = clamp(prey.stamina - 8, 0, 100)
+    state.indigestion = clamp(state.indigestion + 5, 0, 100)
+    state.arousal = Math.round(clamp(state.arousal + 6, 0, 100))
+    prey.doing = 'pressing distinct hand and face outlines against the front belly wall'
+    events.push({ category: 'struggle', message: `${prey.name} pressed visibly outward against the belly wall.` })
+    tryWakeSleepingPred(state, 0.65, prey.name, 'pressing hard against the belly wall', events)
+    return
+  }
+
+  if (kind === 'massage') {
+    prey.stamina = clamp(prey.stamina - 6, 0, 100)
+    state.indigestion = clamp(state.indigestion - 10, 0, 100)
+    state.arousal = Math.round(clamp(state.arousal + 14, 0, 100))
+    prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 10, 0, 100))
+    prey.doing = 'gently kneading and massaging the warm stomach walls'
+    events.push({ category: 'struggle', message: `${prey.name} massaged from inside (-10% indigestion, +14% arousal).` })
+    tryWakeSleepingPred(state, 0.1, prey.name, 'kneading softly inside', events)
+    return
+  }
+
+  if (kind === 'masturbate') {
+    prey.stamina = clamp(prey.stamina - 8, 0, 100)
+    state.arousal = Math.round(clamp(state.arousal + 8, 0, 100))
+    prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 32, 0, 100))
+    prey.doing = 'masturbating inside the warm, pulsing walls'
+    if (prey.arousal >= 100) {
+      prey.orgasmCount = (prey.orgasmCount ?? 0) + 1
+      prey.arousal = 15
+      prey.stamina = clamp(prey.stamina - 12, 0, 100)
+      state.arousal = Math.round(clamp(state.arousal + 10, 0, 100))
+      events.push({
+        category: 'struggle',
+        message: `${prey.name} masturbated to climax inside (#${prey.orgasmCount}), trembling against the walls!`,
+      })
+    } else {
+      events.push({ category: 'struggle', message: `${prey.name} is masturbating inside (${prey.arousal}% arousal).` })
+    }
+    tryWakeSleepingPred(state, 0.35, prey.name, 'squirming rhythmically inside', events)
+    return
+  }
+
+  if (kind === 'gaspAir') {
+    prey.stamina = clamp(prey.stamina - 10, 0, 100)
+    if (!state.suppressing) {
+      prey.depthPct = Math.round(clamp((prey.depthPct ?? 50) + 12, 5, 95))
+      prey.depth = pctToDepth(prey.depthPct)
+    }
+    if (state.airL > 0.2 && state.oxygenPct > 10) {
+      prey.breath = clamp(prey.breath + 22, 0, 100)
+      state.oxygenPct = Math.round(clamp(state.oxygenPct - 6, 0, 100))
+      prey.doing = 'straining upward to gasp from the air pocket'
+      events.push({ category: 'struggle', message: `${prey.name} strained up and gasped for air (+22% breath).` })
+    } else {
+      prey.doing = 'gasping desperately with almost no air left'
+      events.push({ category: 'struggle', message: `${prey.name} gasped for air, but the pocket is nearly spent!` })
+    }
+    tryWakeSleepingPred(state, 0.45, prey.name, 'straining upward for air', events)
+    return
+  }
+
+  if (kind === 'tease') {
+    prey.stamina = clamp(prey.stamina - 7, 0, 100)
+    state.arousal = Math.round(clamp(state.arousal + 16, 0, 100))
+    prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 14, 0, 100))
+    prey.doing = 'grinding and teasing rhythmically against the sensitive lower walls'
+    events.push({ category: 'struggle', message: `${prey.name} teased and ground against the inner walls (+16% arousal).` })
+    tryWakeSleepingPred(state, 0.35, prey.name, 'teasing from inside', events)
     return
   }
 
@@ -187,6 +324,7 @@ function runSingleAction(
     prey.doing = 'settling in calmly'
     prey.morale = 'Content'
     events.push({ category: 'struggle', message: `${prey.name} settled in comfortably.` })
+    tryWakeSleepingPred(state, 0.1, prey.name, 'settling in', events)
   }
 }
 

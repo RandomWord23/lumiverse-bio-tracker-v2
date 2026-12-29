@@ -142,6 +142,9 @@ function renderPreyDetails(
     if (item.hold) {
       posTags.append(h('span', { className: 'bt2-feel-tag', text: '⏸ HELD' }))
     }
+    if (item.sleeping) {
+      posTags.append(h('span', { className: 'bt2-feel-tag', text: '😴 Asleep' }))
+    }
     box.append(posTags)
 
     const infoLines: HTMLElement[] = []
@@ -236,6 +239,9 @@ function renderPreyDetails(
         ),
       ]),
       switchRow('Hold (pause breakdown & air drain)', item.hold, (hold) => updateItem({ hold })),
+      switchRow('😴 Asleep (pred actions can wake them)', Boolean(item.sleeping), (sleeping) =>
+        updateItem({ sleeping }),
+      ),
     )
 
     const shortField = (label: string, val: string | undefined, placeholder: string, onCommit: (v: string) => void) => {
@@ -370,20 +376,26 @@ function renderPreyDetails(
     box.append(gearSection)
   }
 
-  // Prey Action buttons stay always tappable when alive
+  // Prey Action buttons stay always tappable when alive (clean 3×3 grid)
   if (item.lifeState !== 'dead') {
-    const actRow = h('div', { className: 'bt2-action-row' })
+    const actGrid = h('div', { className: 'bt2-action-grid' })
     const preyActs: { kind: PreyActionKind; label: string }[] = [
       { kind: 'thrash', label: '💢 Thrash' },
       { kind: 'pushUp', label: '⬆️ Push Up' },
+      { kind: 'flip', label: '🔄 Flip' },
+      { kind: 'pressOut', label: '🖐️ Press Out' },
+      { kind: 'massage', label: '💆 Massage' },
+      { kind: 'tease', label: '💓 Tease' },
+      { kind: 'masturbate', label: '💦 Masturbate' },
+      { kind: 'gaspAir', label: '🫁 Gasp Air' },
       { kind: 'settle', label: '😌 Settle In' },
     ]
     for (const act of preyActs) {
       const btn = h('button', { className: 'bt2-btn', text: act.label })
       btn.addEventListener('click', () => queuePreyAction(state, item, act.kind, act.label, onSaveState))
-      actRow.append(btn)
+      actGrid.append(btn)
     }
-    box.append(actRow)
+    box.append(actGrid)
   }
 
   return box
@@ -589,6 +601,7 @@ export function renderContentsTab(
             submersion: 20,
             headSubmerged: false,
             lifeState: tp === 'Prey' ? 'alert' : 'dead',
+            sleeping: false,
             stamina: 100,
             breath: 100,
             arousal: 0,

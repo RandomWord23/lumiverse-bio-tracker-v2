@@ -307,3 +307,30 @@ test('continuous depth stacking, internal temp, prey arousal/orgasms, bone group
   assert.ok(after7h.state.colonRemains.some((r) => r.boneGroup === 'ribcage'))
   assert.ok(after7h.state.colonRemains.some((r) => r.boneGroup === 'limbs'))
 })
+
+test('new prey interactions (masturbate, massage, flip) and pred/prey sleep auto-wake work cleanly', () => {
+  const settings = createDefaultSettings()
+  const base = createDefaultState()
+  const { state: withPrey } = applyPatch(base, {
+    sleeping: true,
+    add: [{ organ: 'stomach', name: 'Pip', type: 'Prey', weightKg: 20, willingness: 'willing', entry: 'head-first' }],
+  })
+  assert.equal(withPrey.sleeping, true)
+  const preyId = withPrey.items[0].id
+  withPrey.items[0].arousal = 75
+
+  // Masturbate triggers climax (+1 orgasm, +pred arousal ripple)
+  withPrey.pendingActions = [
+    { id: 'q1', actor: preyId, actorName: 'Pip', kind: 'masturbate', label: 'Masturbate' },
+    { id: 'q2', actor: preyId, actorName: 'Pip', kind: 'massage', label: 'Massage' },
+  ]
+  const res = runTick(withPrey, null, settings)
+  assert.equal(res.state.items[0].orgasmCount, 1)
+  assert.ok(res.state.arousal >= 25)
+
+  // High indigestion automatically wakes sleeping pred
+  res.state.sleeping = true
+  res.state.indigestion = 90
+  const woke = runTick(res.state, '12:30', settings)
+  assert.equal(woke.state.sleeping, false)
+})

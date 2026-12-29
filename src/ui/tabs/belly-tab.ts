@@ -180,8 +180,15 @@ export function renderBellyTab(
         state.activity,
         (activity) => onSaveState({ ...state, activity }),
       ),
+      switchRow('😴 Sleeping (prey actions can wake you)', Boolean(state.sleeping), (checked) =>
+        onSaveState({
+          ...state,
+          sleeping: checked,
+          ...(checked ? { activity: 'resting', suppressing: false } : {}),
+        }),
+      ),
       switchRow('Actively suppressing prey', state.suppressing, (checked) =>
-        onSaveState({ ...state, suppressing: checked }),
+        onSaveState({ ...state, suppressing: checked, ...(checked ? { sleeping: false } : {}) }),
       ),
       predRow,
     ]),
@@ -342,6 +349,7 @@ export function renderBellyTab(
               submersion: 45,
               headSubmerged: true,
               lifeState: 'alert',
+              sleeping: false,
               stamina: 90,
               breath: 85,
               arousal: 0,
