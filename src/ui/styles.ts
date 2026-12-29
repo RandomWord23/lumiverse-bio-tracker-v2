@@ -145,8 +145,8 @@ export const bioStyles = `
 .bt2-tabs {
   display: flex;
   flex-shrink: 0;
-  gap: 4px;
-  padding: 8px 10px 6px;
+  gap: 3px;
+  padding: 7px 8px 6px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
@@ -155,7 +155,7 @@ export const bioStyles = `
 .bt2-tabs::-webkit-scrollbar { display: none; }
 .bt2-tab-btn {
   flex: 1 0 auto;
-  padding: 7px 12px;
+  padding: 6px 8px;
   white-space: nowrap;
   border-radius: 10px;
   background: transparent;
@@ -164,7 +164,7 @@ export const bioStyles = `
   opacity: 0.65;
   cursor: pointer;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 11.5px;
   transition: all 0.15s ease;
 }
 .bt2-tab-btn:hover { opacity: 0.92; background: var(--bt2-surface, rgba(255,255,255,0.06)); }

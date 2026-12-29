@@ -391,7 +391,10 @@ export function runGiPipeline(
         state.wasteConsistency = 'churning'
       } else if (hasWater || hasFatty) {
         state.wasteConsistency = 'soft'
-      } else if (state.items.some((i) => i.organ === 'stomach' && (i.type === 'Prey' || i.type === 'Food'))) {
+      } else if (
+        state.colonRemains.length > 0 ||
+        state.items.some((i) => i.organ === 'stomach' && (i.type === 'Prey' || i.type === 'Food'))
+      ) {
         state.wasteConsistency = 'firm'
       } else if (state.colonWasteL > 0 && state.wasteConsistency === 'normal') {
         state.wasteConsistency = 'normal'

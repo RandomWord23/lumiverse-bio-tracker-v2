@@ -1,3 +1,4 @@
+import { computeColonTelemetry } from '../shared/telemetry.ts'
 import type { BellyTelemetry, BioState, OrganItem } from '../shared/schema'
 
 export type BellyViewMode = 'front' | 'side' | 'xray'
@@ -458,8 +459,9 @@ export function renderGiFlowGfx(
     return wrap
   }
 
-  const colonCap = Math.max(2, state.character.weightKg * 0.12)
-  const colonFill = clamp(state.colonWasteL / colonCap, 0, 1.2)
+  const ct = computeColonTelemetry(state)
+  const colonCap = ct.capacityL
+  const colonFill = clamp(ct.totalL / colonCap, 0, 1.2)
   const colonOver = colonFill >= 1.0
   const smallSw = 15 + Math.min(4.5, state.smallIntestineL * 0.25)
   const smallOp = clamp(0.24 + Math.min(1, state.smallIntestineL / 8) * 0.72, 0.24, 0.96)
@@ -638,8 +640,12 @@ export function renderGiFlowGfx(
         }
       </g>
 
-      <!-- Duodenum inlet stub from Stomach -->
-      <circle cx="94" cy="54" r="6" fill="${stomActive ? 'var(--bt2-accent, #5b8def)' : 'rgba(255,255,255,0.24)'}" stroke="#fff" stroke-width="1.2"/>
+      <!-- Duodenum inlet stub from Stomach (X-Ray only) -->
+      ${
+        isXray
+          ? `<circle cx="94" cy="54" r="6" fill="${stomActive ? 'var(--bt2-accent, #5b8def)' : 'rgba(255,255,255,0.24)'}" stroke="#fff" stroke-width="1.2"/>`
+          : `<circle cx="94" cy="54" r="4.5" fill="#7a343f" opacity="0.55"/>`
+      }
 
       <!-- X-Ray Gear Beads & Whole Bone Remains -->
       ${gearBeads}
@@ -647,7 +653,7 @@ export function renderGiFlowGfx(
       ${colonGearSvg}
 
       <!-- Clean bottom micro legend -->
-      <text x="140" y="186" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.72">SMALL INT ${state.smallIntestineL.toFixed(1)}L · COLON ${state.colonWasteL.toFixed(1)}L${colonOver ? ' (OVERFULL!)' : ''}</text>
+      <text x="140" y="186" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.72">SMALL INT ${state.smallIntestineL.toFixed(1)}L · COLON ${ct.totalL.toFixed(1)}/${colonCap.toFixed(1)}L${colonOver ? ' (OVERFULL!)' : ''}</text>
     </svg>
   `
   return wrap

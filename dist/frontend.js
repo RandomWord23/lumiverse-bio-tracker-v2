@@ -833,8 +833,8 @@ var bioStyles = `
 .bt2-tabs {
   display: flex;
   flex-shrink: 0;
-  gap: 4px;
-  padding: 8px 10px 6px;
+  gap: 3px;
+  padding: 7px 8px 6px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
@@ -843,7 +843,7 @@ var bioStyles = `
 .bt2-tabs::-webkit-scrollbar { display: none; }
 .bt2-tab-btn {
   flex: 1 0 auto;
-  padding: 7px 12px;
+  padding: 6px 8px;
   white-space: nowrap;
   border-radius: 10px;
   background: transparent;
@@ -852,7 +852,7 @@ var bioStyles = `
   opacity: 0.65;
   cursor: pointer;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 11.5px;
   transition: all 0.15s ease;
 }
 .bt2-tab-btn:hover { opacity: 0.92; background: var(--bt2-surface, rgba(255,255,255,0.06)); }
@@ -2022,7 +2022,7 @@ function runGiPipeline(state, settings, elapsedHours) {
         state.wasteConsistency = "churning";
       } else if (hasWater || hasFatty) {
         state.wasteConsistency = "soft";
-      } else if (state.items.some((i) => i.organ === "stomach" && (i.type === "Prey" || i.type === "Food"))) {
+      } else if (state.colonRemains.length > 0 || state.items.some((i) => i.organ === "stomach" && (i.type === "Prey" || i.type === "Food"))) {
         state.wasteConsistency = "firm";
       } else if (state.colonWasteL > 0 && state.wasteConsistency === "normal") {
         state.wasteConsistency = "normal";
@@ -2804,8 +2804,9 @@ function renderGiFlowGfx(state, simple = false, mode = "xray") {
     `;
     return wrap;
   }
-  const colonCap = Math.max(2, state.character.weightKg * 0.12);
-  const colonFill = clamp2(state.colonWasteL / colonCap, 0, 1.2);
+  const ct = computeColonTelemetry(state);
+  const colonCap = ct.capacityL;
+  const colonFill = clamp2(ct.totalL / colonCap, 0, 1.2);
   const colonOver = colonFill >= 1;
   const smallSw = 15 + Math.min(4.5, state.smallIntestineL * 0.25);
   const smallOp = clamp2(0.24 + Math.min(1, state.smallIntestineL / 8) * 0.72, 0.24, 0.96);
@@ -2931,8 +2932,8 @@ function renderGiFlowGfx(state, simple = false, mode = "xray") {
                  <path d="${smallFront}" fill="none" stroke="#ecfdf5" stroke-width="2" stroke-dasharray="5 9" opacity="0.72" class="bt2-flow-dash"/>` : "" : `<path d="${smallFront}" fill="none" stroke="rgba(255,235,230,0.22)" stroke-width="3" stroke-linecap="round" transform="translate(-1,-2)"/>`}
       </g>
 
-      <!-- Duodenum inlet stub from Stomach -->
-      <circle cx="94" cy="54" r="6" fill="${stomActive ? "var(--bt2-accent, #5b8def)" : "rgba(255,255,255,0.24)"}" stroke="#fff" stroke-width="1.2"/>
+      <!-- Duodenum inlet stub from Stomach (X-Ray only) -->
+      ${isXray ? `<circle cx="94" cy="54" r="6" fill="${stomActive ? "var(--bt2-accent, #5b8def)" : "rgba(255,255,255,0.24)"}" stroke="#fff" stroke-width="1.2"/>` : `<circle cx="94" cy="54" r="4.5" fill="#7a343f" opacity="0.55"/>`}
 
       <!-- X-Ray Gear Beads & Whole Bone Remains -->
       ${gearBeads}
@@ -2940,7 +2941,7 @@ function renderGiFlowGfx(state, simple = false, mode = "xray") {
       ${colonGearSvg}
 
       <!-- Clean bottom micro legend -->
-      <text x="140" y="186" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.72">SMALL INT ${state.smallIntestineL.toFixed(1)}L \xB7 COLON ${state.colonWasteL.toFixed(1)}L${colonOver ? " (OVERFULL!)" : ""}</text>
+      <text x="140" y="186" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.72">SMALL INT ${state.smallIntestineL.toFixed(1)}L \xB7 COLON ${ct.totalL.toFixed(1)}/${colonCap.toFixed(1)}L${colonOver ? " (OVERFULL!)" : ""}</text>
     </svg>
   `;
   return wrap;
