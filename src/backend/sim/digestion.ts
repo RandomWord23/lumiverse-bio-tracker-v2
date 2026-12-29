@@ -370,9 +370,14 @@ export function runGiPipeline(
   }
 
   // ── 4. Small Intestine Absorption → Body Growth (default 5% retention) + Colon Waste ──
+  // Proportional drain (18% of CURRENT smallIntestineL/hr) so slurry genuinely pools
+  // and glows inside the coils instead of flushing straight to the colon in one tick.
   if (state.smallIntestineL > 0) {
-    const absorbMax = cap * 0.1 * speedMult * elapsedHours
-    const processed = Math.min(state.smallIntestineL, absorbMax)
+    const absorbFrac = clamp(0.18 * actMult * speedMult * elapsedHours, 0, 0.75)
+    const processed =
+      state.smallIntestineL < 0.08
+        ? state.smallIntestineL
+        : Number((state.smallIntestineL * absorbFrac).toFixed(2))
     state.smallIntestineL = Math.max(0, Number((state.smallIntestineL - processed).toFixed(2)))
     state.totalDigestedVol = Number((state.totalDigestedVol + processed).toFixed(2))
 

@@ -24,6 +24,14 @@ function runSingleAction(
 
   if (kind === 'squeeze') {
     state.acid = clamp(state.acid + 6, 0, 100)
+    // Squeezing also forces a bit of slurry down into the small intestine
+    let pushedNote = ''
+    if (state.slurryL > 0.05) {
+      const pushed = state.slurryL < 0.2 ? state.slurryL : Number((state.slurryL * 0.12).toFixed(2))
+      state.slurryL = Math.max(0, Number((state.slurryL - pushed).toFixed(2)))
+      state.smallIntestineL = Number((state.smallIntestineL + pushed).toFixed(2))
+      pushedNote = ` and pushed ${pushed.toFixed(1)}L slurry into the intestines`
+    }
     for (const item of state.items) {
       if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
         item.stamina = clamp(item.stamina - 14, 0, 100)
@@ -31,7 +39,7 @@ function runSingleAction(
         if (item.depth === 'top') item.depth = 'middle'
       }
     }
-    events.push({ category: 'struggle', message: 'Firm belly squeeze compressed prey and drained stamina.' })
+    events.push({ category: 'struggle', message: `Firm belly squeeze compressed prey${pushedNote}.` })
     return
   }
 

@@ -1193,6 +1193,13 @@ function runSingleAction(state, kind, targetId, volume, events) {
   }
   if (kind === "squeeze") {
     state.acid = clamp(state.acid + 6, 0, 100);
+    let pushedNote = "";
+    if (state.slurryL > 0.05) {
+      const pushed = state.slurryL < 0.2 ? state.slurryL : Number((state.slurryL * 0.12).toFixed(2));
+      state.slurryL = Math.max(0, Number((state.slurryL - pushed).toFixed(2)));
+      state.smallIntestineL = Number((state.smallIntestineL + pushed).toFixed(2));
+      pushedNote = ` and pushed ${pushed.toFixed(1)}L slurry into the intestines`;
+    }
     for (const item of state.items) {
       if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
         item.stamina = clamp(item.stamina - 14, 0, 100);
@@ -1200,7 +1207,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
         if (item.depth === "top") item.depth = "middle";
       }
     }
-    events.push({ category: "struggle", message: "Firm belly squeeze compressed prey and drained stamina." });
+    events.push({ category: "struggle", message: `Firm belly squeeze compressed prey${pushedNote}.` });
     return;
   }
   if (kind === "burp") {
@@ -1591,8 +1598,8 @@ function runGiPipeline(state, settings, elapsedHours) {
     state.smallIntestineL = Number((state.smallIntestineL + drained).toFixed(2));
   }
   if (state.smallIntestineL > 0) {
-    const absorbMax = cap * 0.1 * speedMult * elapsedHours;
-    const processed = Math.min(state.smallIntestineL, absorbMax);
+    const absorbFrac = clamp(0.18 * actMult * speedMult * elapsedHours, 0, 0.75);
+    const processed = state.smallIntestineL < 0.08 ? state.smallIntestineL : Number((state.smallIntestineL * absorbFrac).toFixed(2));
     state.smallIntestineL = Math.max(0, Number((state.smallIntestineL - processed).toFixed(2)));
     state.totalDigestedVol = Number((state.totalDigestedVol + processed).toFixed(2));
     const wasteAdded = Number((processed * 0.12).toFixed(2));
