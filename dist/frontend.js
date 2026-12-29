@@ -122,6 +122,7 @@ function createDefaultSettings() {
     digestionSpeed: 1,
     includePreyAppearance: false,
     showGfxSandbox: false,
+    simpleGiDiagram: false,
     toasts: {
       digestion: true,
       struggle: true,
@@ -2701,29 +2702,89 @@ function renderPreySilhouetteGfx(item) {
   `;
   return wrap;
 }
-function renderGiFlowGfx(state) {
+function renderGiFlowGfx(state, simple = false) {
   const wrap = document.createElement("div");
   wrap.className = "bt2-gfx-flow";
   const stomActive = state.slurryL > 0.05;
   const smallActive = state.smallIntestineL > 0.05 || state.smallIntestineGear.length > 0;
   const colonHas = state.colonWasteL > 0.05 || state.colonGear.length > 0 || state.colonRemains.length > 0;
+  if (simple) {
+    wrap.innerHTML = `
+      <svg viewBox="0 0 280 56" class="bt2-svg-flow">
+        <line x1="78" y1="26" x2="108" y2="26" stroke="rgba(255,255,255,0.18)" stroke-width="4" stroke-linecap="round"/>
+        <line x1="176" y1="26" x2="206" y2="26" stroke="rgba(255,255,255,0.18)" stroke-width="4" stroke-linecap="round"/>
+        ${stomActive ? '<line x1="78" y1="26" x2="108" y2="26" stroke="var(--bt2-accent, #5b8def)" stroke-width="3" stroke-dasharray="5 6" class="bt2-flow-dash"/>' : ""}
+        ${smallActive ? '<line x1="176" y1="26" x2="206" y2="26" stroke="#34d399" stroke-width="3" stroke-dasharray="5 6" class="bt2-flow-dash"/>' : ""}
+        <rect x="6" y="8" width="72" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="${stomActive ? "var(--bt2-accent, #5b8def)" : "rgba(255,255,255,0.14)"}" stroke-width="1.3"/>
+        <text x="42" y="22" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">SLURRY</text>
+        <text x="42" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${state.slurryL.toFixed(1)}L</text>
+
+        <rect x="108" y="8" width="68" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="${smallActive ? "#34d399" : "rgba(255,255,255,0.14)"}" stroke-width="1.3"/>
+        <text x="142" y="22" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">SMALL INT</text>
+        <text x="142" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${state.smallIntestineL.toFixed(1)}L${state.smallIntestineGear.length ? `+${state.smallIntestineGear.length}` : ""}</text>
+
+        <rect x="206" y="8" width="68" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="${colonHas ? "#f59e0b" : "rgba(255,255,255,0.14)"}" stroke-width="1.3"/>
+        <text x="240" y="22" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">COLON</text>
+        <text x="240" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${state.colonWasteL.toFixed(1)}L${state.colonGear.length + state.colonRemains.length ? `+${state.colonGear.length + state.colonRemains.length}` : ""}</text>
+      </svg>
+    `;
+    return wrap;
+  }
+  const colonCap = Math.max(2, state.character.weightKg * 0.12);
+  const colonFill = clamp2(state.colonWasteL / colonCap, 0, 1.2);
+  const colonOver = colonFill >= 1;
+  const smallOp = clamp2(0.18 + Math.min(1, state.smallIntestineL / 10) * 0.72, 0.18, 0.9);
+  const colonOp = clamp2(0.16 + Math.min(1, colonFill) * 0.78, 0.16, 0.94);
+  const colonPath = "M 80,104 C 60,104 46,90 46,72 L 46,38 C 46,20 62,14 82,14 L 198,14 C 218,14 234,22 234,40 L 234,76 C 234,94 218,104 196,104 C 176,104 168,112 162,126";
+  const smallPath = "M 96,34 C 122,28 158,28 184,36 C 200,42 198,54 176,56 C 146,58 112,48 92,56 C 72,64 78,76 104,76 C 136,76 168,66 190,74 C 204,80 198,90 170,92 C 138,94 104,84 86,94";
+  const gearBeads = state.smallIntestineGear.slice(0, 6).map((tg) => {
+    const f = clamp2(tg.transitPct / 100, 0, 1);
+    const row = Math.floor(f * 3);
+    const local = f * 3 % 1;
+    const bx = row === 1 ? 186 - local * 98 : 92 + local * 98;
+    const by = 36 + row * 24 + Math.sin(local * Math.PI) * 4;
+    return `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="5" fill="#a855f7" stroke="#fff" stroke-width="1.2"/>`;
+  }).join("");
+  const colonCount = state.colonGear.length + state.colonRemains.length;
+  const colonBeads = Array.from({ length: Math.min(5, colonCount) }).map((_, idx) => {
+    const cx = 226 - idx % 2 * 10;
+    const cy = 62 + Math.floor(idx / 2) * 14;
+    return `<circle cx="${cx}" cy="${cy}" r="4" fill="#fbbf24" stroke="#fff" stroke-width="1"/>`;
+  }).join("");
+  wrap.className = "bt2-gfx-box";
   wrap.innerHTML = `
-    <svg viewBox="0 0 280 56" class="bt2-svg-flow">
-      <line x1="78" y1="26" x2="108" y2="26" stroke="rgba(255,255,255,0.18)" stroke-width="4" stroke-linecap="round"/>
-      <line x1="176" y1="26" x2="206" y2="26" stroke="rgba(255,255,255,0.18)" stroke-width="4" stroke-linecap="round"/>
-      ${stomActive ? '<line x1="78" y1="26" x2="108" y2="26" stroke="var(--bt2-accent, #5b8def)" stroke-width="3" stroke-dasharray="5 6" class="bt2-flow-dash"/>' : ""}
-      ${smallActive ? '<line x1="176" y1="26" x2="206" y2="26" stroke="#34d399" stroke-width="3" stroke-dasharray="5 6" class="bt2-flow-dash"/>' : ""}
-      <rect x="6" y="8" width="72" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="${stomActive ? "var(--bt2-accent, #5b8def)" : "rgba(255,255,255,0.14)"}" stroke-width="1.3"/>
-      <text x="42" y="22" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">SLURRY</text>
-      <text x="42" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${state.slurryL.toFixed(1)}L</text>
+    <svg viewBox="0 0 280 134" class="bt2-svg-flow">
+      <defs>
+        <filter id="btIntGlow" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="2.5" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
 
-      <rect x="108" y="8" width="68" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="${smallActive ? "#34d399" : "rgba(255,255,255,0.14)"}" stroke-width="1.3"/>
-      <text x="142" y="22" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">SMALL INT</text>
-      <text x="142" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${state.smallIntestineL.toFixed(1)}L${state.smallIntestineGear.length ? `+${state.smallIntestineGear.length}` : ""}</text>
+      <!-- Colon Outer Wall -->
+      <path d="${colonPath}" fill="none" stroke="rgba(168, 108, 92, 0.42)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${colonPath}" fill="none" stroke="${colonOver ? "#ef4444" : "#783f32"}" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+      <!-- Colon Live Waste Fill -->
+      <path d="${colonPath}" fill="none" stroke="${colonOver ? "#f43f5e" : "#b45309"}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" opacity="${colonOp.toFixed(2)}"/>
+      ${colonHas ? `<path d="${colonPath}" fill="none" stroke="${colonOver ? "#fecaca" : "#fde68a"}" stroke-width="2.5" stroke-dasharray="4 10" opacity="0.45" class="bt2-flow-dash"/>` : ""}
 
-      <rect x="206" y="8" width="68" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="${colonHas ? "#f59e0b" : "rgba(255,255,255,0.14)"}" stroke-width="1.3"/>
-      <text x="240" y="22" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">COLON</text>
-      <text x="240" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${state.colonWasteL.toFixed(1)}L${state.colonGear.length + state.colonRemains.length ? `+${state.colonGear.length + state.colonRemains.length}` : ""}</text>
+      <!-- Small Intestine Coils Outer Wall -->
+      <path d="${smallPath}" fill="none" stroke="rgba(224, 148, 134, 0.42)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${smallPath}" fill="none" stroke="#9e5358" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" opacity="0.62"/>
+      <!-- Small Intestine Live Slurry Core -->
+      <path d="${smallPath}" fill="none" stroke="#34d399" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" opacity="${smallOp.toFixed(2)}" ${smallActive ? 'filter="url(#btIntGlow)"' : ""}/>
+      ${smallActive ? `<path d="${smallPath}" fill="none" stroke="#ecfdf5" stroke-width="2.4" stroke-dasharray="5 9" opacity="0.7" class="bt2-flow-dash"/>` : ""}
+
+      <!-- Stomach inlet glow badge -->
+      <circle cx="96" cy="34" r="6" fill="${stomActive ? "var(--bt2-accent, #5b8def)" : "rgba(255,255,255,0.22)"}" stroke="#fff" stroke-width="1.2"/>
+
+      <!-- Gear & remains beads -->
+      ${gearBeads}
+      ${colonBeads}
+
+      <!-- Clean micro labels -->
+      <text x="12" y="16" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.65">SLURRY ${state.slurryL.toFixed(1)}L</text>
+      <text x="140" y="124" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.7">SMALL INT ${state.smallIntestineL.toFixed(1)}L \xB7 COLON ${state.colonWasteL.toFixed(1)}L</text>
     </svg>
   `;
   return wrap;
@@ -2894,7 +2955,7 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
       h("div", { className: "bt2-card-title", text: "\u{1F300} Lower GI Pipeline" }),
       expelBtn
     ]),
-    renderGiFlowGfx(state),
+    renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram)),
     h("div", { className: "bt2-grid-2" }, [
       h("div", { className: "bt2-stat-tile" }, [
         h("div", { className: "bt2-stat-label", text: "Small Intestine" }),
@@ -4891,6 +4952,11 @@ function renderSettingsTab(state, settings, onSaveSettings, onPreviewUi, onReset
         "Show GFX Preview Sandbox (Belly tab)",
         Boolean(settings.showGfxSandbox),
         (showGfxSandbox) => onSaveSettings({ ...settings, showGfxSandbox })
+      ),
+      switchRow(
+        "Use simple GI diagram (boxes)",
+        Boolean(settings.simpleGiDiagram),
+        (simpleGiDiagram) => onSaveSettings({ ...settings, simpleGiDiagram })
       )
     ])
   );

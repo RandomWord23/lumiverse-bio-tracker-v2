@@ -136,6 +136,7 @@ export function createDefaultSettings(): BioSettings {
     digestionSpeed: 1.0,
     includePreyAppearance: false,
     showGfxSandbox: false,
+    simpleGiDiagram: false,
     toasts: {
       digestion: true,
       struggle: true,

@@ -253,6 +253,8 @@ export interface BioSettings {
   includePreyAppearance: boolean
   /** Whether to show the temporary GFX Preview Sandbox card on the Belly tab. */
   showGfxSandbox: boolean
+  /** When true, uses the classic 3-box Lower GI flow diagram instead of the organic intestines SVG. */
+  simpleGiDiagram: boolean
   toasts: {
     digestion: boolean
     struggle: boolean

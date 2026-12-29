@@ -193,7 +193,7 @@ export function renderBellyTab(
       h('div', { className: 'bt2-card-title', text: '🌀 Lower GI Pipeline' }),
       expelBtn,
     ]),
-    renderGiFlowGfx(state),
+    renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram)),
     h('div', { className: 'bt2-grid-2' }, [
       h('div', { className: 'bt2-stat-tile' }, [
         h('div', { className: 'bt2-stat-label', text: 'Small Intestine' }),

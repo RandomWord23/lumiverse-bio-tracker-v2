@@ -122,6 +122,7 @@ function createDefaultSettings() {
     digestionSpeed: 1,
     includePreyAppearance: false,
     showGfxSandbox: false,
+    simpleGiDiagram: false,
     toasts: {
       digestion: true,
       struggle: true,

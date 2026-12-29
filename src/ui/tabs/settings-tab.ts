@@ -143,6 +143,9 @@ export function renderSettingsTab(
       switchRow('Show GFX Preview Sandbox (Belly tab)', Boolean(settings.showGfxSandbox), (showGfxSandbox) =>
         onSaveSettings({ ...settings, showGfxSandbox }),
       ),
+      switchRow('Use simple GI diagram (boxes)', Boolean(settings.simpleGiDiagram), (simpleGiDiagram) =>
+        onSaveSettings({ ...settings, simpleGiDiagram }),
+      ),
     ]),
   )
 
