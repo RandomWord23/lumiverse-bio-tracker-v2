@@ -5842,6 +5842,7 @@ function setup(ctx) {
   let origLeft = 0;
   let origTop = 0;
   let moved = false;
+  let suppressNextClick = false;
   fab.addEventListener("pointerdown", (e) => {
     dragPointerId = e.pointerId;
     fab.setPointerCapture(e.pointerId);
@@ -5865,20 +5866,26 @@ function setup(ctx) {
     dragPointerId = null;
     fab.classList.remove("dragging");
     if (moved) {
+      suppressNextClick = true;
       const rect = fab.getBoundingClientRect();
       const pos = applyFabPos(rect.left, rect.top);
       try {
         localStorage.setItem(FAB_POS_KEY, JSON.stringify(pos));
       } catch {
       }
-    } else {
-      e.preventDefault();
-      panel.classList.toggle("open");
-      if (panel.classList.contains("open")) send({ type: "GET_STATE" });
     }
   };
   fab.addEventListener("pointerup", endDrag);
   fab.addEventListener("pointercancel", endDrag);
+  fab.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    panel.classList.toggle("open");
+    if (panel.classList.contains("open")) send({ type: "GET_STATE" });
+  });
   const onResize = () => {
     if (fab.style.left) {
       const rect = fab.getBoundingClientRect();

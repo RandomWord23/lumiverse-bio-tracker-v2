@@ -229,6 +229,7 @@ export function setup(ctx: SpindleFrontendContext) {
   let origLeft = 0
   let origTop = 0
   let moved = false
+  let suppressNextClick = false
 
   fab.addEventListener('pointerdown', (e) => {
     dragPointerId = e.pointerId
@@ -255,6 +256,7 @@ export function setup(ctx: SpindleFrontendContext) {
     dragPointerId = null
     fab.classList.remove('dragging')
     if (moved) {
+      suppressNextClick = true
       const rect = fab.getBoundingClientRect()
       const pos = applyFabPos(rect.left, rect.top)
       try {
@@ -262,16 +264,23 @@ export function setup(ctx: SpindleFrontendContext) {
       } catch {
         // ignore storage errors
       }
-    } else {
-      // Prevent mobile ghost-click from landing on whatever sits under the FAB (e.g. Settings tab!)
-      e.preventDefault()
-      panel.classList.toggle('open')
-      if (panel.classList.contains('open')) send({ type: 'GET_STATE' })
     }
   }
 
   fab.addEventListener('pointerup', endDrag)
   fab.addEventListener('pointercancel', endDrag)
+
+  // Open/close on click (NOT pointerup!) so the mobile browser's click event
+  // is consumed by the FAB itself and never bleeds through onto the Settings tab.
+  fab.addEventListener('click', (e) => {
+    e.stopPropagation()
+    if (suppressNextClick) {
+      suppressNextClick = false
+      return
+    }
+    panel.classList.toggle('open')
+    if (panel.classList.contains('open')) send({ type: 'GET_STATE' })
+  })
 
   const onResize = () => {
     if (fab.style.left) {
