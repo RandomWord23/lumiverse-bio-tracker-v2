@@ -263,6 +263,8 @@ export function setup(ctx: SpindleFrontendContext) {
         // ignore storage errors
       }
     } else {
+      // Prevent mobile ghost-click from landing on whatever sits under the FAB (e.g. Settings tab!)
+      e.preventDefault()
       panel.classList.toggle('open')
       if (panel.classList.contains('open')) send({ type: 'GET_STATE' })
     }

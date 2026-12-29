@@ -261,3 +261,49 @@ test('wasteEngine tracks colon capacity, urgency tiers, consistency, clenching, 
   assert.equal(expelled.state.colonClenching, false)
   assert.equal(expelled.state.wasteConsistency, 'normal')
 })
+
+test('continuous depth stacking, internal temp, prey arousal/orgasms, bone groups, and digestedLog work end-to-end', () => {
+  const settings = createDefaultSettings()
+  settings.digestionSpeed = 2.0
+  const base = createDefaultState()
+  base.acid = 80
+
+  const { state: twoPrey } = applyPatch(base, {
+    add: [
+      {
+        organ: 'stomach',
+        name: 'Robin',
+        type: 'Prey',
+        weightKg: 45,
+        willingness: 'eager',
+        entry: 'feet-first',
+        speech: 'So warm in here...',
+      },
+      {
+        organ: 'stomach',
+        name: 'Kestrel',
+        type: 'Prey',
+        weightKg: 40,
+        willingness: 'willing',
+        entry: 'feet-first',
+      },
+    ],
+  })
+
+  // Step 1: 1h -> Robin is pinned under Kestrel, temp rises, eager prey builds arousal
+  const after1h = runTick(twoPrey, '13:00', settings)
+  const robin1 = after1h.state.items.find((i) => i.name === 'Robin')
+  assert.ok(robin1)
+  assert.equal(robin1.pinnedBy, 'Kestrel')
+  assert.ok(after1h.state.tempC > 37.0)
+  assert.ok(robin1.arousal > 0 || robin1.orgasmCount > 0)
+
+  // Step 2: 6h later -> liquefied into 3 staggered whole bone groups + permanent digestedLog with lastWords!
+  const after7h = runTick(after1h.state, '19:00', settings)
+  const robinLog = after7h.state.digestedLog.find((d) => d.name === 'Robin')
+  assert.ok(robinLog)
+  assert.equal(robinLog.lastWords, 'So warm in here...')
+  assert.ok(after7h.state.colonRemains.some((r) => r.boneGroup === 'skull'))
+  assert.ok(after7h.state.colonRemains.some((r) => r.boneGroup === 'ribcage'))
+  assert.ok(after7h.state.colonRemains.some((r) => r.boneGroup === 'limbs'))
+})

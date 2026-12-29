@@ -1,4 +1,4 @@
-import { clamp, mixFreshAir } from '../../shared/defaults.ts'
+import { clamp, mixFreshAir, pctToDepth } from '../../shared/defaults.ts'
 import { computeColonTelemetry } from '../../shared/telemetry.ts'
 import type { BioState, PatchAction, QueuedAction, TickEvent } from '../../shared/schema'
 
@@ -16,6 +16,9 @@ function runSingleAction(
       if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
         if (item.willingness === 'willing' || item.willingness === 'eager') {
           item.morale = 'Content'
+          item.arousal = Math.round(clamp((item.arousal ?? 0) + 14, 0, 100))
+        } else {
+          item.arousal = Math.round(clamp((item.arousal ?? 0) + 5, 0, 100))
         }
       }
     }
@@ -37,7 +40,9 @@ function runSingleAction(
       if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
         item.stamina = clamp(item.stamina - 14, 0, 100)
         item.submersion = clamp(item.submersion + 18, 0, 100)
-        if (item.depth === 'top') item.depth = 'middle'
+        item.depthPct = Math.round(clamp((item.depthPct ?? 50) - 18, 5, 95))
+        item.depth = pctToDepth(item.depthPct)
+        item.arousal = Math.round(clamp((item.arousal ?? 0) + (item.willingness === 'eager' || item.willingness === 'willing' ? 16 : 6), 0, 100))
       }
     }
     events.push({ category: 'struggle', message: `Firm belly squeeze compressed prey${pushedNote}.` })
@@ -74,8 +79,8 @@ function runSingleAction(
       if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
         item.stamina = clamp(item.stamina - 10, 0, 100)
         item.struggleRate = Number((item.struggleRate * 0.5).toFixed(2))
-        if (item.depth === 'top') item.depth = 'middle'
-        else if (item.depth === 'middle') item.depth = 'bottom'
+        item.depthPct = Math.round(clamp((item.depthPct ?? 50) - 22, 5, 95))
+        item.depth = pctToDepth(item.depthPct)
         item.doing = 'pinned tightly by flexed stomach walls'
       }
     }
@@ -95,6 +100,7 @@ function runSingleAction(
         item.stamina = clamp(item.stamina - 26, 0, 100)
         item.breath = clamp(item.breath - 18, 0, 100)
         item.submersion = clamp(item.submersion + 28, 0, 100)
+        item.depthPct = 8
         item.depth = 'bottom'
         item.doing = 'crushed deep under heavy pressure'
       }
@@ -124,6 +130,9 @@ function runSingleAction(
     state.colonGear = []
     state.colonClenching = false
     state.wasteConsistency = 'normal'
+    for (const entry of state.digestedLog) {
+      if (entry.fate === 'colon') entry.fate = 'expelled'
+    }
     if (waste > 0.01 || remCount > 0 || gearCount > 0) {
       const extras: string[] = []
       if (remCount > 0) extras.push(`${remCount} whole remains`)
@@ -157,9 +166,14 @@ function runSingleAction(
     prey.stamina = clamp(prey.stamina - 12, 0, 100)
     state.oxygenPct = clamp(state.oxygenPct - 6, 0, 100)
     if (!state.suppressing) {
-      prey.depth = prey.depth === 'bottom' ? 'middle' : 'top'
-      prey.doing = 'pushing toward throat'
-      events.push({ category: 'struggle', message: `${prey.name} pushed higher (${prey.depth}).` })
+      const gain = prey.pinnedBy ? 9 : 24
+      prey.depthPct = Math.round(clamp((prey.depthPct ?? 50) + gain, 5, 95))
+      prey.depth = pctToDepth(prey.depthPct)
+      prey.doing = prey.pinnedBy ? `struggling to push up under ${prey.pinnedBy}` : 'pushing toward throat'
+      events.push({
+        category: 'struggle',
+        message: `${prey.name} pushed higher (depth ${prey.depthPct}%${prey.pinnedBy ? `, pinned by ${prey.pinnedBy}` : ''}).`,
+      })
     } else {
       prey.doing = 'pinned down while pushing'
       events.push({ category: 'struggle', message: `${prey.name} tried to push up, held down by suppression.` })
@@ -169,6 +183,7 @@ function runSingleAction(
 
   if (kind === 'settle') {
     state.indigestion = clamp(state.indigestion - 6, 0, 100)
+    prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 12, 0, 100))
     prey.doing = 'settling in calmly'
     prey.morale = 'Content'
     events.push({ category: 'struggle', message: `${prey.name} settled in comfortably.` })

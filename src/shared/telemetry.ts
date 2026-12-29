@@ -1,5 +1,5 @@
 import { clamp, getStomachCapacity } from './defaults.ts'
-import type { BellyTelemetry, BioState, ColonTelemetry, WasteConsistency } from './schema'
+import type { BellyTelemetry, BioSettings, BioState, ColonTelemetry, OrganItem, WasteConsistency } from './schema'
 
 const ACTIVITY_SLOSH: Record<BioState['activity'], number> = {
   resting: 0.65,
@@ -97,6 +97,23 @@ export function computeBellyTelemetry(state: BioState): BellyTelemetry {
   else if (loudnessPct >= 35) loudnessLabel = 'Soft steady churning'
   else if (loudnessPct >= 15) loudnessLabel = 'Faint gurgles'
 
+  const tempC = Number((typeof state.tempC === 'number' ? state.tempC : 37.0).toFixed(1))
+  let tempLabel = 'Normal'
+  if (tempC >= 40.0) tempLabel = 'Sweltering'
+  else if (tempC >= 38.8) tempLabel = 'Hot'
+  else if (tempC >= 37.8) tempLabel = 'Warm'
+  else if (tempC < 36.2) tempLabel = 'Cool'
+
+  // Rough ETA until stomach empties (solid breakdown + slurry drain)
+  let etaEmptyHours: number | null = null
+  if (contentsL > 0.1) {
+    const activeItems = state.items.filter((i) => i.organ === 'stomach' && !i.hold)
+    const maxItemRem = activeItems.reduce((mx, i) => Math.max(mx, 100 - i.progress), 0)
+    const liqHours = maxItemRem > 0 ? maxItemRem / Math.max(8, 14 * (0.5 + state.acid / 100) * state.acidPotency) : 0
+    const drainHours = slurryL > 0.1 ? Math.log(Math.max(1.2, slurryL / 0.25)) / 0.18 : 0
+    etaEmptyHours = Number(Math.max(0.2, liqHours + drainHours * 0.6).toFixed(1))
+  }
+
   return {
     capacityL,
     solidL: Number(solidL.toFixed(2)),
@@ -113,7 +130,37 @@ export function computeBellyTelemetry(state: BioState): BellyTelemetry {
     feel,
     loudnessPct,
     loudnessLabel,
+    tempC,
+    tempLabel,
+    etaEmptyHours,
   }
+}
+
+/** Dynamic acoustic audibility of a prey's voice from inside the stomach. */
+export function computeMuffleLabel(state: BioState, item: OrganItem): string {
+  if (item.lifeState === 'dead') return 'Silent (still)'
+  if (item.lifeState === 'unconscious') return 'Silent (unconscious)'
+  if (item.headSubmerged) return 'Silent (head submerged)'
+  const t = computeBellyTelemetry(state)
+  const depthFactor = (100 - (item.depthPct ?? 50)) / 100
+  const muffleScore = t.fillPct * 0.35 + item.submersion * 0.4 + t.loudnessPct * 0.35 + depthFactor * 25
+  if (muffleScore >= 105) return 'Drowned out by churning'
+  if (muffleScore >= 75) return 'Heavy bassy murmurs'
+  if (muffleScore >= 45) return 'Muffled through belly wall'
+  return 'Clear muffled voice'
+}
+
+/** Estimated hours remaining until a stomach item finishes liquefying. */
+export function computeItemEtaHours(state: BioState, item: OrganItem, settings: BioSettings): number | null {
+  if (item.hold || item.progress >= 100) return null
+  const rem = 100 - item.progress
+  const alcMult = 1 + (state.alcoholBoost / 100) * 0.35
+  const acidMult = (0.5 + state.acid / 100) * state.acidPotency * alcMult
+  const subMult = 0.25 + (item.submersion / 100) * 1.0
+  const typeMult = item.type === 'Prey' ? 0.78 : 1.0
+  const speed = clamp((settings.digestionSpeed || 1) * (state.character.metabolismMult || 1), 0.25, 6)
+  const ratePerHr = Math.max(2, 16 * acidMult * subMult * typeMult * speed)
+  return Number((rem / ratePerHr).toFixed(1))
 }
 
 const CONSISTENCY_LABEL: Record<WasteConsistency, string> = {

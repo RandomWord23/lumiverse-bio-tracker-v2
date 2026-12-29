@@ -20,11 +20,15 @@ function deriveMorale(item: OrganItem): string {
   if (item.lifeState === 'dead') return 'Still'
   if (item.lifeState === 'unconscious') return 'Unconscious'
   if (item.willingness === 'eager' || item.willingness === 'willing') {
-    if (item.stamina < 35 || item.lifeState === 'dazed') return 'Drowsy / Melting'
+    if (item.arousal >= 80 || item.orgasmCount > 0) return 'Blissed-out / Melting'
+    if (item.stamina < 35 || item.lifeState === 'dazed') return 'Drowsy / Drifting'
+    if (item.arousal >= 45) return 'Flushed / Aroused'
     return 'Calm / Content'
   }
-  if (item.stamina < 25) return 'Exhausted'
-  if (item.progress > 35 || item.breath < 40) return 'Panicking'
+  if (item.arousal >= 80) return 'Overwhelmed / Conflicted'
+  if (item.breath < 35 || item.lifeState === 'dazed') return 'Delirious / Gasping'
+  if (item.stamina < 25) return 'Exhausted / Resigned'
+  if (item.progress > 30 || item.breath < 55) return 'Panicking'
   return 'Defiant'
 }
 
@@ -78,16 +82,42 @@ export function runStruggleAndVitality(state: BioState, elapsedHours: number): T
       item.breath = clamp(item.breath + 40 * elapsedHours, 0, 100)
     }
 
-    // Stamina drain (no-pain realistic fatigue from warmth, exertion, sedative/alcohol)
+    // Stamina drain (no-pain realistic fatigue from warmth, exertion, heat, sedative/alcohol)
     const willFactor = Math.max(0, WILL_STRUGGLE[item.willingness] ?? 0.55)
     const alcoholRelax = state.alcoholBoost > 10 ? 6 : 0
-    const staminaLoss = (8 + 14 * willFactor + state.acid * 0.08 + alcoholRelax) * elapsedHours
+    const heatPenalty = (state.tempC ?? 37) >= 38.8 ? ((state.tempC ?? 37) - 38.2) * 5.5 : 0
+    const staminaLoss = (8 + 14 * willFactor + state.acid * 0.08 + alcoholRelax + heatPenalty) * elapsedHours
     item.stamina = clamp(item.stamina - staminaLoss, 0, 100)
+
+    // Prey arousal & orgasms (warmth, willing disposition, internal silicone/toys, tight walls)
+    const hasInternalToy = item.gear.some((g) => g.zone === 'internal')
+    const basePreyArousal =
+      (item.willingness === 'eager' ? 24 : item.willingness === 'willing' ? 16 : 4) +
+      ((state.tempC ?? 37) >= 38.5 ? 8 : 3) +
+      (hasInternalToy ? 14 : 0) +
+      (telemetry.fillPct >= 80 ? 6 : 0)
+    item.arousal = Math.round(clamp((item.arousal ?? 0) + basePreyArousal * elapsedHours, 0, 100))
+    if (item.arousal >= 100) {
+      item.orgasmCount = (item.orgasmCount ?? 0) + 1
+      item.arousal = 15
+      item.stamina = clamp(item.stamina - 14, 0, 100)
+      state.indigestion = Math.round(clamp(state.indigestion - 5, 0, 100))
+      events.push({
+        category: 'struggle',
+        message: `${item.name} climaxed inside (#${item.orgasmCount}), trembling against the stomach walls.`,
+      })
+    }
+
+    // Preserve last spoken words before losing consciousness or expiring
+    if (item.speech && item.speech.trim()) {
+      item.lastWords = item.speech.trim()
+    }
 
     // Vitality transitions: fatal at overall >= 75%, head < 35%, torso < 30%, or breath == 0
     const fatalBreakdown = item.progress >= 75 || item.zones.head < 35 || item.zones.torso < 30
     if (fatalBreakdown || item.breath <= 0) {
       item.lifeState = 'dead'
+      item.expiredTime = item.expiredTime || state.time
       item.stamina = 0
       item.breath = 0
       item.struggleRate = 0
@@ -154,11 +184,10 @@ export function runStruggleAndVitality(state: BioState, elapsedHours: number): T
     const candidates = state.items.filter(
       (i) => i.organ === 'stomach' && i.type === 'Prey' && i.lifeState !== 'dead' && i.willingness !== 'willing' && i.willingness !== 'eager',
     )
-    // Prefer top -> middle -> bottom, and feet-first over head-first
+    // Prefer highest depthPct (closest to throat), and feet-first over head-first
     candidates.sort((a, b) => {
-      const rank = { top: 0, middle: 1, bottom: 2 }
-      const dr = rank[a.depth] - rank[b.depth]
-      if (dr !== 0) return dr
+      const dd = (b.depthPct ?? 50) - (a.depthPct ?? 50)
+      if (Math.abs(dd) > 5) return dd
       return a.entry === 'feet-first' ? -1 : 1
     })
 

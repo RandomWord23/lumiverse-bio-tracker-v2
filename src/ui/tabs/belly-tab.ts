@@ -137,6 +137,13 @@ export function renderBellyTab(
         h('span', { className: 'bt2-feel-tag', text: `Feel: ${t.feel}` }),
         h('span', { className: 'bt2-feel-tag', text: `Sound: ${t.loudnessLabel} (${t.loudnessPct}%)` }),
         h('span', {
+          className: `bt2-feel-tag${t.tempC >= 38.8 ? ' crit' : ''}`,
+          text: `🌡️ ${t.tempC.toFixed(1)}°C (${t.tempLabel})`,
+        }),
+        ...(t.etaEmptyHours !== null
+          ? [h('span', { className: 'bt2-feel-tag', text: `⏱️ Est. empty ~${t.etaEmptyHours}h` })]
+          : []),
+        h('span', {
           className: `bt2-feel-tag${t.fillPct > 100 ? ' crit' : ''}`,
           text: `Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
         }),
@@ -276,7 +283,9 @@ export function renderBellyTab(
   if (state.colonGear.length > 0 || state.colonRemains.length > 0) {
     const tags = h('div', { className: 'bt2-feel-tags' })
     for (const r of state.colonRemains) {
-      tags.append(h('span', { className: 'bt2-feel-tag', text: `🦴 ${r.name} (${r.volume}L)` }))
+      const tr = typeof r.transitPct === 'number' ? ` · ${r.transitPct}%` : ''
+      const icon = r.boneGroup === 'skull' ? '💀' : '🦴'
+      tags.append(h('span', { className: 'bt2-feel-tag', text: `${icon} ${r.name} (${r.volume}L${tr})` }))
     }
     for (const g of state.colonGear) {
       tags.append(h('span', { className: 'bt2-feel-tag', text: `🎒 ${g.name} (${g.material} ${g.integrity}%)` }))
@@ -329,11 +338,15 @@ export function renderBellyTab(
               willingness: 'fighting',
               entry: 'head-first',
               depth: 'bottom',
+              depthPct: 18,
               submersion: 45,
               headSubmerged: true,
               lifeState: 'alert',
               stamina: 90,
               breath: 85,
+              arousal: 0,
+              orgasmCount: 0,
+              swallowedTime: state.time,
               gear: [
                 { id: `g${state.nextItemId}a`, name: 'Shirt', material: 'cloth', zone: 'torso', integrity: 100, volume: 0.3 },
                 { id: `g${state.nextItemId}b`, name: 'Toy', material: 'silicone', zone: 'internal', integrity: 100, volume: 0.2 },

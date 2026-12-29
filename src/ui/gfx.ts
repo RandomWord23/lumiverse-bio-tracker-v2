@@ -502,8 +502,9 @@ export function renderGiFlowGfx(
     [112, 200, 11, 14, 0],
   ]
 
-  // Map each ColonRemains's transitPct (0..100%) to its exact traveling position along the colon!
-  const remainsPos = state.colonRemains.slice(0, 3).map((r, idx) => {
+  // Map each skull/legacy ColonRemains transitPct (0..100%) to its exact traveling position along the colon!
+  const skullRemains = state.colonRemains.filter((r) => !r.boneGroup || r.boneGroup === 'skull')
+  const remainsPos = skullRemains.slice(0, 3).map((r, idx) => {
     const pct = typeof r.transitPct === 'number' ? clamp(r.transitPct, 0, 100) : clamp(42 + idx * 24, 0, 100)
     const f = (pct / 100) * (haustraCoords.length - 1)
     const i = Math.floor(f)

@@ -98,6 +98,7 @@ export interface ActorSlot {
   capacityRatio: number
   acid: number
   acidPotency: number
+  tempC: number
   slurryL: number
   gasL: number
   airL: number
@@ -116,6 +117,7 @@ export interface ActorSlot {
   ballsCapacity: number
   ballsFluidL: number
   totalDigestedVol: number
+  digestedLog: DigestedPreyEntry[]
   items: OrganItem[]
 
   // Arousal & Edging
@@ -169,14 +171,27 @@ export interface OrganItem {
   willingness: Willingness
   entry: EntryOrientation
   depth: StackDepth
-  /** Dynamically computed submersion (0..100%) from liquid pool + stack depth. */
+  /** Continuous vertical depth 0..100% (0 = pinned at bottom/fundus, 100 = pressed up at throat/top). */
+  depthPct: number
+  /** Name of prey stacked directly above this one (if any). */
+  pinnedBy?: string
+  /** Dynamically computed submersion (0..100%) from liquid pool + depthPct. */
   submersion: number
   headSubmerged: boolean
   lifeState: LifeState
-  /** Stamina 0..100 (drops with struggle/acid; 0 when dead). */
+  /** Stamina 0..100 (drops with struggle/acid/heat; 0 when dead). */
   stamina: number
   /** Personal breath reserve 0..100 (drops fast when headSubmerged or oxygen=0). */
   breath: number
+  /** Prey arousal 0..100% (driven by warmth, rubs, willing disposition, contractions). */
+  arousal: number
+  /** Total orgasms experienced while inside. */
+  orgasmCount: number
+  /** Auto-captured final speech before losing consciousness or expiring. */
+  lastWords?: string
+  /** Formatted HH:MM clock when swallowed / expired. */
+  swallowedTime?: string
+  expiredTime?: string
   /** Individual clothing/equipment items worn or carried by this prey. */
   gear: GearItem[]
   /** Material & zone when this item itself is a standalone swallowed Object. */
@@ -201,12 +216,31 @@ export interface OrganItem {
   note?: string
 }
 
+export type BoneGroupKind = 'skull' | 'ribcage' | 'limbs' | 'remains'
+
 export interface ColonRemains {
   id: string
   name: string
   volume: number
   /** Transit progress 0..100% through the colon (0=cecum, 40=transverse, 75=descending, 100=rectum). */
   transitPct?: number
+  boneGroup?: BoneGroupKind
+  preyName?: string
+}
+
+export interface DigestedPreyEntry {
+  id: string
+  name: string
+  initialVolume: number
+  willingness: Willingness
+  entry: EntryOrientation
+  swallowedTime: string
+  expiredTime?: string
+  liquefiedTime: string
+  orgasmCount: number
+  lastWords?: string
+  growthKg: number
+  fate: 'stomach' | 'intestines' | 'colon' | 'expelled'
 }
 
 export type EggShell = 'soft-gel' | 'leathery' | 'hard'
@@ -288,6 +322,8 @@ export interface BioState {
   acid: number
   /** Current stomach acid potency multiplier (0.3..2.0). */
   acidPotency: number
+  /** Internal stomach temperature in °C (baseline 37.0°C; heat slows prey stamina recovery). */
+  tempC: number
   /** Liquefied slurry still occupying stomach space (liters). */
   slurryL: number
   /** Trapped fermentation gas occupying stomach space (liters). */
@@ -344,6 +380,7 @@ export interface BioState {
 
   /** Cumulative absorbed volume in liters. */
   totalDigestedVol: number
+  digestedLog: DigestedPreyEntry[]
   items: OrganItem[]
   nextItemId: number
   /** Active character ID in `actors` (default 'player'). */
@@ -372,6 +409,9 @@ export interface BellyTelemetry {
   feel: string
   loudnessPct: number
   loudnessLabel: string
+  tempC: number
+  tempLabel: string
+  etaEmptyHours: number | null
 }
 
 export interface ColonTelemetry {

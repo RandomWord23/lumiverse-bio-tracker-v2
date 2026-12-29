@@ -53,6 +53,7 @@ function createDefaultActor(id, role, name = "") {
     capacityRatio: 1.2,
     acid: 25,
     acidPotency: 1,
+    tempC: 37,
     slurryL: 0,
     gasL: 0,
     airL: 0,
@@ -71,6 +72,7 @@ function createDefaultActor(id, role, name = "") {
     ballsCapacity: 30,
     ballsFluidL: 0,
     totalDigestedVol: 0,
+    digestedLog: [],
     items: [],
     arousal: 0,
     sensitivity: 1,
@@ -102,6 +104,7 @@ function cloneActor(a) {
     })),
     colonRemains: a.colonRemains.map((r) => ({ ...r })),
     colonGear: a.colonGear.map((g) => ({ ...g })),
+    digestedLog: Array.isArray(a.digestedLog) ? a.digestedLog.map((d) => ({ ...d })) : [],
     eggs: a.eggs ? { ...a.eggs } : null,
     anatomy: a.anatomy ? { ...a.anatomy } : createDefaultAnatomy()
   };
@@ -159,6 +162,7 @@ function extractActorFields(a) {
     capacityRatio: a.capacityRatio,
     acid: a.acid,
     acidPotency: a.acidPotency,
+    tempC: typeof a.tempC === "number" ? a.tempC : 37,
     slurryL: a.slurryL,
     gasL: a.gasL,
     airL: a.airL,
@@ -190,6 +194,7 @@ function extractActorFields(a) {
     inflatePressure: a.inflatePressure,
     anatomy: a.anatomy ? { ...a.anatomy } : createDefaultAnatomy(),
     totalDigestedVol: a.totalDigestedVol,
+    digestedLog: Array.isArray(a.digestedLog) ? a.digestedLog.map((d) => ({ ...d })) : [],
     items: a.items.map((item) => ({
       ...item,
       zones: { ...item.zones },
@@ -210,6 +215,7 @@ function syncActiveActorToRoster(state) {
       capacityRatio: next.capacityRatio,
       acid: next.acid,
       acidPotency: next.acidPotency,
+      tempC: next.tempC,
       slurryL: next.slurryL,
       gasL: next.gasL,
       airL: next.airL,
@@ -241,6 +247,7 @@ function syncActiveActorToRoster(state) {
       inflatePressure: next.inflatePressure,
       anatomy: next.anatomy ? { ...next.anatomy } : createDefaultAnatomy(),
       totalDigestedVol: next.totalDigestedVol,
+      digestedLog: next.digestedLog,
       items: next.items
     })
   };
@@ -273,22 +280,29 @@ function getStomachCapacity(state) {
 }
 function hydrateItems(rawItems) {
   if (!Array.isArray(rawItems)) return [];
-  return rawItems.map((i) => ({
-    ...i,
-    initialVolume: typeof i.initialVolume === "number" ? i.initialVolume : i.volume,
-    remainsFraction: typeof i.remainsFraction === "number" ? i.remainsFraction : i.type === "Prey" ? 0.08 : 0,
-    effect: i.effect ?? "none",
-    hold: Boolean(i.hold),
-    entry: i.entry ?? "head-first",
-    depth: i.depth ?? "middle",
-    submersion: typeof i.submersion === "number" ? i.submersion : 0,
-    headSubmerged: Boolean(i.headSubmerged),
-    lifeState: i.lifeState ?? (i.type === "Prey" ? "alert" : "dead"),
-    breath: typeof i.breath === "number" ? i.breath : 100,
-    gear: Array.isArray(i.gear) ? i.gear.map((g) => ({ ...g })) : [],
-    zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
-    morale: i.morale ?? (i.willingness === "willing" || i.willingness === "eager" ? "Calm / Content" : "Defiant")
-  }));
+  return rawItems.map((i) => {
+    const depth = i.depth ?? "middle";
+    const depthPct = typeof i.depthPct === "number" ? clamp(i.depthPct, 0, 100) : depth === "bottom" ? 18 : depth === "top" ? 82 : 50;
+    return {
+      ...i,
+      initialVolume: typeof i.initialVolume === "number" ? i.initialVolume : i.volume,
+      remainsFraction: typeof i.remainsFraction === "number" ? i.remainsFraction : i.type === "Prey" ? 0.08 : 0,
+      effect: i.effect ?? "none",
+      hold: Boolean(i.hold),
+      entry: i.entry ?? "head-first",
+      depth,
+      depthPct,
+      submersion: typeof i.submersion === "number" ? i.submersion : 0,
+      headSubmerged: Boolean(i.headSubmerged),
+      lifeState: i.lifeState ?? (i.type === "Prey" ? "alert" : "dead"),
+      breath: typeof i.breath === "number" ? i.breath : 100,
+      arousal: typeof i.arousal === "number" ? i.arousal : 0,
+      orgasmCount: typeof i.orgasmCount === "number" ? i.orgasmCount : 0,
+      gear: Array.isArray(i.gear) ? i.gear.map((g) => ({ ...g })) : [],
+      zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
+      morale: i.morale ?? (i.willingness === "willing" || i.willingness === "eager" ? "Calm / Content" : "Defiant")
+    };
+  });
 }
 function hydrateState(raw) {
   const base = createDefaultState();
@@ -315,6 +329,8 @@ function hydrateState(raw) {
       smallIntestineGear: Array.isArray(a.smallIntestineGear) ? a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [],
       colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
       colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : [],
+      tempC: typeof a.tempC === "number" ? a.tempC : 37,
+      digestedLog: Array.isArray(a.digestedLog) ? a.digestedLog.map((d) => ({ ...d })) : [],
       colonClenching: Boolean(a.colonClenching),
       wasteConsistency: a.wasteConsistency ?? "normal",
       arousal: typeof a.arousal === "number" ? a.arousal : 0,
@@ -394,6 +410,7 @@ function cloneState(state) {
     })),
     colonRemains: state.colonRemains.map((r) => ({ ...r })),
     colonGear: state.colonGear.map((g) => ({ ...g })),
+    digestedLog: Array.isArray(state.digestedLog) ? state.digestedLog.map((d) => ({ ...d })) : [],
     eggs: state.eggs ? { ...state.eggs } : null,
     anatomy: state.anatomy ? { ...state.anatomy } : createDefaultAnatomy(),
     pendingActions: state.pendingActions.map((a) => ({ ...a })),
@@ -421,6 +438,16 @@ function clockDelta(oldClock, newClock) {
 }
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
+}
+function depthToPct(depth) {
+  if (depth === "bottom") return 18;
+  if (depth === "top") return 82;
+  return 50;
+}
+function pctToDepth(pct) {
+  if (pct < 34) return "bottom";
+  if (pct > 66) return "top";
+  return "middle";
 }
 function mixFreshAir(state, addedL) {
   const add = Math.max(0, addedL);
@@ -857,6 +884,7 @@ function applyPatch(base, patch) {
         willingness: upd.willingness ?? item.willingness,
         entry: upd.entry ?? item.entry,
         depth: upd.depth ?? item.depth,
+        depthPct: upd.depth ? depthToPct(upd.depth) : item.depthPct,
         stamina: upd.stamina ?? item.stamina,
         gear: (() => {
           let list = item.gear.map((g) => ({ ...g }));
@@ -885,6 +913,7 @@ function applyPatch(base, patch) {
         pose: upd.pose !== void 0 ? upd.pose : item.pose,
         doing: upd.doing !== void 0 ? upd.doing : item.doing,
         speech: upd.speech !== void 0 ? upd.speech : item.speech,
+        lastWords: upd.speech && upd.speech.trim() ? upd.speech.trim() : item.lastWords,
         note: upd.note !== void 0 ? upd.note : item.note
       };
     });
@@ -897,6 +926,7 @@ function applyPatch(base, patch) {
       const type = add.type ?? "Food";
       const will = add.willingness ?? "reluctant";
       const autoDepth = add.depth ?? (existingStomachCount + offset === 0 ? "bottom" : existingStomachCount + offset === 1 ? "middle" : "top");
+      const autoDepthPct = add.depth ? depthToPct(add.depth) : clamp(18 + (existingStomachCount + offset) * 30, 12, 88);
       offset++;
       const id = `i${next.nextItemId++}`;
       if (add.organ === "stomach") {
@@ -917,11 +947,16 @@ function applyPatch(base, patch) {
         willingness: will,
         entry: add.entry ?? "head-first",
         depth: autoDepth,
+        depthPct: autoDepthPct,
         submersion: 20,
         headSubmerged: false,
         lifeState: type === "Prey" ? "alert" : "dead",
         stamina: add.stamina ?? 100,
         breath: 100,
+        arousal: 0,
+        orgasmCount: 0,
+        lastWords: add.speech,
+        swallowedTime: patch.time ?? next.time,
         gear: (add.gear ?? []).map(
           (g) => ({
             id: `g${next.nextItemId++}`,
@@ -1043,6 +1078,20 @@ function computeBellyTelemetry(state) {
   else if (loudnessPct >= 60) loudnessLabel = "Loud sloshing & churning";
   else if (loudnessPct >= 35) loudnessLabel = "Soft steady churning";
   else if (loudnessPct >= 15) loudnessLabel = "Faint gurgles";
+  const tempC = Number((typeof state.tempC === "number" ? state.tempC : 37).toFixed(1));
+  let tempLabel = "Normal";
+  if (tempC >= 40) tempLabel = "Sweltering";
+  else if (tempC >= 38.8) tempLabel = "Hot";
+  else if (tempC >= 37.8) tempLabel = "Warm";
+  else if (tempC < 36.2) tempLabel = "Cool";
+  let etaEmptyHours = null;
+  if (contentsL > 0.1) {
+    const activeItems = state.items.filter((i) => i.organ === "stomach" && !i.hold);
+    const maxItemRem = activeItems.reduce((mx, i) => Math.max(mx, 100 - i.progress), 0);
+    const liqHours = maxItemRem > 0 ? maxItemRem / Math.max(8, 14 * (0.5 + state.acid / 100) * state.acidPotency) : 0;
+    const drainHours = slurryL > 0.1 ? Math.log(Math.max(1.2, slurryL / 0.25)) / 0.18 : 0;
+    etaEmptyHours = Number(Math.max(0.2, liqHours + drainHours * 0.6).toFixed(1));
+  }
   return {
     capacityL,
     solidL: Number(solidL.toFixed(2)),
@@ -1058,8 +1107,23 @@ function computeBellyTelemetry(state) {
     shape,
     feel,
     loudnessPct,
-    loudnessLabel
+    loudnessLabel,
+    tempC,
+    tempLabel,
+    etaEmptyHours
   };
+}
+function computeMuffleLabel(state, item) {
+  if (item.lifeState === "dead") return "Silent (still)";
+  if (item.lifeState === "unconscious") return "Silent (unconscious)";
+  if (item.headSubmerged) return "Silent (head submerged)";
+  const t = computeBellyTelemetry(state);
+  const depthFactor = (100 - (item.depthPct ?? 50)) / 100;
+  const muffleScore = t.fillPct * 0.35 + item.submersion * 0.4 + t.loudnessPct * 0.35 + depthFactor * 25;
+  if (muffleScore >= 105) return "Drowned out by churning";
+  if (muffleScore >= 75) return "Heavy bassy murmurs";
+  if (muffleScore >= 45) return "Muffled through belly wall";
+  return "Clear muffled voice";
 }
 var CONSISTENCY_LABEL = {
   firm: "Firm / Heavy",
@@ -1098,7 +1162,7 @@ function computeColonTelemetry(state) {
 }
 
 // src/backend/prompt-builder.ts
-function formatItem(item, includeAppearance) {
+function formatItem(state, item, includeAppearance) {
   if (item.type === "Object") {
     const health = Math.round(100 - item.progress);
     return `[${item.id} "${item.name}" Object(${item.material ?? "plastic"}) ${item.volume.toFixed(1)}L health:${health}%]`;
@@ -1113,11 +1177,15 @@ function formatItem(item, includeAppearance) {
   }
   const headFlag = item.headSubmerged ? " head-under" : "";
   const holdFlag = item.hold ? " HELD" : "";
+  const pinFlag = item.pinnedBy ? ` pinned-under:"${item.pinnedBy}"` : "";
+  const orgasmFlag = item.orgasmCount > 0 ? ` orgasms:${item.orgasmCount}` : "";
+  const muffle = computeMuffleLabel(state, item);
   const parts = [
     `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState} ${Math.round(item.progress)}%`,
-    `${item.entry}/${item.depth} submersion:${item.submersion}%${headFlag}${holdFlag}`,
+    `${item.entry} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${holdFlag}`,
     `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
-    `stamina:${Math.round(item.stamina)}% ${item.willingness}`
+    `stamina:${Math.round(item.stamina)}% arousal:${Math.round(item.arousal ?? 0)}%${orgasmFlag} ${item.willingness} (${item.morale})`,
+    `voice:${muffle}`
   ];
   const profileBits = [];
   if (item.heightCm) profileBits.push(`${item.heightCm}cm`);
@@ -1133,7 +1201,7 @@ function formatItem(item, includeAppearance) {
 function formatOrganList(state, organ, includeAppearance) {
   const list = state.items.filter((i) => i.organ === organ);
   if (list.length === 0) return "none";
-  return list.map((i) => formatItem(i, includeAppearance)).join(", ");
+  return list.map((i) => formatItem(state, i, includeAppearance)).join(", ");
 }
 function buildCompactPrompt(state, settings) {
   const t = computeBellyTelemetry(state);
@@ -1146,14 +1214,14 @@ function buildCompactPrompt(state, settings) {
     `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
   lines.push(
-    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
+    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
   );
   lines.push(
     `Belly: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
   );
   lines.push(`Stomach items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
   const smallGearStr = state.smallIntestineGear.length > 0 ? ` + transiting: [${state.smallIntestineGear.map((t2) => `${t2.item.name}(${t2.item.integrity}% @${t2.transitPct}%)`).join(", ")}]` : "";
-  const colonRemStr = state.colonRemains.length > 0 ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L`).join(", ")}` : "";
+  const colonRemStr = state.colonRemains.length > 0 ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L${typeof r.transitPct === "number" ? `@${r.transitPct}%` : ""}`).join(", ")}` : "";
   const colonGearStr = state.colonGear.length > 0 ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(", ")}]` : "";
   let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`;
   if (settings.wasteEngine) {
@@ -1238,6 +1306,9 @@ function runSingleAction(state, kind, targetId, volume, events) {
       if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
         if (item.willingness === "willing" || item.willingness === "eager") {
           item.morale = "Content";
+          item.arousal = Math.round(clamp((item.arousal ?? 0) + 14, 0, 100));
+        } else {
+          item.arousal = Math.round(clamp((item.arousal ?? 0) + 5, 0, 100));
         }
       }
     }
@@ -1257,7 +1328,9 @@ function runSingleAction(state, kind, targetId, volume, events) {
       if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
         item.stamina = clamp(item.stamina - 14, 0, 100);
         item.submersion = clamp(item.submersion + 18, 0, 100);
-        if (item.depth === "top") item.depth = "middle";
+        item.depthPct = Math.round(clamp((item.depthPct ?? 50) - 18, 5, 95));
+        item.depth = pctToDepth(item.depthPct);
+        item.arousal = Math.round(clamp((item.arousal ?? 0) + (item.willingness === "eager" || item.willingness === "willing" ? 16 : 6), 0, 100));
       }
     }
     events.push({ category: "struggle", message: `Firm belly squeeze compressed prey${pushedNote}.` });
@@ -1291,8 +1364,8 @@ function runSingleAction(state, kind, targetId, volume, events) {
       if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
         item.stamina = clamp(item.stamina - 10, 0, 100);
         item.struggleRate = Number((item.struggleRate * 0.5).toFixed(2));
-        if (item.depth === "top") item.depth = "middle";
-        else if (item.depth === "middle") item.depth = "bottom";
+        item.depthPct = Math.round(clamp((item.depthPct ?? 50) - 22, 5, 95));
+        item.depth = pctToDepth(item.depthPct);
         item.doing = "pinned tightly by flexed stomach walls";
       }
     }
@@ -1310,6 +1383,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
         item.stamina = clamp(item.stamina - 26, 0, 100);
         item.breath = clamp(item.breath - 18, 0, 100);
         item.submersion = clamp(item.submersion + 28, 0, 100);
+        item.depthPct = 8;
         item.depth = "bottom";
         item.doing = "crushed deep under heavy pressure";
       }
@@ -1338,6 +1412,9 @@ function runSingleAction(state, kind, targetId, volume, events) {
     state.colonGear = [];
     state.colonClenching = false;
     state.wasteConsistency = "normal";
+    for (const entry of state.digestedLog) {
+      if (entry.fate === "colon") entry.fate = "expelled";
+    }
     if (waste > 0.01 || remCount > 0 || gearCount > 0) {
       const extras = [];
       if (remCount > 0) extras.push(`${remCount} whole remains`);
@@ -1367,9 +1444,14 @@ function runSingleAction(state, kind, targetId, volume, events) {
     prey.stamina = clamp(prey.stamina - 12, 0, 100);
     state.oxygenPct = clamp(state.oxygenPct - 6, 0, 100);
     if (!state.suppressing) {
-      prey.depth = prey.depth === "bottom" ? "middle" : "top";
-      prey.doing = "pushing toward throat";
-      events.push({ category: "struggle", message: `${prey.name} pushed higher (${prey.depth}).` });
+      const gain = prey.pinnedBy ? 9 : 24;
+      prey.depthPct = Math.round(clamp((prey.depthPct ?? 50) + gain, 5, 95));
+      prey.depth = pctToDepth(prey.depthPct);
+      prey.doing = prey.pinnedBy ? `struggling to push up under ${prey.pinnedBy}` : "pushing toward throat";
+      events.push({
+        category: "struggle",
+        message: `${prey.name} pushed higher (depth ${prey.depthPct}%${prey.pinnedBy ? `, pinned by ${prey.pinnedBy}` : ""}).`
+      });
     } else {
       prey.doing = "pinned down while pushing";
       events.push({ category: "struggle", message: `${prey.name} tried to push up, held down by suppression.` });
@@ -1378,6 +1460,7 @@ function runSingleAction(state, kind, targetId, volume, events) {
   }
   if (kind === "settle") {
     state.indigestion = clamp(state.indigestion - 6, 0, 100);
+    prey.arousal = Math.round(clamp((prey.arousal ?? 0) + 12, 0, 100));
     prey.doing = "settling in calmly";
     prey.morale = "Content";
     events.push({ category: "struggle", message: `${prey.name} settled in comfortably.` });
@@ -1452,10 +1535,24 @@ function updateSubmersion(state) {
   const cap = getStomachCapacity(state);
   const slurryFill = cap > 0 ? clamp(state.slurryL / cap, 0, 1.2) : 0;
   const fluidHeight = clamp(state.acid / 100 * 0.45 + slurryFill * 0.75, 0.05, 1.15);
+  const stomachPrey = state.items.filter((i) => i.organ === "stomach" && i.type === "Prey").sort((a, b) => (a.depthPct ?? 50) - (b.depthPct ?? 50));
+  for (let idx = 0; idx < stomachPrey.length; idx++) {
+    const cur = stomachPrey[idx];
+    const above = stomachPrey[idx + 1];
+    if (above) {
+      cur.pinnedBy = above.name;
+    } else {
+      cur.pinnedBy = void 0;
+    }
+  }
   for (const item of state.items) {
     if (item.organ !== "stomach") continue;
-    const baseHeight = DEPTH_HEIGHT[item.depth] ?? 0.45;
-    const sub = clamp((fluidHeight - baseHeight * 0.65) / 0.65 * 100, 10, 100);
+    const dp = typeof item.depthPct === "number" ? clamp(item.depthPct, 0, 100) : DEPTH_HEIGHT[item.depth] * 100;
+    item.depthPct = Math.round(dp);
+    item.depth = pctToDepth(item.depthPct);
+    const normHeight = item.depthPct / 100;
+    const pinBonus = item.pinnedBy ? 12 : 0;
+    const sub = clamp((fluidHeight - normHeight * 0.72) / 0.65 * 100 + pinBonus, 10, 100);
     item.submersion = Math.round(sub);
     item.headSubmerged = item.entry === "head-first" ? item.submersion >= 30 : item.submersion >= 80;
   }
@@ -1505,6 +1602,19 @@ function runGiPipeline(state, settings, elapsedHours) {
   if (hasSpicy && fillRatio > 0.85) {
     state.indigestion = clamp(state.indigestion + 4 * elapsedHours, 0, 100);
   }
+  const curTemp = typeof state.tempC === "number" ? state.tempC : 37;
+  let targetTemp = 37;
+  if (stomachItems.length > 0 || state.slurryL > 0.2) {
+    targetTemp += state.acid / 100 * 1.4 + Math.min(1, fillRatio * 0.8);
+  }
+  if (hasAlcohol || state.alcoholBoost > 20) targetTemp += 0.9;
+  if (hasSpicy) targetTemp += 1.2;
+  if (hasWater) targetTemp -= 1.6;
+  if (hasSoothing) targetTemp -= 0.7;
+  targetTemp = clamp(targetTemp, 34.5, 41.5);
+  state.tempC = Number(
+    clamp(curTemp + (targetTemp - curTemp) * Math.min(1, 0.65 * elapsedHours), 34.5, 41.5).toFixed(1)
+  );
   updateSubmersion(state);
   const alcoholMult = 1 + state.alcoholBoost / 100 * 0.35;
   const acidMult = (0.5 + state.acid / 100) * state.acidPotency * alcoholMult;
@@ -1628,20 +1738,50 @@ function runGiPipeline(state, settings, elapsedHours) {
       const remainsL = Number((item.initialVolume * item.remainsFraction).toFixed(2));
       const gearNote = detachedCount > 0 ? `, ${detachedCount} gear item(s) entering intestines` : "";
       if (remainsL >= 0.1) {
-        state.colonRemains.push({
-          id: `rem_${item.id}`,
-          name: `${item.name} (remains)`,
-          volume: remainsL,
-          transitPct: 0
-        });
+        if (item.type === "Prey") {
+          const skullVol = Number(Math.max(0.1, remainsL * 0.22).toFixed(2));
+          const ribVol = Number(Math.max(0.1, remainsL * 0.38).toFixed(2));
+          const limbVol = Number(Math.max(0.1, remainsL - skullVol - ribVol).toFixed(2));
+          state.colonRemains.push(
+            { id: `rem_${item.id}_sk`, name: `${item.name} (Skull)`, volume: skullVol, transitPct: 6, boneGroup: "skull", preyName: item.name },
+            { id: `rem_${item.id}_rb`, name: `${item.name} (Ribcage & Spine)`, volume: ribVol, transitPct: 2, boneGroup: "ribcage", preyName: item.name },
+            { id: `rem_${item.id}_lb`, name: `${item.name} (Limb Bones)`, volume: limbVol, transitPct: 0, boneGroup: "limbs", preyName: item.name }
+          );
+        } else {
+          state.colonRemains.push({
+            id: `rem_${item.id}`,
+            name: `${item.name} (remains)`,
+            volume: remainsL,
+            transitPct: 0,
+            boneGroup: "remains"
+          });
+        }
         events.push({
           category: "digestion",
-          message: `${item.name} fully liquefied (${remainsL.toFixed(1)}L remains${gearNote}).`
+          message: `${item.name} fully liquefied (${remainsL.toFixed(1)}L whole bones${gearNote}).`
         });
       } else {
         events.push({
           category: "digestion",
           message: `${item.name} fully liquefied into slurry${gearNote}.`
+        });
+      }
+      if (item.type === "Prey") {
+        const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1);
+        const estGrowthKg = Number((item.initialVolume * (1 - item.remainsFraction) * retention).toFixed(2));
+        state.digestedLog.push({
+          id: `dig_${item.id}_${Date.now().toString(36)}`,
+          name: item.name,
+          initialVolume: Number(item.initialVolume.toFixed(1)),
+          willingness: item.willingness,
+          entry: item.entry,
+          swallowedTime: item.swallowedTime || state.time,
+          expiredTime: item.expiredTime,
+          liquefiedTime: state.time,
+          orgasmCount: item.orgasmCount || 0,
+          lastWords: item.lastWords || item.speech,
+          growthKg: estGrowthKg,
+          fate: "stomach"
         });
       }
       continue;
@@ -1732,6 +1872,16 @@ function runGiPipeline(state, settings, elapsedHours) {
       rem.transitPct = Math.round(clamp(cur + remDelta, 0, 100));
     }
   }
+  if (state.digestedLog.length > 0) {
+    for (const entry of state.digestedLog) {
+      if (entry.fate === "expelled") continue;
+      if (state.slurryL < 0.5 && state.smallIntestineL < 0.5) {
+        entry.fate = "colon";
+      } else if (state.slurryL < 0.5) {
+        entry.fate = "intestines";
+      }
+    }
+  }
   for (const g of newlyDetachedGear) {
     state.smallIntestineGear.push({ item: g, transitPct: 0 });
   }
@@ -1780,6 +1930,7 @@ function runNsfwModules(state, settings, elapsedHours) {
         if (p.organ === "stomach") {
           p.stamina = clamp(p.stamina - 15, 0, 100);
           p.submersion = clamp(p.submersion + 12, 0, 100);
+          p.arousal = Math.round(clamp((p.arousal ?? 0) + 22, 0, 100));
         }
       }
       events.push({ category: "struggle", message: "Reached climax \u2014 involuntary contractions squeezed everything inside." });
@@ -1932,11 +2083,15 @@ function deriveMorale(item) {
   if (item.lifeState === "dead") return "Still";
   if (item.lifeState === "unconscious") return "Unconscious";
   if (item.willingness === "eager" || item.willingness === "willing") {
-    if (item.stamina < 35 || item.lifeState === "dazed") return "Drowsy / Melting";
+    if (item.arousal >= 80 || item.orgasmCount > 0) return "Blissed-out / Melting";
+    if (item.stamina < 35 || item.lifeState === "dazed") return "Drowsy / Drifting";
+    if (item.arousal >= 45) return "Flushed / Aroused";
     return "Calm / Content";
   }
-  if (item.stamina < 25) return "Exhausted";
-  if (item.progress > 35 || item.breath < 40) return "Panicking";
+  if (item.arousal >= 80) return "Overwhelmed / Conflicted";
+  if (item.breath < 35 || item.lifeState === "dazed") return "Delirious / Gasping";
+  if (item.stamina < 25) return "Exhausted / Resigned";
+  if (item.progress > 30 || item.breath < 55) return "Panicking";
   return "Defiant";
 }
 function runStruggleAndVitality(state, elapsedHours) {
@@ -1976,11 +2131,29 @@ function runStruggleAndVitality(state, elapsedHours) {
     }
     const willFactor = Math.max(0, WILL_STRUGGLE[item.willingness] ?? 0.55);
     const alcoholRelax = state.alcoholBoost > 10 ? 6 : 0;
-    const staminaLoss = (8 + 14 * willFactor + state.acid * 0.08 + alcoholRelax) * elapsedHours;
+    const heatPenalty = (state.tempC ?? 37) >= 38.8 ? ((state.tempC ?? 37) - 38.2) * 5.5 : 0;
+    const staminaLoss = (8 + 14 * willFactor + state.acid * 0.08 + alcoholRelax + heatPenalty) * elapsedHours;
     item.stamina = clamp(item.stamina - staminaLoss, 0, 100);
+    const hasInternalToy = item.gear.some((g) => g.zone === "internal");
+    const basePreyArousal = (item.willingness === "eager" ? 24 : item.willingness === "willing" ? 16 : 4) + ((state.tempC ?? 37) >= 38.5 ? 8 : 3) + (hasInternalToy ? 14 : 0) + (telemetry.fillPct >= 80 ? 6 : 0);
+    item.arousal = Math.round(clamp((item.arousal ?? 0) + basePreyArousal * elapsedHours, 0, 100));
+    if (item.arousal >= 100) {
+      item.orgasmCount = (item.orgasmCount ?? 0) + 1;
+      item.arousal = 15;
+      item.stamina = clamp(item.stamina - 14, 0, 100);
+      state.indigestion = Math.round(clamp(state.indigestion - 5, 0, 100));
+      events.push({
+        category: "struggle",
+        message: `${item.name} climaxed inside (#${item.orgasmCount}), trembling against the stomach walls.`
+      });
+    }
+    if (item.speech && item.speech.trim()) {
+      item.lastWords = item.speech.trim();
+    }
     const fatalBreakdown = item.progress >= 75 || item.zones.head < 35 || item.zones.torso < 30;
     if (fatalBreakdown || item.breath <= 0) {
       item.lifeState = "dead";
+      item.expiredTime = item.expiredTime || state.time;
       item.stamina = 0;
       item.breath = 0;
       item.struggleRate = 0;
@@ -2034,9 +2207,8 @@ function runStruggleAndVitality(state, elapsedHours) {
       (i) => i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead" && i.willingness !== "willing" && i.willingness !== "eager"
     );
     candidates.sort((a, b) => {
-      const rank = { top: 0, middle: 1, bottom: 2 };
-      const dr = rank[a.depth] - rank[b.depth];
-      if (dr !== 0) return dr;
+      const dd = (b.depthPct ?? 50) - (a.depthPct ?? 50);
+      if (Math.abs(dd) > 5) return dd;
       return a.entry === "feet-first" ? -1 : 1;
     });
     if (candidates.length > 0) {

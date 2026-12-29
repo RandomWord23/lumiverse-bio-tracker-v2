@@ -65,6 +65,7 @@ export function createDefaultActor(id: string, role: 'player' | 'npc', name = ''
     capacityRatio: 1.2,
     acid: 25,
     acidPotency: 1.0,
+    tempC: 37.0,
     slurryL: 0,
     gasL: 0,
     airL: 0,
@@ -83,6 +84,7 @@ export function createDefaultActor(id: string, role: 'player' | 'npc', name = ''
     ballsCapacity: 30.0,
     ballsFluidL: 0,
     totalDigestedVol: 0,
+    digestedLog: [],
     items: [],
     arousal: 0,
     sensitivity: 1.0,
@@ -115,6 +117,7 @@ export function cloneActor(a: ActorSlot): ActorSlot {
     })),
     colonRemains: a.colonRemains.map((r) => ({ ...r })),
     colonGear: a.colonGear.map((g) => ({ ...g })),
+    digestedLog: Array.isArray(a.digestedLog) ? a.digestedLog.map((d) => ({ ...d })) : [],
     eggs: a.eggs ? { ...a.eggs } : null,
     anatomy: a.anatomy ? { ...a.anatomy } : createDefaultAnatomy(),
   }
@@ -175,6 +178,7 @@ function extractActorFields(a: ActorSlot) {
     capacityRatio: a.capacityRatio,
     acid: a.acid,
     acidPotency: a.acidPotency,
+    tempC: typeof a.tempC === 'number' ? a.tempC : 37.0,
     slurryL: a.slurryL,
     gasL: a.gasL,
     airL: a.airL,
@@ -206,6 +210,7 @@ function extractActorFields(a: ActorSlot) {
     inflatePressure: a.inflatePressure,
     anatomy: a.anatomy ? { ...a.anatomy } : createDefaultAnatomy(),
     totalDigestedVol: a.totalDigestedVol,
+    digestedLog: Array.isArray(a.digestedLog) ? a.digestedLog.map((d) => ({ ...d })) : [],
     items: a.items.map((item) => ({
       ...item,
       zones: { ...item.zones },
@@ -228,6 +233,7 @@ export function syncActiveActorToRoster(state: BioState): BioState {
       capacityRatio: next.capacityRatio,
       acid: next.acid,
       acidPotency: next.acidPotency,
+      tempC: next.tempC,
       slurryL: next.slurryL,
       gasL: next.gasL,
       airL: next.airL,
@@ -259,6 +265,7 @@ export function syncActiveActorToRoster(state: BioState): BioState {
       inflatePressure: next.inflatePressure,
       anatomy: next.anatomy ? { ...next.anatomy } : createDefaultAnatomy(),
       totalDigestedVol: next.totalDigestedVol,
+      digestedLog: next.digestedLog,
       items: next.items,
     }),
   }
@@ -309,23 +316,37 @@ export function getStomachCapacity(state: Pick<BioState, 'character' | 'capacity
 
 function hydrateItems(rawItems: unknown): OrganItem[] {
   if (!Array.isArray(rawItems)) return []
-  return rawItems.map((i) => ({
-    ...i,
-    initialVolume: typeof i.initialVolume === 'number' ? i.initialVolume : i.volume,
-    remainsFraction:
-      typeof i.remainsFraction === 'number' ? i.remainsFraction : i.type === 'Prey' ? 0.08 : 0,
-    effect: i.effect ?? 'none',
-    hold: Boolean(i.hold),
-    entry: i.entry ?? 'head-first',
-    depth: i.depth ?? 'middle',
-    submersion: typeof i.submersion === 'number' ? i.submersion : 0,
-    headSubmerged: Boolean(i.headSubmerged),
-    lifeState: i.lifeState ?? (i.type === 'Prey' ? 'alert' : 'dead'),
-    breath: typeof i.breath === 'number' ? i.breath : 100,
-    gear: Array.isArray(i.gear) ? i.gear.map((g: GearItem) => ({ ...g })) : [],
-    zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
-    morale: i.morale ?? (i.willingness === 'willing' || i.willingness === 'eager' ? 'Calm / Content' : 'Defiant'),
-  }))
+  return rawItems.map((i) => {
+    const depth = i.depth ?? 'middle'
+    const depthPct =
+      typeof i.depthPct === 'number'
+        ? clamp(i.depthPct, 0, 100)
+        : depth === 'bottom'
+          ? 18
+          : depth === 'top'
+            ? 82
+            : 50
+    return {
+      ...i,
+      initialVolume: typeof i.initialVolume === 'number' ? i.initialVolume : i.volume,
+      remainsFraction:
+        typeof i.remainsFraction === 'number' ? i.remainsFraction : i.type === 'Prey' ? 0.08 : 0,
+      effect: i.effect ?? 'none',
+      hold: Boolean(i.hold),
+      entry: i.entry ?? 'head-first',
+      depth,
+      depthPct,
+      submersion: typeof i.submersion === 'number' ? i.submersion : 0,
+      headSubmerged: Boolean(i.headSubmerged),
+      lifeState: i.lifeState ?? (i.type === 'Prey' ? 'alert' : 'dead'),
+      breath: typeof i.breath === 'number' ? i.breath : 100,
+      arousal: typeof i.arousal === 'number' ? i.arousal : 0,
+      orgasmCount: typeof i.orgasmCount === 'number' ? i.orgasmCount : 0,
+      gear: Array.isArray(i.gear) ? i.gear.map((g: GearItem) => ({ ...g })) : [],
+      zones: i.zones ? { ...i.zones } : { head: 100, torso: 100, legs: 100 },
+      morale: i.morale ?? (i.willingness === 'willing' || i.willingness === 'eager' ? 'Calm / Content' : 'Defiant'),
+    }
+  })
 }
 
 export function hydrateState(raw: Partial<BioState> | undefined): BioState {
@@ -360,6 +381,8 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
         : [],
       colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
       colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : [],
+      tempC: typeof a.tempC === 'number' ? a.tempC : 37.0,
+      digestedLog: Array.isArray(a.digestedLog) ? a.digestedLog.map((d) => ({ ...d })) : [],
       colonClenching: Boolean(a.colonClenching),
       wasteConsistency: a.wasteConsistency ?? 'normal',
       arousal: typeof a.arousal === 'number' ? a.arousal : 0,
@@ -454,6 +477,7 @@ export function cloneState(state: BioState): BioState {
     })),
     colonRemains: state.colonRemains.map((r) => ({ ...r })),
     colonGear: state.colonGear.map((g) => ({ ...g })),
+    digestedLog: Array.isArray(state.digestedLog) ? state.digestedLog.map((d) => ({ ...d })) : [],
     eggs: state.eggs ? { ...state.eggs } : null,
     anatomy: state.anatomy ? { ...state.anatomy } : createDefaultAnatomy(),
     pendingActions: state.pendingActions.map((a) => ({ ...a })),
@@ -484,6 +508,18 @@ export function clockDelta(oldClock: string, newClock: string): number {
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val))
+}
+
+export function depthToPct(depth: 'bottom' | 'middle' | 'top'): number {
+  if (depth === 'bottom') return 18
+  if (depth === 'top') return 82
+  return 50
+}
+
+export function pctToDepth(pct: number): 'bottom' | 'middle' | 'top' {
+  if (pct < 34) return 'bottom'
+  if (pct > 66) return 'top'
+  return 'middle'
 }
 
 /**

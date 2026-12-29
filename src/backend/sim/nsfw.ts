@@ -59,6 +59,7 @@ export function runNsfwModules(
         if (p.organ === 'stomach') {
           p.stamina = clamp(p.stamina - 15, 0, 100)
           p.submersion = clamp(p.submersion + 12, 0, 100)
+          p.arousal = Math.round(clamp((p.arousal ?? 0) + 22, 0, 100))
         }
       }
       events.push({ category: 'struggle', message: 'Reached climax — involuntary contractions squeezed everything inside.' })

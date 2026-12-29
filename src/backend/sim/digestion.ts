@@ -1,4 +1,4 @@
-import { clamp, getStomachCapacity } from '../../shared/defaults.ts'
+import { clamp, getStomachCapacity, pctToDepth } from '../../shared/defaults.ts'
 import type {
   BioSettings,
   BioState,
@@ -70,8 +70,8 @@ export function computePreyZones(item: OrganItem): PreyZones {
 }
 
 /**
- * Recompute dynamic submersion (0..100%) and headSubmerged for every stomach item
- * from the actual liquid pool height (acid + slurry) and each item's stack depth.
+ * Recompute continuous depth stacking (pinnedBy), dynamic submersion (0..100%),
+ * and headSubmerged for every stomach item from the liquid pool height and depthPct.
  */
 export function updateSubmersion(state: BioState): void {
   const cap = getStomachCapacity(state)
@@ -79,10 +79,28 @@ export function updateSubmersion(state: BioState): void {
   // Liquid height in 0..1 space: acid forms the base pool, slurry raises it further
   const fluidHeight = clamp((state.acid / 100) * 0.45 + slurryFill * 0.75, 0.05, 1.15)
 
+  // Multi-prey vertical stacking: higher-depth prey physically pin lower-depth prey!
+  const stomachPrey = state.items
+    .filter((i) => i.organ === 'stomach' && i.type === 'Prey')
+    .sort((a, b) => (a.depthPct ?? 50) - (b.depthPct ?? 50))
+  for (let idx = 0; idx < stomachPrey.length; idx++) {
+    const cur = stomachPrey[idx]
+    const above = stomachPrey[idx + 1]
+    if (above) {
+      cur.pinnedBy = above.name
+    } else {
+      cur.pinnedBy = undefined
+    }
+  }
+
   for (const item of state.items) {
     if (item.organ !== 'stomach') continue
-    const baseHeight = DEPTH_HEIGHT[item.depth] ?? 0.45
-    const sub = clamp(((fluidHeight - baseHeight * 0.65) / 0.65) * 100, 10, 100)
+    const dp = typeof item.depthPct === 'number' ? clamp(item.depthPct, 0, 100) : DEPTH_HEIGHT[item.depth] * 100
+    item.depthPct = Math.round(dp)
+    item.depth = pctToDepth(item.depthPct)
+    const normHeight = item.depthPct / 100 // 0 = bottom, 1 = top
+    const pinBonus = item.pinnedBy ? 12 : 0
+    const sub = clamp(((fluidHeight - normHeight * 0.72) / 0.65) * 100 + pinBonus, 10, 100)
     item.submersion = Math.round(sub)
     item.headSubmerged =
       item.entry === 'head-first' ? item.submersion >= 30 : item.submersion >= 80
@@ -152,6 +170,21 @@ export function runGiPipeline(
   if (hasSpicy && fillRatio > 0.85) {
     state.indigestion = clamp(state.indigestion + 4 * elapsedHours, 0, 100)
   }
+
+  // Internal stomach temperature (°C): baseline 37.0, heats up with churning/alcohol/spicy, cools with water
+  const curTemp = typeof state.tempC === 'number' ? state.tempC : 37.0
+  let targetTemp = 37.0
+  if (stomachItems.length > 0 || state.slurryL > 0.2) {
+    targetTemp += (state.acid / 100) * 1.4 + Math.min(1.0, fillRatio * 0.8)
+  }
+  if (hasAlcohol || state.alcoholBoost > 20) targetTemp += 0.9
+  if (hasSpicy) targetTemp += 1.2
+  if (hasWater) targetTemp -= 1.6
+  if (hasSoothing) targetTemp -= 0.7
+  targetTemp = clamp(targetTemp, 34.5, 41.5)
+  state.tempC = Number(
+    clamp(curTemp + (targetTemp - curTemp) * Math.min(1, 0.65 * elapsedHours), 34.5, 41.5).toFixed(1),
+  )
 
   // Update dynamic submersion before computing item breakdown
   updateSubmersion(state)
@@ -327,20 +360,53 @@ export function runGiPipeline(
       const remainsL = Number((item.initialVolume * item.remainsFraction).toFixed(2))
       const gearNote = detachedCount > 0 ? `, ${detachedCount} gear item(s) entering intestines` : ''
       if (remainsL >= 0.1) {
-        state.colonRemains.push({
-          id: `rem_${item.id}`,
-          name: `${item.name} (remains)`,
-          volume: remainsL,
-          transitPct: 0,
-        })
+        if (item.type === 'Prey') {
+          // Whole anatomical bone groups with staggered transit so the skull leads naturally
+          const skullVol = Number(Math.max(0.1, remainsL * 0.22).toFixed(2))
+          const ribVol = Number(Math.max(0.1, remainsL * 0.38).toFixed(2))
+          const limbVol = Number(Math.max(0.1, remainsL - skullVol - ribVol).toFixed(2))
+          state.colonRemains.push(
+            { id: `rem_${item.id}_sk`, name: `${item.name} (Skull)`, volume: skullVol, transitPct: 6, boneGroup: 'skull', preyName: item.name },
+            { id: `rem_${item.id}_rb`, name: `${item.name} (Ribcage & Spine)`, volume: ribVol, transitPct: 2, boneGroup: 'ribcage', preyName: item.name },
+            { id: `rem_${item.id}_lb`, name: `${item.name} (Limb Bones)`, volume: limbVol, transitPct: 0, boneGroup: 'limbs', preyName: item.name },
+          )
+        } else {
+          state.colonRemains.push({
+            id: `rem_${item.id}`,
+            name: `${item.name} (remains)`,
+            volume: remainsL,
+            transitPct: 0,
+            boneGroup: 'remains',
+          })
+        }
         events.push({
           category: 'digestion',
-          message: `${item.name} fully liquefied (${remainsL.toFixed(1)}L remains${gearNote}).`,
+          message: `${item.name} fully liquefied (${remainsL.toFixed(1)}L whole bones${gearNote}).`,
         })
       } else {
         events.push({
           category: 'digestion',
           message: `${item.name} fully liquefied into slurry${gearNote}.`,
+        })
+      }
+
+      // Record permanent entry in the Digested Prey Ledger
+      if (item.type === 'Prey') {
+        const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1)
+        const estGrowthKg = Number((item.initialVolume * (1 - item.remainsFraction) * retention).toFixed(2))
+        state.digestedLog.push({
+          id: `dig_${item.id}_${Date.now().toString(36)}`,
+          name: item.name,
+          initialVolume: Number(item.initialVolume.toFixed(1)),
+          willingness: item.willingness,
+          entry: item.entry,
+          swallowedTime: item.swallowedTime || state.time,
+          expiredTime: item.expiredTime,
+          liquefiedTime: state.time,
+          orgasmCount: item.orgasmCount || 0,
+          lastWords: item.lastWords || item.speech,
+          growthKg: estGrowthKg,
+          fate: 'stomach',
         })
       }
       continue
@@ -450,12 +516,22 @@ export function runGiPipeline(
     state.smallIntestineGear = stillTransiting
   }
 
-  // ── 5b. Colon Remains Transit (travels cecum -> transverse -> descending -> rectum) ──
+  // ── 5b. Colon Remains Transit & Digested Ledger Fate Sync ──
   if (state.colonRemains.length > 0) {
     const remDelta = 16 * actMult * speedMult * elapsedHours
     for (const rem of state.colonRemains) {
       const cur = typeof rem.transitPct === 'number' ? rem.transitPct : 50
       rem.transitPct = Math.round(clamp(cur + remDelta, 0, 100))
+    }
+  }
+  if (state.digestedLog.length > 0) {
+    for (const entry of state.digestedLog) {
+      if (entry.fate === 'expelled') continue
+      if (state.slurryL < 0.5 && state.smallIntestineL < 0.5) {
+        entry.fate = 'colon'
+      } else if (state.slurryL < 0.5) {
+        entry.fate = 'intestines'
+      }
     }
   }
 

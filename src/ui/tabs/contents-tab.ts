@@ -1,8 +1,10 @@
 import { gearConditionLabel } from '../../shared/defaults.ts'
+import { computeItemEtaHours, computeMuffleLabel } from '../../shared/telemetry.ts'
 import type {
   BioSettings,
   BioState,
   ConsumableEffect,
+  DigestedPreyEntry,
   EntryOrientation,
   GearMaterial,
   GearZone,
@@ -28,9 +30,17 @@ const GEAR_ZONES: GearZone[] = ['head', 'torso', 'legs', 'accessory', 'internal'
 
 let addFormOpen = false
 let selectedOrgan: Organ = 'stomach'
+let contentsMode: 'live' | 'digested' = 'live'
 const expandedItems = new Set<string>()
 const editingItems = new Set<string>()
 const gearAddOpen = new Set<string>()
+
+const FATE_LABEL: Record<DigestedPreyEntry['fate'], string> = {
+  stomach: 'Pooling in Stomach',
+  intestines: 'Absorbing in Intestines',
+  colon: 'In Colon',
+  expelled: 'Expelled / Part of You',
+}
 
 function queuePreyAction(
   state: BioState,
@@ -52,6 +62,7 @@ function queuePreyAction(
 function renderPreyDetails(
   item: OrganItem,
   state: BioState,
+  settings: BioSettings,
   onSaveState: (next: BioState) => void,
   onRerender: () => void,
 ): HTMLElement {
@@ -100,13 +111,24 @@ function renderPreyDetails(
   )
 
   // Vitals badges (always visible, read-only)
+  const muffle = computeMuffleLabel(state, item)
+  const etaHrs = computeItemEtaHours(state, item, settings)
   const vitalTags = h('div', { className: 'bt2-feel-tags' }, [
     h('span', { className: 'bt2-feel-tag', text: `⚡ Stamina ${Math.round(item.stamina)}%` }),
     h('span', { className: 'bt2-feel-tag', text: `🫁 Breath ${Math.round(item.breath)}%` }),
     h('span', {
-      className: `bt2-feel-tag${item.headSubmerged ? ' crit' : ''}`,
-      text: `🌊 Sub ${item.submersion}%${item.headSubmerged ? ' (head under)' : ''}`,
+      className: `bt2-feel-tag${(item.arousal ?? 0) >= 75 ? ' crit' : ''}`,
+      text: `💗 Arousal ${Math.round(item.arousal ?? 0)}%${item.orgasmCount > 0 ? ` (${item.orgasmCount}×)` : ''}`,
     }),
+    h('span', {
+      className: `bt2-feel-tag${item.headSubmerged ? ' crit' : ''}`,
+      text: `🌊 Sub ${item.submersion}% · Depth ${Math.round(item.depthPct ?? 50)}%${item.headSubmerged ? ' (head under)' : ''}`,
+    }),
+    ...(item.pinnedBy
+      ? [h('span', { className: 'bt2-feel-tag crit', text: `⬇️ Pinned under ${item.pinnedBy}` })]
+      : []),
+    h('span', { className: 'bt2-feel-tag', text: `🔊 ${muffle}` }),
+    ...(etaHrs !== null ? [h('span', { className: 'bt2-feel-tag', text: `⏱️ ~${etaHrs}h left` })] : []),
     h('span', { className: 'bt2-feel-tag', text: item.morale }),
   ])
   box.append(vitalTags)
@@ -375,6 +397,90 @@ export function renderContentsTab(
 ): HTMLElement {
   const wrap = h('div', { className: 'bt2-body' })
 
+  // Top Live | Digested Ledger switch
+  wrap.append(
+    segmentedControl<'live' | 'digested'>(
+      [
+        { value: 'live', label: `🫃 Live (${state.items.length})` },
+        { value: 'digested', label: `📜 Digested (${state.digestedLog.length})` },
+      ],
+      contentsMode,
+      (next) => {
+        contentsMode = next
+        onRerender()
+      },
+    ),
+  )
+
+  if (contentsMode === 'digested') {
+    const log = state.digestedLog ?? []
+    const totalGrowth = log.reduce((acc, e) => acc + (e.growthKg || 0), 0)
+    const totalOrgasms = log.reduce((acc, e) => acc + (e.orgasmCount || 0), 0)
+
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: '📜 Digested Prey Ledger' }),
+        h('div', { className: 'bt2-grid-2' }, [
+          h('div', { className: 'bt2-stat-tile' }, [
+            h('div', { className: 'bt2-stat-label', text: 'Prey Digested' }),
+            h('div', { className: 'bt2-stat-value', text: `${log.length}` }),
+          ]),
+          h('div', { className: 'bt2-stat-tile' }, [
+            h('div', { className: 'bt2-stat-label', text: 'Est. Mass Gained' }),
+            h('div', { className: 'bt2-stat-value', text: `+${totalGrowth.toFixed(2)} kg` }),
+          ]),
+        ]),
+        ...(totalOrgasms > 0
+          ? [h('div', { className: 'bt2-empty', text: `Total prey orgasms recorded: ${totalOrgasms}` })]
+          : []),
+      ]),
+    )
+
+    if (log.length === 0) {
+      wrap.append(
+        h('div', { className: 'bt2-card' }, [
+          h('div', { className: 'bt2-empty', text: 'No prey fully digested yet.' }),
+        ]),
+      )
+    } else {
+      for (const entry of [...log].reverse()) {
+        const rmEntryBtn = h('button', { className: 'bt2-btn icon danger', text: '×', title: 'Remove entry' })
+        rmEntryBtn.addEventListener('click', () => {
+          onSaveState({
+            ...state,
+            digestedLog: state.digestedLog.filter((d) => d.id !== entry.id),
+          })
+        })
+
+        const timeTrail = entry.expiredTime
+          ? `${entry.swallowedTime} → ☠️ ${entry.expiredTime} → 💧 ${entry.liquefiedTime}`
+          : `${entry.swallowedTime} → 💧 ${entry.liquefiedTime}`
+
+        const card = h('div', { className: 'bt2-card' }, [
+          h('div', { className: 'bt2-card-head' }, [
+            h('span', { className: 'bt2-item-name', text: `🐾 ${entry.name}` }),
+            h('div', { className: 'bt2-item-meta' }, [
+              h('span', { className: 'bt2-count-badge', text: `${entry.initialVolume.toFixed(1)}L` }),
+              rmEntryBtn,
+            ]),
+          ]),
+          h('div', { className: 'bt2-feel-tags' }, [
+            h('span', { className: 'bt2-feel-tag', text: FATE_LABEL[entry.fate] ?? entry.fate }),
+            h('span', { className: 'bt2-feel-tag', text: `${entry.willingness} · ${entry.entry}` }),
+            h('span', { className: 'bt2-feel-tag', text: `+${entry.growthKg.toFixed(2)} kg` }),
+            h('span', { className: 'bt2-feel-tag', text: `💗 ${entry.orgasmCount} orgasm${entry.orgasmCount === 1 ? '' : 's'}` }),
+          ]),
+          h('div', { className: 'bt2-empty', text: `🕒 ${timeTrail}` }),
+        ])
+        if (entry.lastWords) {
+          card.append(h('div', { className: 'bt2-quote', text: `Last words: “${entry.lastWords}”` }))
+        }
+        wrap.append(card)
+      }
+    }
+    return wrap
+  }
+
   // Organ filter pills (only shown when Womb or Balls are enabled)
   const organOpts: { value: Organ; label: string }[] = [{ value: 'stomach', label: '🫃 Stomach' }]
   if (settings.unbirthEngine) organOpts.push({ value: 'womb', label: '🌸 Womb' })
@@ -479,11 +585,15 @@ export function renderContentsTab(
             willingness: 'reluctant',
             entry: entrySel.value as EntryOrientation,
             depth: 'middle',
+            depthPct: 50,
             submersion: 20,
             headSubmerged: false,
             lifeState: tp === 'Prey' ? 'alert' : 'dead',
             stamina: 100,
             breath: 100,
+            arousal: 0,
+            orgasmCount: 0,
+            swallowedTime: state.time,
             gear: [],
             material: tp === 'Object' ? (matSel.value as GearMaterial) : undefined,
             zone: tp === 'Object' ? 'accessory' : undefined,
@@ -581,7 +691,7 @@ export function renderContentsTab(
       ])
 
       if (isPrey && isOpen) {
-        itemCard.append(renderPreyDetails(item, state, onSaveState, onRerender))
+        itemCard.append(renderPreyDetails(item, state, settings, onSaveState, onRerender))
       }
 
       wrap.append(itemCard)

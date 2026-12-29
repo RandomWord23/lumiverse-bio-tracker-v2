@@ -2,6 +2,7 @@ import {
   addNpcActor,
   clamp,
   cloneState,
+  depthToPct,
   mixFreshAir,
   parseClock,
   switchActiveActor,
@@ -436,6 +437,7 @@ export function applyPatch(
         willingness: upd.willingness ?? item.willingness,
         entry: upd.entry ?? item.entry,
         depth: upd.depth ?? item.depth,
+        depthPct: upd.depth ? depthToPct(upd.depth) : item.depthPct,
         stamina: upd.stamina ?? item.stamina,
         gear: (() => {
           let list = item.gear.map((g) => ({ ...g }))
@@ -464,6 +466,7 @@ export function applyPatch(
         pose: upd.pose !== undefined ? upd.pose : item.pose,
         doing: upd.doing !== undefined ? upd.doing : item.doing,
         speech: upd.speech !== undefined ? upd.speech : item.speech,
+        lastWords: upd.speech && upd.speech.trim() ? upd.speech.trim() : item.lastWords,
         note: upd.note !== undefined ? upd.note : item.note,
       }
     })
@@ -478,6 +481,9 @@ export function applyPatch(
       const will: Willingness = add.willingness ?? 'reluctant'
       const autoDepth: StackDepth =
         add.depth ?? (existingStomachCount + offset === 0 ? 'bottom' : existingStomachCount + offset === 1 ? 'middle' : 'top')
+      const autoDepthPct = add.depth
+        ? depthToPct(add.depth)
+        : clamp(18 + (existingStomachCount + offset) * 30, 12, 88)
       offset++
       const id = `i${next.nextItemId++}`
       if (add.organ === 'stomach') {
@@ -499,11 +505,16 @@ export function applyPatch(
         willingness: will,
         entry: add.entry ?? 'head-first',
         depth: autoDepth,
+        depthPct: autoDepthPct,
         submersion: 20,
         headSubmerged: false,
         lifeState: type === 'Prey' ? 'alert' : 'dead',
         stamina: add.stamina ?? 100,
         breath: 100,
+        arousal: 0,
+        orgasmCount: 0,
+        lastWords: add.speech,
+        swallowedTime: patch.time ?? next.time,
         gear: (add.gear ?? []).map(
           (g): GearItem => ({
             id: `g${next.nextItemId++}`,

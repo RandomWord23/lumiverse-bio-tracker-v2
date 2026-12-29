@@ -3,10 +3,10 @@ import toolsPrompt from '../prompts/protocol-tools.txt'
 import jsonPrompt from '../prompts/protocol-json.txt'
 import organsPrompt from '../prompts/organs.txt'
 import { formatEuCup, formatPenisSummary, switchActiveActor } from '../shared/defaults.ts'
-import { computeBellyTelemetry, computeColonTelemetry } from '../shared/telemetry.ts'
+import { computeBellyTelemetry, computeColonTelemetry, computeMuffleLabel } from '../shared/telemetry.ts'
 import type { BioSettings, BioState, Organ, OrganItem } from '../shared/schema'
 
-function formatItem(item: OrganItem, includeAppearance: boolean): string {
+function formatItem(state: BioState, item: OrganItem, includeAppearance: boolean): string {
   if (item.type === 'Object') {
     const health = Math.round(100 - item.progress)
     return `[${item.id} "${item.name}" Object(${item.material ?? 'plastic'}) ${item.volume.toFixed(1)}L health:${health}%]`
@@ -29,11 +29,15 @@ function formatItem(item: OrganItem, includeAppearance: boolean): string {
 
   const headFlag = item.headSubmerged ? ' head-under' : ''
   const holdFlag = item.hold ? ' HELD' : ''
+  const pinFlag = item.pinnedBy ? ` pinned-under:"${item.pinnedBy}"` : ''
+  const orgasmFlag = item.orgasmCount > 0 ? ` orgasms:${item.orgasmCount}` : ''
+  const muffle = computeMuffleLabel(state, item)
   const parts: string[] = [
     `${item.id} "${item.name}" ${item.volume.toFixed(1)}L ${item.lifeState} ${Math.round(item.progress)}%`,
-    `${item.entry}/${item.depth} submersion:${item.submersion}%${headFlag}${holdFlag}`,
+    `${item.entry} depth:${Math.round(item.depthPct ?? 50)}%${pinFlag} submersion:${item.submersion}%${headFlag}${holdFlag}`,
     `head:${item.zones.head}% torso:${item.zones.torso}% legs:${item.zones.legs}%`,
-    `stamina:${Math.round(item.stamina)}% ${item.willingness}`,
+    `stamina:${Math.round(item.stamina)}% arousal:${Math.round(item.arousal ?? 0)}%${orgasmFlag} ${item.willingness} (${item.morale})`,
+    `voice:${muffle}`,
   ]
 
   const profileBits: string[] = []
@@ -53,7 +57,7 @@ function formatItem(item: OrganItem, includeAppearance: boolean): string {
 function formatOrganList(state: BioState, organ: Organ, includeAppearance: boolean): string {
   const list = state.items.filter((i) => i.organ === organ)
   if (list.length === 0) return 'none'
-  return list.map((i) => formatItem(i, includeAppearance)).join(', ')
+  return list.map((i) => formatItem(state, i, includeAppearance)).join(', ')
 }
 
 /**
@@ -72,7 +76,7 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     `State (${charName}${speciesStr}) | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
   lines.push(
-    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,
+    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}°C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,
   )
   lines.push(
     `Belly: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`,
@@ -85,7 +89,7 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
       : ''
   const colonRemStr =
     state.colonRemains.length > 0
-      ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L`).join(', ')}`
+      ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L${typeof r.transitPct === 'number' ? `@${r.transitPct}%` : ''}`).join(', ')}`
       : ''
   const colonGearStr =
     state.colonGear.length > 0
