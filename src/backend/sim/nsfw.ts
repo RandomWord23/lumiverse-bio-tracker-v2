@@ -1,5 +1,5 @@
 import { clamp, getStomachCapacity } from '../../shared/defaults.ts'
-import { computeBellyTelemetry } from '../../shared/telemetry.ts'
+import { computeBellyTelemetry, computeColonTelemetry } from '../../shared/telemetry.ts'
 import type { BioSettings, BioState, TickEvent } from '../../shared/schema'
 
 /**
@@ -115,10 +115,29 @@ export function runNsfwModules(
 
   // ── 5. Waste / Colon Urgency ──
   if (settings.wasteEngine) {
-    const colonCap = Math.max(2, state.character.weightKg * 0.12)
-    const pct = (state.colonWasteL / colonCap) * 100
-    if (pct >= 100) {
-      events.push({ category: 'digestion', message: 'Colon is overfull (100%+) — urgent need to expel.' })
+    const ct = computeColonTelemetry(state)
+    if (ct.fillPct >= 100) {
+      if (ct.plugged) {
+        events.push({
+          category: 'digestion',
+          message: `Colon overfull (${Math.round(ct.fillPct)}%, ${ct.consistencyLabel}) — plug is trapping pressure inside!`,
+        })
+      } else if (ct.clenching) {
+        events.push({
+          category: 'digestion',
+          message: `Clenching hard to hold back overfull colon (${Math.round(ct.fillPct)}%, ${ct.consistencyLabel}).`,
+        })
+      } else {
+        events.push({
+          category: 'digestion',
+          message: `Colon is overfull (${Math.round(ct.fillPct)}%, ${ct.consistencyLabel}) — desperate need to expel.`,
+        })
+      }
+    } else if (ct.fillPct >= 75) {
+      events.push({
+        category: 'digestion',
+        message: `Colon cramping & urgent (${Math.round(ct.fillPct)}% full, ${ct.consistencyLabel}).`,
+      })
     }
   }
 

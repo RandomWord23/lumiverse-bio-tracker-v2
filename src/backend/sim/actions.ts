@@ -1,4 +1,5 @@
 import { clamp, mixFreshAir } from '../../shared/defaults.ts'
+import { computeColonTelemetry } from '../../shared/telemetry.ts'
 import type { BioState, PatchAction, QueuedAction, TickEvent } from '../../shared/schema'
 
 function runSingleAction(
@@ -106,19 +107,30 @@ function runSingleAction(
   }
 
   if (kind === 'expelColon') {
+    const ct = computeColonTelemetry(state)
+    if (ct.plugged) {
+      events.push({
+        category: 'digestion',
+        message: `Cannot expel — plug is blocking the colon (${ct.totalL.toFixed(1)}L held back)!`,
+      })
+      return
+    }
     const waste = state.colonWasteL
     const remCount = state.colonRemains.length
     const gearCount = state.colonGear.length
+    const consLabel = ct.consistencyLabel.toLowerCase()
     state.colonWasteL = 0
     state.colonRemains = []
     state.colonGear = []
+    state.colonClenching = false
+    state.wasteConsistency = 'normal'
     if (waste > 0.01 || remCount > 0 || gearCount > 0) {
       const extras: string[] = []
-      if (remCount > 0) extras.push(`${remCount} remains`)
-      if (gearCount > 0) extras.push(`${gearCount} item(s)`)
+      if (remCount > 0) extras.push(`${remCount} whole remains`)
+      if (gearCount > 0) extras.push(`${gearCount} intact item(s)`)
       events.push({
         category: 'digestion',
-        message: `Expelled ${waste.toFixed(1)}L waste${extras.length ? ` + ${extras.join(', ')}` : ''}.`,
+        message: `Expelled ${waste.toFixed(1)}L (${consLabel})${extras.length ? ` + ${extras.join(', ')}` : ''} — relieved & lighter.`,
       })
     }
     return

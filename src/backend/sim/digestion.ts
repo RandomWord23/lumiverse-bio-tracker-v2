@@ -385,6 +385,19 @@ export function runGiPipeline(
     const wasteAdded = Number((processed * 0.12).toFixed(2))
     state.colonWasteL = Number((state.colonWasteL + wasteAdded).toFixed(2))
 
+    // Derive waste consistency from active stomach composition
+    if (wasteAdded > 0) {
+      if (hasSpicy || hasAlcohol || state.alcoholBoost > 20) {
+        state.wasteConsistency = 'churning'
+      } else if (hasWater || hasFatty) {
+        state.wasteConsistency = 'soft'
+      } else if (state.items.some((i) => i.organ === 'stomach' && (i.type === 'Prey' || i.type === 'Food'))) {
+        state.wasteConsistency = 'firm'
+      } else if (state.colonWasteL > 0 && state.wasteConsistency === 'normal') {
+        state.wasteConsistency = 'normal'
+      }
+    }
+
     if (settings.nutrientAbsorption && processed > 0) {
       const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1)
       const weightGain = Number((processed * retention).toFixed(3))

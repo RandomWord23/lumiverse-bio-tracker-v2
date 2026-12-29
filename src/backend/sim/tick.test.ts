@@ -10,7 +10,7 @@ import {
   switchActiveActor,
 } from '../../shared/defaults.ts'
 import { resolveSkinPalette } from '../../shared/skin-tones.ts'
-import { computeBellyTelemetry } from '../../shared/telemetry.ts'
+import { computeBellyTelemetry, computeColonTelemetry } from '../../shared/telemetry.ts'
 import { applyPatch } from '../patch.ts'
 import { runTick } from './tick.ts'
 
@@ -230,4 +230,34 @@ test('mixFreshAir computes volume-weighted oxygen dilution', () => {
   mixFreshAir(st, 2)
   assert.equal(st.airL, 6)
   assert.equal(st.oxygenPct, 40) // (4*10 + 2*100) / 6 = 40%
+})
+
+test('wasteEngine tracks colon capacity, urgency tiers, consistency, clenching, and plug-blocked expel', () => {
+  const settings = createDefaultSettings()
+  settings.wasteEngine = true
+  const st = createDefaultState() // 60kg -> 7.2L colon cap
+  st.colonWasteL = 7.5
+  st.wasteConsistency = 'churning'
+  st.colonClenching = true
+
+  const ct = computeColonTelemetry(st)
+  assert.equal(ct.capacityL, 7.2)
+  assert.ok(ct.fillPct >= 100)
+  assert.equal(ct.urgencyLabel, 'Desperate / Overfull')
+  assert.equal(ct.consistencyLabel, 'Soft & Churning')
+
+  // Plug blocks expulsion
+  st.anatomy.plugged = true
+  st.pendingActions = [{ id: 'q1', actor: 'pred', actorName: 'Pred', kind: 'expelColon', label: 'Expel' }]
+  const blocked = runTick(st, null, settings)
+  assert.equal(blocked.state.colonWasteL, 7.5)
+  assert.ok(blocked.events.some((e) => e.message.includes('plug is blocking')))
+
+  // Unplugging allows expulsion and resets clenching/consistency
+  blocked.state.anatomy.plugged = false
+  blocked.state.pendingActions = [{ id: 'q2', actor: 'pred', actorName: 'Pred', kind: 'expelColon', label: 'Expel' }]
+  const expelled = runTick(blocked.state, null, settings)
+  assert.equal(expelled.state.colonWasteL, 0)
+  assert.equal(expelled.state.colonClenching, false)
+  assert.equal(expelled.state.wasteConsistency, 'normal')
 })

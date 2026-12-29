@@ -1,6 +1,6 @@
 import { runTick } from '../../backend/sim/tick.ts'
 import { createDefaultState, getStomachCapacity, parseClock } from '../../shared/defaults.ts'
-import { computeBellyTelemetry } from '../../shared/telemetry.ts'
+import { computeBellyTelemetry, computeColonTelemetry } from '../../shared/telemetry.ts'
 import type { ActivityLevel, BioSettings, BioState, PredActionKind } from '../../shared/schema'
 import { h, progressBar, rangeRow, segmentedControl, switchRow } from '../components'
 import { renderGiFlowGfx, renderStomachGfx, type BellyViewMode, type GiViewMode } from '../gfx'
@@ -212,6 +212,7 @@ export function renderBellyTab(
     )
   }
 
+  const ct = computeColonTelemetry(state)
   lowerCard.append(
     renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram), giView),
     h('div', { className: 'bt2-grid-2' }, [
@@ -222,11 +223,38 @@ export function renderBellyTab(
       ]),
       h('div', { className: 'bt2-stat-tile' }, [
         h('div', { className: 'bt2-stat-label', text: 'Colon (Holding)' }),
-        h('div', { className: 'bt2-stat-value', text: `${state.colonWasteL.toFixed(1)}L` }),
-        h('div', { className: 'bt2-empty', text: colonSub }),
+        h('div', {
+          className: 'bt2-stat-value',
+          text: settings.wasteEngine ? `${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L` : `${state.colonWasteL.toFixed(1)}L`,
+        }),
+        h('div', {
+          className: 'bt2-empty',
+          text: settings.wasteEngine ? `${ct.urgencyLabel} · ${colonSub}` : colonSub,
+        }),
       ]),
     ]),
   )
+
+  if (settings.wasteEngine) {
+    lowerCard.append(
+      progressBar(
+        `Colon Fullness · ${ct.urgencyLabel}`,
+        `${Math.round(ct.fillPct)}%`,
+        ct.fillPct,
+        ct.fillPct >= 100 ? 'crit' : ct.fillPct >= 75 ? 'warn' : ct.fillPct >= 40 ? 'accent' : 'safe',
+      ),
+      h('div', { className: 'bt2-feel-tags' }, [
+        h('span', { className: 'bt2-feel-tag', text: `Consistency: ${ct.consistencyLabel}` }),
+        h('span', { className: 'bt2-feel-tag', text: `Waste: ${ct.wasteL.toFixed(1)}L` }),
+        ...(ct.remainsL > 0 ? [h('span', { className: 'bt2-feel-tag', text: `Whole Bones: ${ct.remainsL.toFixed(1)}L` })] : []),
+        ...(ct.gearL > 0 ? [h('span', { className: 'bt2-feel-tag', text: `Items: ${ct.gearL.toFixed(1)}L` })] : []),
+        ...(ct.plugged ? [h('span', { className: 'bt2-feel-tag crit', text: '🔒 Plugged (expel blocked)' })] : []),
+      ]),
+      switchRow('Hold / Clench', Boolean(state.colonClenching), (checked) =>
+        onSaveState({ ...state, colonClenching: checked }),
+      ),
+    )
+  }
 
   if (state.smallIntestineGear.length > 0) {
     const list = h('div', { className: 'bt2-gear-list' })

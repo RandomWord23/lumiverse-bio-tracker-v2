@@ -3,7 +3,7 @@ import toolsPrompt from '../prompts/protocol-tools.txt'
 import jsonPrompt from '../prompts/protocol-json.txt'
 import organsPrompt from '../prompts/organs.txt'
 import { formatEuCup, formatPenisSummary, switchActiveActor } from '../shared/defaults.ts'
-import { computeBellyTelemetry } from '../shared/telemetry.ts'
+import { computeBellyTelemetry, computeColonTelemetry } from '../shared/telemetry.ts'
 import type { BioSettings, BioState, Organ, OrganItem } from '../shared/schema'
 
 function formatItem(item: OrganItem, includeAppearance: boolean): string {
@@ -91,8 +91,16 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     state.colonGear.length > 0
       ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(', ')}]`
       : ''
+  let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`
+  if (settings.wasteEngine) {
+    const ct = computeColonTelemetry(state)
+    const flags: string[] = []
+    if (ct.clenching) flags.push('CLENCHING')
+    if (ct.plugged) flags.push('PLUGGED')
+    colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(', ')}]` : ''}`
+  }
   lines.push(
-    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | Colon ${state.colonWasteL.toFixed(1)}L waste${colonRemStr}${colonGearStr}`,
+    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`,
   )
 
   const extraOrgans: string[] = []

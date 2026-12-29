@@ -65,6 +65,8 @@ function createDefaultActor(id, role, name = "") {
     colonWasteL: 0,
     colonRemains: [],
     colonGear: [],
+    colonClenching: false,
+    wasteConsistency: "normal",
     wombCapacity: 40,
     ballsCapacity: 30,
     ballsFluidL: 0,
@@ -169,6 +171,8 @@ function extractActorFields(a) {
     colonWasteL: a.colonWasteL,
     colonRemains: a.colonRemains.map((r) => ({ ...r })),
     colonGear: a.colonGear.map((g) => ({ ...g })),
+    colonClenching: Boolean(a.colonClenching),
+    wasteConsistency: a.wasteConsistency ?? "normal",
     wombCapacity: a.wombCapacity,
     ballsCapacity: a.ballsCapacity,
     ballsFluidL: a.ballsFluidL,
@@ -218,6 +222,8 @@ function syncActiveActorToRoster(state) {
       colonWasteL: next.colonWasteL,
       colonRemains: next.colonRemains,
       colonGear: next.colonGear,
+      colonClenching: next.colonClenching,
+      wasteConsistency: next.wasteConsistency,
       wombCapacity: next.wombCapacity,
       ballsCapacity: next.ballsCapacity,
       ballsFluidL: next.ballsFluidL,
@@ -309,6 +315,8 @@ function hydrateState(raw) {
       smallIntestineGear: Array.isArray(a.smallIntestineGear) ? a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [],
       colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
       colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : [],
+      colonClenching: Boolean(a.colonClenching),
+      wasteConsistency: a.wasteConsistency ?? "normal",
       arousal: typeof a.arousal === "number" ? a.arousal : 0,
       sensitivity: typeof a.sensitivity === "number" ? a.sensitivity : 1,
       edgeLock: Boolean(a.edgeLock),
@@ -344,6 +352,8 @@ function hydrateState(raw) {
         colonWasteL: raw.colonWasteL ?? 0,
         colonRemains,
         colonGear,
+        colonClenching: Boolean(raw.colonClenching),
+        wasteConsistency: raw.wasteConsistency ?? "normal",
         wombCapacity: raw.wombCapacity ?? 40,
         ballsCapacity: raw.ballsCapacity ?? 30,
         ballsFluidL: raw.ballsFluidL ?? 0,
@@ -1051,6 +1061,41 @@ function computeBellyTelemetry(state) {
     loudnessLabel
   };
 }
+var CONSISTENCY_LABEL = {
+  firm: "Firm / Heavy",
+  normal: "Normal",
+  soft: "Soft",
+  churning: "Soft & Churning"
+};
+function computeColonTelemetry(state) {
+  const capacityL = Math.max(2, Number((state.character.weightKg * 0.12).toFixed(1)));
+  const wasteL = Math.max(0, Number(state.colonWasteL.toFixed(2)));
+  const remainsL = Number(state.colonRemains.reduce((acc, r) => acc + r.volume, 0).toFixed(2));
+  const gearL = Number(state.colonGear.reduce((acc, g) => acc + g.volume, 0).toFixed(2));
+  const totalL = Number((wasteL + remainsL + gearL).toFixed(2));
+  const fillPct = capacityL > 0 ? Number((totalL / capacityL * 100).toFixed(1)) : 0;
+  let urgencyLabel = "Empty";
+  if (totalL >= 0.05) {
+    if (fillPct >= 100) urgencyLabel = "Desperate / Overfull";
+    else if (fillPct >= 75) urgencyLabel = "Cramping & Urgent";
+    else if (fillPct >= 40) urgencyLabel = "Heavy";
+    else urgencyLabel = "Settled";
+  }
+  const consistency = state.wasteConsistency ?? "normal";
+  return {
+    capacityL,
+    wasteL,
+    remainsL,
+    gearL,
+    totalL,
+    fillPct,
+    urgencyLabel,
+    consistency,
+    consistencyLabel: CONSISTENCY_LABEL[consistency] ?? "Normal",
+    clenching: Boolean(state.colonClenching),
+    plugged: Boolean(state.anatomy?.plugged)
+  };
+}
 
 // src/backend/prompt-builder.ts
 function formatItem(item, includeAppearance) {
@@ -1110,8 +1155,16 @@ function buildCompactPrompt(state, settings) {
   const smallGearStr = state.smallIntestineGear.length > 0 ? ` + transiting: [${state.smallIntestineGear.map((t2) => `${t2.item.name}(${t2.item.integrity}% @${t2.transitPct}%)`).join(", ")}]` : "";
   const colonRemStr = state.colonRemains.length > 0 ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L`).join(", ")}` : "";
   const colonGearStr = state.colonGear.length > 0 ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(", ")}]` : "";
+  let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`;
+  if (settings.wasteEngine) {
+    const ct = computeColonTelemetry(state);
+    const flags = [];
+    if (ct.clenching) flags.push("CLENCHING");
+    if (ct.plugged) flags.push("PLUGGED");
+    colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(", ")}]` : ""}`;
+  }
   lines.push(
-    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | Colon ${state.colonWasteL.toFixed(1)}L waste${colonRemStr}${colonGearStr}`
+    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`
   );
   const extraOrgans = [];
   if (settings.unbirthEngine) {
@@ -1268,19 +1321,30 @@ function runSingleAction(state, kind, targetId, volume, events) {
     return;
   }
   if (kind === "expelColon") {
+    const ct = computeColonTelemetry(state);
+    if (ct.plugged) {
+      events.push({
+        category: "digestion",
+        message: `Cannot expel \u2014 plug is blocking the colon (${ct.totalL.toFixed(1)}L held back)!`
+      });
+      return;
+    }
     const waste = state.colonWasteL;
     const remCount = state.colonRemains.length;
     const gearCount = state.colonGear.length;
+    const consLabel = ct.consistencyLabel.toLowerCase();
     state.colonWasteL = 0;
     state.colonRemains = [];
     state.colonGear = [];
+    state.colonClenching = false;
+    state.wasteConsistency = "normal";
     if (waste > 0.01 || remCount > 0 || gearCount > 0) {
       const extras = [];
-      if (remCount > 0) extras.push(`${remCount} remains`);
-      if (gearCount > 0) extras.push(`${gearCount} item(s)`);
+      if (remCount > 0) extras.push(`${remCount} whole remains`);
+      if (gearCount > 0) extras.push(`${gearCount} intact item(s)`);
       events.push({
         category: "digestion",
-        message: `Expelled ${waste.toFixed(1)}L waste${extras.length ? ` + ${extras.join(", ")}` : ""}.`
+        message: `Expelled ${waste.toFixed(1)}L (${consLabel})${extras.length ? ` + ${extras.join(", ")}` : ""} \u2014 relieved & lighter.`
       });
     }
     return;
@@ -1604,6 +1668,17 @@ function runGiPipeline(state, settings, elapsedHours) {
     state.totalDigestedVol = Number((state.totalDigestedVol + processed).toFixed(2));
     const wasteAdded = Number((processed * 0.12).toFixed(2));
     state.colonWasteL = Number((state.colonWasteL + wasteAdded).toFixed(2));
+    if (wasteAdded > 0) {
+      if (hasSpicy || hasAlcohol || state.alcoholBoost > 20) {
+        state.wasteConsistency = "churning";
+      } else if (hasWater || hasFatty) {
+        state.wasteConsistency = "soft";
+      } else if (state.items.some((i) => i.organ === "stomach" && (i.type === "Prey" || i.type === "Food"))) {
+        state.wasteConsistency = "firm";
+      } else if (state.colonWasteL > 0 && state.wasteConsistency === "normal") {
+        state.wasteConsistency = "normal";
+      }
+    }
     if (settings.nutrientAbsorption && processed > 0) {
       const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1);
       const weightGain = Number((processed * retention).toFixed(3));
@@ -1743,10 +1818,29 @@ function runNsfwModules(state, settings, elapsedHours) {
     }
   }
   if (settings.wasteEngine) {
-    const colonCap = Math.max(2, state.character.weightKg * 0.12);
-    const pct = state.colonWasteL / colonCap * 100;
-    if (pct >= 100) {
-      events.push({ category: "digestion", message: "Colon is overfull (100%+) \u2014 urgent need to expel." });
+    const ct = computeColonTelemetry(state);
+    if (ct.fillPct >= 100) {
+      if (ct.plugged) {
+        events.push({
+          category: "digestion",
+          message: `Colon overfull (${Math.round(ct.fillPct)}%, ${ct.consistencyLabel}) \u2014 plug is trapping pressure inside!`
+        });
+      } else if (ct.clenching) {
+        events.push({
+          category: "digestion",
+          message: `Clenching hard to hold back overfull colon (${Math.round(ct.fillPct)}%, ${ct.consistencyLabel}).`
+        });
+      } else {
+        events.push({
+          category: "digestion",
+          message: `Colon is overfull (${Math.round(ct.fillPct)}%, ${ct.consistencyLabel}) \u2014 desperate need to expel.`
+        });
+      }
+    } else if (ct.fillPct >= 75) {
+      events.push({
+        category: "digestion",
+        message: `Colon cramping & urgent (${Math.round(ct.fillPct)}% full, ${ct.consistencyLabel}).`
+      });
     }
   }
   return events;

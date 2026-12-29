@@ -1,5 +1,5 @@
 import { clamp, getStomachCapacity } from './defaults.ts'
-import type { BellyTelemetry, BioState } from './schema'
+import type { BellyTelemetry, BioState, ColonTelemetry, WasteConsistency } from './schema'
 
 const ACTIVITY_SLOSH: Record<BioState['activity'], number> = {
   resting: 0.65,
@@ -113,5 +113,45 @@ export function computeBellyTelemetry(state: BioState): BellyTelemetry {
     feel,
     loudnessPct,
     loudnessLabel,
+  }
+}
+
+const CONSISTENCY_LABEL: Record<WasteConsistency, string> = {
+  firm: 'Firm / Heavy',
+  normal: 'Normal',
+  soft: 'Soft',
+  churning: 'Soft & Churning',
+}
+
+/** Pure derived telemetry for the colon / lower GI waste engine. */
+export function computeColonTelemetry(state: BioState): ColonTelemetry {
+  const capacityL = Math.max(2, Number((state.character.weightKg * 0.12).toFixed(1)))
+  const wasteL = Math.max(0, Number(state.colonWasteL.toFixed(2)))
+  const remainsL = Number(state.colonRemains.reduce((acc, r) => acc + r.volume, 0).toFixed(2))
+  const gearL = Number(state.colonGear.reduce((acc, g) => acc + g.volume, 0).toFixed(2))
+  const totalL = Number((wasteL + remainsL + gearL).toFixed(2))
+  const fillPct = capacityL > 0 ? Number(((totalL / capacityL) * 100).toFixed(1)) : 0
+
+  let urgencyLabel = 'Empty'
+  if (totalL >= 0.05) {
+    if (fillPct >= 100) urgencyLabel = 'Desperate / Overfull'
+    else if (fillPct >= 75) urgencyLabel = 'Cramping & Urgent'
+    else if (fillPct >= 40) urgencyLabel = 'Heavy'
+    else urgencyLabel = 'Settled'
+  }
+
+  const consistency: WasteConsistency = state.wasteConsistency ?? 'normal'
+  return {
+    capacityL,
+    wasteL,
+    remainsL,
+    gearL,
+    totalL,
+    fillPct,
+    urgencyLabel,
+    consistency,
+    consistencyLabel: CONSISTENCY_LABEL[consistency] ?? 'Normal',
+    clenching: Boolean(state.colonClenching),
+    plugged: Boolean(state.anatomy?.plugged),
   }
 }

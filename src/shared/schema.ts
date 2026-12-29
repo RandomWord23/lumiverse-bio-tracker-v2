@@ -25,6 +25,7 @@ export type StackDepth = 'bottom' | 'middle' | 'top'
 export type LifeState = 'alert' | 'dazed' | 'unconscious' | 'dead'
 export type ConsumableEffect = 'none' | 'alcohol' | 'water' | 'spicy' | 'soothing' | 'fatty' | 'sedative'
 export type ActivityLevel = 'resting' | 'normal' | 'active' | 'strenuous'
+export type WasteConsistency = 'firm' | 'normal' | 'soft' | 'churning'
 export type ProtocolMode = 'auto' | 'tools' | 'json'
 
 export type PredActionKind = 'rub' | 'squeeze' | 'burp' | 'swallowAir' | 'flex' | 'crush' | 'expelColon'
@@ -109,6 +110,8 @@ export interface ActorSlot {
   colonWasteL: number
   colonRemains: ColonRemains[]
   colonGear: GearItem[]
+  colonClenching: boolean
+  wasteConsistency: WasteConsistency
   wombCapacity: number
   ballsCapacity: number
   ballsFluidL: number
@@ -306,6 +309,8 @@ export interface BioState {
   colonWasteL: number
   colonRemains: ColonRemains[]
   colonGear: GearItem[]
+  colonClenching: boolean
+  wasteConsistency: WasteConsistency
 
   // ── Optional Extra Organs & NSFW Modules ──
   wombCapacity: number
@@ -365,6 +370,20 @@ export interface BellyTelemetry {
   feel: string
   loudnessPct: number
   loudnessLabel: string
+}
+
+export interface ColonTelemetry {
+  capacityL: number
+  wasteL: number
+  remainsL: number
+  gearL: number
+  totalL: number
+  fillPct: number
+  urgencyLabel: string
+  consistency: WasteConsistency
+  consistencyLabel: string
+  clenching: boolean
+  plugged: boolean
 }
 
 export interface PatchGearInput {
