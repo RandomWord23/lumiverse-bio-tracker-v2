@@ -92,7 +92,7 @@ export function renderCharacterTab(
       profileCard.append(h('div', { className: 'bt2-info-block' }, infoLines))
     }
 
-    if (isNpc && activeActor) {
+    if (activeActor) {
       profileCard.append(
         switchRow('In current scene (included in prompt & ticks)', activeActor.inScene, (inScene) => {
           onSaveState({

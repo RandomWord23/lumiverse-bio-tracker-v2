@@ -868,6 +868,21 @@ function normalizePatch(raw) {
       hasAnything = true;
     }
   }
+  if (Array.isArray(raw.actors)) {
+    const subPatches = [];
+    for (const entry of raw.actors) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const sub = normalizePatch(entry);
+      if (sub) {
+        delete sub.actors;
+        subPatches.push(sub);
+      }
+    }
+    if (subPatches.length > 0) {
+      patch.actors = subPatches;
+      hasAnything = true;
+    }
+  }
   return hasAnything ? patch : null;
 }
 function applyPatch(base, patch) {
@@ -1027,14 +1042,24 @@ function applyPatch(base, patch) {
   if (next.activeActorId !== originalActorId) {
     next = switchActiveActor(next, originalActorId);
   }
-  return { state: next, newTime: patch.time ?? null, actions: patch.actions ?? [] };
+  const allActions = [...patch.actions ?? []];
+  let finalTime = patch.time ?? null;
+  if (patch.actors?.length) {
+    for (const sub of patch.actors) {
+      const subRes = applyPatch(next, { ...sub, actors: void 0 });
+      next = subRes.state;
+      if (subRes.newTime) finalTime = subRes.newTime;
+      if (subRes.actions.length) allActions.push(...subRes.actions);
+    }
+  }
+  return { state: next, newTime: finalTime, actions: allActions };
 }
 
 // src/prompts/base.txt
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target an NPC (auto-creates the NPC if new; omit for active character)\n- `inScene`: true/false to mark an NPC present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`\n- `suppressing`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, posture?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId?, volume? }]`\n- `suppressing` / `sleeping`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed, end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nInclude only fields that changed this turn. Omit the block entirely if nothing changed.\n';
@@ -2737,12 +2762,32 @@ spindle.registerTool({
     properties: {
       actor: {
         type: "string",
-        description: "Optional character id or name to target (defaults to active character; auto-creates a new NPC if not found)."
+        description: "Optional character id or name to target a single character (defaults to active character; auto-creates a new NPC if not found)."
       },
-      inScene: { type: "boolean", description: "Mark targeted NPC as present in or absent from the current scene." },
+      actors: {
+        type: "array",
+        description: "Batch multiple per-character updates in ONE bio_patch call (use this whenever 2+ predators/NPCs are created or updated in the same turn). Each item accepts actor, inScene, character, activity, suppressing, sleeping, add, update, remove, actions.",
+        items: {
+          type: "object",
+          properties: {
+            actor: { type: "string" },
+            inScene: { type: "boolean" },
+            activity: { type: "string", enum: ["resting", "normal", "active", "strenuous"] },
+            suppressing: { type: "boolean" },
+            sleeping: { type: "boolean" },
+            character: { type: "object" },
+            add: { type: "array", items: { type: "object" } },
+            update: { type: "array", items: { type: "object" } },
+            remove: { type: "array", items: { type: "string" } },
+            actions: { type: "array", items: { type: "object" } }
+          }
+        }
+      },
+      inScene: { type: "boolean", description: "Mark targeted character as present in or absent from the current scene." },
       time: { type: "string", description: "New story clock in HH:MM format." },
       activity: { type: "string", enum: ["resting", "normal", "active", "strenuous"] },
       suppressing: { type: "boolean" },
+      sleeping: { type: "boolean" },
       note: { type: "string" },
       character: {
         type: "object",
@@ -2782,7 +2827,24 @@ spindle.registerTool({
           properties: {
             kind: {
               type: "string",
-              enum: ["rub", "squeeze", "burp", "swallowAir", "flex", "crush", "expelColon", "thrash", "pushUp", "settle"]
+              enum: [
+                "rub",
+                "squeeze",
+                "burp",
+                "swallowAir",
+                "flex",
+                "crush",
+                "expelColon",
+                "thrash",
+                "pushUp",
+                "flip",
+                "pressOut",
+                "massage",
+                "tease",
+                "masturbate",
+                "gaspAir",
+                "settle"
+              ]
             },
             targetId: { type: "string" },
             volume: { type: "number" }
@@ -2820,6 +2882,7 @@ spindle.registerTool({
             },
             willingness: { type: "string", enum: ["eager", "willing", "reluctant", "fighting"] },
             entry: { type: "string", enum: ["head-first", "feet-first"] },
+            posture: { type: "string", enum: ["curled", "inverted", "folded", "crouched", "sprawled", "upright"] },
             depth: { type: "string", enum: ["bottom", "middle", "top"] },
             heightCm: { type: "number" },
             build: { type: "string" },
@@ -2839,6 +2902,7 @@ spindle.registerTool({
             id: { type: "string" },
             willingness: { type: "string", enum: ["eager", "willing", "reluctant", "fighting"] },
             entry: { type: "string", enum: ["head-first", "feet-first"] },
+            posture: { type: "string", enum: ["curled", "inverted", "folded", "crouched", "sprawled", "upright"] },
             depth: { type: "string", enum: ["bottom", "middle", "top"] },
             hold: { type: "boolean" },
             pose: { type: "string" },

@@ -349,3 +349,30 @@ test('6-part body zones wear according to stomach posture heights', () => {
   assert.ok(aya.zones.pelvis < aya.zones.head)
   assert.ok(aya.zones.pelvis < aya.zones.feet)
 })
+
+test('batched bio_patch actors array creates and populates multiple preds in a single call', () => {
+  const base = createDefaultState()
+  const { state: next } = applyPatch(base, {
+    time: '13:00',
+    actors: [
+      {
+        actor: 'Vex',
+        inScene: true,
+        add: [{ organ: 'stomach', name: 'Scout', type: 'Prey', weightKg: 50 }],
+      },
+      {
+        actor: 'Kira',
+        inScene: true,
+        add: [{ organ: 'stomach', name: 'Bard', type: 'Prey', weightKg: 55 }],
+      },
+    ],
+  })
+  const vex = next.actors.find((a) => a.character.name === 'Vex')
+  const kira = next.actors.find((a) => a.character.name === 'Kira')
+  assert.ok(vex)
+  assert.ok(kira)
+  assert.equal(vex.items.length, 1)
+  assert.equal(vex.items[0].name, 'Scout')
+  assert.equal(kira.items.length, 1)
+  assert.equal(kira.items[0].name, 'Bard')
+})

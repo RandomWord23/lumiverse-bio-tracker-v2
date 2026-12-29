@@ -1,12 +1,13 @@
-Update state by calling `bio_patch` AT MOST ONCE per turn — combine ALL changes (`actor`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.
-- `actor`: optional character id or name to target an NPC (auto-creates the NPC if new; omit for active character)
-- `inScene`: true/false to mark an NPC present or off-screen
+Update state by calling `bio_patch` AT MOST ONCE per turn — combine ALL changes (`actor`, `actors`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.
+- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)
+- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` — USE THIS whenever 2+ characters/preds are created or updated in the same turn!
+- `inScene`: true/false to mark a character present or off-screen
 - `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)
 - `time`: new "HH:MM" clock when story time advances
 - `activity`: "resting"|"normal"|"active"|"strenuous"
-- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg≈1L)
-- `update`: changed items `{ id, willingness?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`
+- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg≈1L)
+- `update`: changed items `{ id, willingness?, posture?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`
 - `remove`: item IDs released/regurgitated
-- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"thrash"|"pushUp"|"settle", targetId?, volume? }]`
-- `suppressing`: true/false
+- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId?, volume? }]`
+- `suppressing` / `sleeping`: true/false
 Do NOT emit XML or JSON patch tags in your reply when calling the tool.

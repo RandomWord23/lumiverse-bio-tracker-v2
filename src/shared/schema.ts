@@ -520,7 +520,9 @@ export interface PatchAction {
 export interface BioPatch {
   /** Optional target character id or name (defaults to active character; auto-creates NPC if new). */
   actor?: string
-  /** Optional: mark targeted NPC as in-scene or off-screen. */
+  /** Batch multiple per-character patches inside a SINGLE bio_patch call (great for multi-pred / 3rd-person scenes!). */
+  actors?: BioPatch[]
+  /** Optional: mark targeted character as in-scene or off-screen. */
   inScene?: boolean
   time?: string
   activity?: ActivityLevel

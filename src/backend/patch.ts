@@ -398,6 +398,22 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     }
   }
 
+  if (Array.isArray(raw.actors)) {
+    const subPatches: BioPatch[] = []
+    for (const entry of raw.actors) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+      const sub = normalizePatch(entry as Record<string, unknown>)
+      if (sub) {
+        delete sub.actors // prevent recursive nesting
+        subPatches.push(sub)
+      }
+    }
+    if (subPatches.length > 0) {
+      patch.actors = subPatches
+      hasAnything = true
+    }
+  }
+
   return hasAnything ? patch : null
 }
 
@@ -585,5 +601,17 @@ export function applyPatch(
     next = switchActiveActor(next, originalActorId)
   }
 
-  return { state: next, newTime: patch.time ?? null, actions: patch.actions ?? [] }
+  // Apply batched multi-character patches in a single bio_patch call!
+  const allActions: PatchAction[] = [...(patch.actions ?? [])]
+  let finalTime: string | null = patch.time ?? null
+  if (patch.actors?.length) {
+    for (const sub of patch.actors) {
+      const subRes = applyPatch(next, { ...sub, actors: undefined })
+      next = subRes.state
+      if (subRes.newTime) finalTime = subRes.newTime
+      if (subRes.actions.length) allActions.push(...subRes.actions)
+    }
+  }
+
+  return { state: next, newTime: finalTime, actions: allActions }
 }
