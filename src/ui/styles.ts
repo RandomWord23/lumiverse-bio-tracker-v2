@@ -795,15 +795,54 @@ export const bioStyles = `
   animation: bt2-peri-pulse 3.2s ease-in-out infinite;
 }
 @keyframes bt2-peri-pulse {
-  0%, 100% { opacity: 0.42; }
-  50%      { opacity: 0.88; }
+  0%, 100% { opacity: 0.55; }
+  50%      { opacity: 0.95; }
+}
+.bt2-haustra-wave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bt2-haustra-pulse 3.8s ease-in-out infinite;
+}
+.bt2-haustra-cramp {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bt2-haustra-squeeze 1.8s ease-in-out infinite;
+}
+@keyframes bt2-haustra-pulse {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.035, 0.975); }
+}
+@keyframes bt2-haustra-squeeze {
+  0%, 100% { transform: scale(1); }
+  35%      { transform: scale(0.95, 1.05); }
+  65%      { transform: scale(1.04, 0.96); }
+}
+.bt2-bolus-shift {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bt2-bolus-squish 3.4s ease-in-out infinite;
+}
+@keyframes bt2-bolus-squish {
+  0%, 100% { transform: scale(1) translateY(0); }
+  50%      { transform: scale(0.96, 1.04) translateY(0.8px); }
+}
+.bt2-coil-wave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bt2-coil-breathe 3.6s ease-in-out infinite;
+}
+@keyframes bt2-coil-breathe {
+  0%, 100% { transform: scale(1, 1) translateY(0); }
+  50%      { transform: scale(1.015, 0.985) translateY(1.1px); }
 }
 .bt2-gas-bob {
-  animation: bt2-gas-drift 2.8s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bt2-gas-drift 2.6s ease-in-out infinite alternate;
 }
 @keyframes bt2-gas-drift {
-  0%   { transform: translate(0, 0) scale(0.92); opacity: 0.35; }
-  100% { transform: translate(0, -2.5px) scale(1.1); opacity: 0.72; }
+  0%   { transform: translate(0, 0) scale(0.9); opacity: 0.45; }
+  100% { transform: translate(0, -2.5px) scale(1.12); opacity: 0.85; }
 }
 .bt2-flow-dash {
   animation: bt2-dash-move 1.1s linear infinite;
