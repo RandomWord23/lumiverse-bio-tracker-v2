@@ -4208,218 +4208,256 @@ function buildPosedMannequin(posture, scale, depthShiftY) {
       rb: rb * scale
     });
   };
-  if (p === "folded") {
-    const pelvis2 = [0.02, -0.34, 0.06];
-    const waist2 = [-0.12, -0.14, 0.04];
-    const chest2 = [-0.26, 0.14, 0.06];
-    const head2 = [-0.3, 0.4, 0.12];
-    const hipL = [-0.08, -0.36, 0.14];
-    const hipR = [0.14, -0.34, 0.14];
-    const kneeL = [0.22, 0.08, 0.24];
-    const kneeR = [0.36, 0.04, 0.18];
-    const ankleL = [0.26, 0.44, 0.16];
-    const ankleR = [0.4, 0.4, 0.1];
-    const shL = [-0.34, 0.18, 0.18];
-    const elL = [-0.1, 0.04, 0.28];
-    const hdL = [0.1, 0.22, 0.26];
-    add([-0.1, -0.38, 0.1], [-0.1, -0.38, 0.1], 0.16);
-    add([0.12, -0.38, 0.1], [0.12, -0.38, 0.1], 0.16);
-    add(pelvis2, waist2, 0.17, 0.14);
-    add(waist2, chest2, 0.15, 0.18);
-    add(chest2, head2, 0.07, 0.15);
-    add(head2, [head2[0] + 0.02, head2[1] + 0.04, head2[2] + 0.02], 0.15);
-    add(hipL, kneeL, 0.13, 0.095);
-    add(hipR, kneeR, 0.13, 0.095);
-    add(kneeL, ankleL, 0.09, 0.065);
-    add(kneeR, ankleR, 0.09, 0.065);
-    add(ankleL, [ankleL[0] + 0.04, ankleL[1] + 0.08, ankleL[2] + 0.06], 0.06, 0.05);
-    add(ankleR, [ankleR[0] + 0.04, ankleR[1] + 0.08, ankleR[2] + 0.06], 0.06, 0.05);
-    add(shL, elL, 0.075, 0.06);
-    add(elL, hdL, 0.06, 0.05);
+  const addMirror = (a, b, ra, rb = ra) => {
+    add([-a[0], a[1], a[2]], [-b[0], b[1], b[2]], ra, rb);
+    add([a[0], a[1], a[2]], [b[0], b[1], b[2]], ra, rb);
+  };
+  if (p === "inverted") {
+    const headTop2 = [0, -0.37, 0.09];
+    const chin2 = [0, -0.3, 0.16];
+    const neck2 = [0, -0.23, -0.02];
+    const chest2 = [0, -0.1, -0.08];
+    const waist2 = [0, 0.12, -0.1];
+    const pelvis2 = [0, 0.31, -0.02];
+    add(headTop2, [0, -0.34, 0.06], 0.135, 0.13);
+    add(headTop2, chin2, 0.1, 0.075);
+    add(neck2, chest2, 0.065, 0.135);
+    add(chest2, waist2, 0.145, 0.11);
+    add(waist2, pelvis2, 0.11, 0.145);
+    addMirror([0.11, 0.34, -0.04], [0.1, 0.36, -0.01], 0.115);
+    addMirror([0.14, -0.13, -0.05], [0.14, -0.13, -0.05], 0.082);
+    const hip2 = [0.11, 0.3, 0.04];
+    const knee2 = [0.15, -0.04, 0.34];
+    const ankle2 = [0.1, 0.28, 0.2];
+    const toe2 = [0.1, 0.35, 0.28];
+    addMirror(hip2, knee2, 0.11, 0.082);
+    addMirror(knee2, ankle2, 0.078, 0.052);
+    addMirror(ankle2, toe2, 0.052, 0.042);
+    const sh2 = [0.16, -0.13, -0.02];
+    const el2 = [0.22, 0.05, 0.14];
+    const hand2 = [0.12, 0.02, 0.3];
+    addMirror(sh2, el2, 0.064, 0.052);
+    addMirror(el2, hand2, 0.052, 0.044);
     return parts;
   }
-  if (p === "inverted") {
-    const head2 = [-0.04, -0.4, 0.14];
-    const chest2 = [-0.1, -0.14, 0.06];
-    const waist2 = [-0.12, 0.12, 0.02];
-    const pelvis2 = [-0.02, 0.34, 0.06];
-    const kneeL = [-0.26, 0.28, 0.26];
-    const kneeR = [0.24, 0.26, 0.26];
-    const ankleL = [-0.16, -0.06, 0.28];
-    const ankleR = [0.18, -0.08, 0.28];
-    const elL = [-0.28, -0.22, 0.2];
-    const elR = [0.22, -0.22, 0.2];
-    add(head2, [head2[0], head2[1] - 0.02, head2[2] + 0.02], 0.155);
-    add(head2, chest2, 0.07, 0.17);
-    add(chest2, waist2, 0.17, 0.14);
-    add(waist2, pelvis2, 0.14, 0.18);
-    add([-0.12, 0.38, 0.08], [-0.12, 0.38, 0.08], 0.14);
-    add([0.1, 0.38, 0.08], [0.1, 0.38, 0.08], 0.14);
-    add([-0.12, 0.34, 0.1], kneeL, 0.13, 0.095);
-    add([0.12, 0.34, 0.1], kneeR, 0.13, 0.095);
-    add(kneeL, ankleL, 0.09, 0.065);
-    add(kneeR, ankleR, 0.09, 0.065);
-    add([-0.18, -0.14, 0.12], elL, 0.075, 0.06);
-    add([0.14, -0.14, 0.12], elR, 0.075, 0.06);
-    add(elL, [-0.14, -0.34, 0.24], 0.06, 0.05);
-    add(elR, [0.12, -0.34, 0.24], 0.06, 0.05);
+  if (p === "folded") {
+    const headTop2 = [0, 0.39, 0.04];
+    const chin2 = [0, 0.32, 0.11];
+    const neck2 = [0, 0.27, -0.03];
+    const chest2 = [0, 0.13, -0.08];
+    const waist2 = [0, -0.1, -0.09];
+    const pelvis2 = [0, -0.32, 0.02];
+    add(headTop2, [0, 0.36, 0.02], 0.135, 0.13);
+    add(headTop2, chin2, 0.1, 0.075);
+    add(neck2, chest2, 0.065, 0.135);
+    add(chest2, waist2, 0.145, 0.11);
+    add(waist2, pelvis2, 0.11, 0.145);
+    addMirror([0.12, -0.35, 0.07], [0.12, -0.35, 0.07], 0.125);
+    addMirror([0.14, 0.15, -0.05], [0.14, 0.15, -0.05], 0.08);
+    const hip2 = [0.12, -0.31, 0.1];
+    const knee2 = [0.15, 0.03, 0.31];
+    const ankle2 = [0.13, 0.33, 0.24];
+    const toe2 = [0.14, 0.41, 0.3];
+    addMirror(hip2, knee2, 0.11, 0.082);
+    addMirror(knee2, ankle2, 0.078, 0.052);
+    addMirror(ankle2, toe2, 0.052, 0.042);
+    const sh2 = [0.16, 0.14, -0.02];
+    const el2 = [0.22, 0.02, 0.15];
+    const hand2 = [0.14, 0.14, 0.29];
+    addMirror(sh2, el2, 0.064, 0.052);
+    addMirror(el2, hand2, 0.052, 0.044);
     return parts;
   }
   if (p === "crouched" || p === "upright") {
-    const head2 = [0, 0.42, 0.1];
-    const chest2 = [0, 0.16, 0.04];
-    const waist2 = [0, -0.08, 0.02];
-    const pelvis2 = [0, -0.3, 0.02];
-    const kneeL = [-0.3, -0.02, 0.26];
-    const kneeR = [0.3, -0.02, 0.26];
-    const ankleL = [-0.18, -0.4, 0.16];
-    const ankleR = [0.18, -0.4, 0.16];
-    const elL = [-0.26, 0.14, 0.22];
-    const elR = [0.26, 0.14, 0.22];
-    const handL = [-0.14, 0.24, 0.3];
-    const handR = [0.14, 0.24, 0.3];
-    add(head2, [0, 0.45, 0.12], 0.155);
-    add(head2, chest2, 0.07, 0.17);
-    add(chest2, waist2, 0.17, 0.14);
-    add(waist2, pelvis2, 0.14, 0.18);
-    add([-0.14, -0.3, 0.08], kneeL, 0.13, 0.095);
-    add([0.14, -0.3, 0.08], kneeR, 0.13, 0.095);
-    add(kneeL, ankleL, 0.09, 0.065);
-    add(kneeR, ankleR, 0.09, 0.065);
-    add([-0.18, 0.18, 0.1], elL, 0.075, 0.06);
-    add([0.18, 0.18, 0.1], elR, 0.075, 0.06);
-    add(elL, handL, 0.06, 0.055);
-    add(elR, handR, 0.06, 0.055);
+    const headTop2 = [0, 0.41, 0.07];
+    const chin2 = [0, 0.33, 0.13];
+    const neck2 = [0, 0.26, -0.01];
+    const chest2 = [0, 0.11, -0.05];
+    const waist2 = [0, -0.11, -0.07];
+    const pelvis2 = [0, -0.3, -0.04];
+    add(headTop2, [0, 0.38, 0.04], 0.135, 0.13);
+    add(headTop2, chin2, 0.1, 0.075);
+    add(neck2, chest2, 0.065, 0.135);
+    add(chest2, waist2, 0.145, 0.11);
+    add(waist2, pelvis2, 0.11, 0.145);
+    addMirror([0.11, -0.33, -0.07], [0.11, -0.33, -0.07], 0.115);
+    addMirror([0.15, 0.14, -0.03], [0.15, 0.14, -0.03], 0.082);
+    const hip2 = [0.12, -0.28, 0.02];
+    const knee2 = [0.24, -0.04, 0.32];
+    const ankle2 = [0.14, -0.37, 0.13];
+    const toe2 = [0.16, -0.39, 0.24];
+    addMirror(hip2, knee2, 0.11, 0.082);
+    addMirror(knee2, ankle2, 0.078, 0.052);
+    addMirror(ankle2, toe2, 0.052, 0.042);
+    const sh2 = [0.17, 0.14, -0.01];
+    const el2 = [0.24, 0.09, 0.16];
+    const hand2 = [0.13, 0.2, 0.32];
+    addMirror(sh2, el2, 0.064, 0.052);
+    addMirror(el2, hand2, 0.052, 0.048);
     return parts;
   }
   if (p === "sprawled") {
-    const head2 = [-0.42, 0.1, 0.1];
-    const chest2 = [-0.18, 0.06, 0.06];
-    const waist2 = [0.04, -0.02, 0.06];
-    const pelvis2 = [0.24, -0.08, 0.08];
-    const kneeL = [0.42, 0.2, 0.22];
-    const kneeR = [0.44, -0.26, 0.2];
-    const ankleL = [0.16, 0.34, 0.2];
-    const ankleR = [0.18, -0.38, 0.18];
-    const elL = [-0.2, 0.28, 0.2];
-    const elR = [-0.16, -0.24, 0.2];
-    add(head2, [-0.45, 0.12, 0.12], 0.15);
-    add(head2, chest2, 0.07, 0.165);
-    add(chest2, waist2, 0.165, 0.135);
-    add(waist2, pelvis2, 0.135, 0.175);
-    add(pelvis2, kneeL, 0.125, 0.095);
-    add(pelvis2, kneeR, 0.125, 0.095);
-    add(kneeL, ankleL, 0.09, 0.065);
-    add(kneeR, ankleR, 0.09, 0.065);
-    add([-0.18, 0.14, 0.1], elL, 0.07, 0.06);
-    add([-0.18, -0.06, 0.1], elR, 0.07, 0.06);
+    const headTop2 = [0, 0.4, 0.08];
+    const faceIn = [0, 0.33, 0];
+    const neck2 = [0, 0.27, 0.07];
+    const chest2 = [0, 0.12, 0.17];
+    const waist2 = [0, -0.09, 0.14];
+    const pelvis2 = [0, -0.27, 0.18];
+    add(headTop2, [0, 0.36, 0.11], 0.135, 0.13);
+    add(headTop2, faceIn, 0.095, 0.075);
+    add(neck2, chest2, 0.065, 0.135);
+    add(chest2, waist2, 0.145, 0.11);
+    add(waist2, pelvis2, 0.11, 0.145);
+    addMirror([0.16, 0.15, 0.17], [0.14, 0.08, 0.19], 0.088);
+    addMirror([0.12, -0.3, 0.25], [0.11, -0.26, 0.24], 0.125);
+    const hip2 = [0.12, -0.28, 0.14];
+    const knee2 = [0.21, -0.14, -0.05];
+    const ankle2 = [0.15, -0.39, 0.04];
+    const toe2 = [0.15, -0.43, -0.04];
+    addMirror(hip2, knee2, 0.108, 0.08);
+    addMirror(knee2, ankle2, 0.075, 0.052);
+    addMirror(ankle2, toe2, 0.05, 0.042);
+    const sh2 = [0.17, 0.15, 0.14];
+    const el2 = [0.23, 0, 0.05];
+    const hand2 = [0.16, 0.2, -0.04];
+    addMirror(sh2, el2, 0.064, 0.052);
+    addMirror(el2, hand2, 0.052, 0.044);
     return parts;
   }
-  const head = [-0.08, 0.36, 0.16];
-  const neck = [-0.18, 0.22, 0.08];
-  const chest = [-0.26, 0.08, 0.04];
-  const waist = [-0.28, -0.14, 0.04];
-  const pelvis = [-0.14, -0.34, 0.08];
-  const hipFront = [-0.06, -0.36, 0.16];
-  const hipBack = [-0.14, -0.32, -0.02];
-  const kneeFront = [0.3, 0.06, 0.24];
-  const kneeBack = [0.24, 0.16, 0.04];
-  const ankleFront = [0.12, -0.34, 0.28];
-  const ankleBack = [0.06, -0.3, 0.06];
-  const shoulder = [-0.22, 0.14, 0.18];
-  const elbow = [0.06, -0.06, 0.28];
-  const hand = [0.22, 0.14, 0.28];
-  add(head, [-0.04, 0.4, 0.18], 0.16);
-  add(head, neck, 0.075, 0.085);
-  add(neck, chest, 0.12, 0.18);
-  add(chest, waist, 0.175, 0.145);
-  add(waist, pelvis, 0.145, 0.185);
-  add([-0.18, -0.38, 0.1], [-0.1, -0.4, 0.14], 0.17);
-  add(hipFront, kneeFront, 0.135, 0.1);
-  add(hipBack, kneeBack, 0.13, 0.095);
-  add(kneeFront, ankleFront, 0.095, 0.065);
-  add(kneeBack, ankleBack, 0.09, 0.06);
-  add(ankleFront, [0.18, -0.42, 0.3], 0.06, 0.05);
-  add(shoulder, elbow, 0.08, 0.065);
-  add(elbow, hand, 0.065, 0.055);
+  const headTop = [0, 0.37, 0.09];
+  const chin = [0, 0.29, 0.16];
+  const neck = [0, 0.23, -0.02];
+  const chest = [0, 0.1, -0.08];
+  const waist = [0, -0.12, -0.1];
+  const pelvis = [0, -0.31, -0.02];
+  add(headTop, [0, 0.34, 0.06], 0.135, 0.13);
+  add(headTop, chin, 0.1, 0.075);
+  add(neck, chest, 0.065, 0.135);
+  add(chest, waist, 0.145, 0.11);
+  add(waist, pelvis, 0.11, 0.145);
+  addMirror([0.11, -0.34, -0.04], [0.1, -0.36, -0.01], 0.115);
+  addMirror([0.14, 0.13, -0.05], [0.14, 0.13, -0.05], 0.082);
+  const hip = [0.11, -0.3, 0.04];
+  const knee = [0.15, 0.04, 0.34];
+  const ankle = [0.1, -0.28, 0.2];
+  const toe = [0.1, -0.35, 0.28];
+  addMirror(hip, knee, 0.11, 0.082);
+  addMirror(knee, ankle, 0.078, 0.052);
+  addMirror(ankle, toe, 0.052, 0.042);
+  const sh = [0.16, 0.13, -0.02];
+  const el = [0.22, -0.05, 0.14];
+  const hand = [0.12, -0.02, 0.3];
+  addMirror(sh, el, 0.064, 0.052);
+  addMirror(el, hand, 0.052, 0.044);
   return parts;
 }
 function evalMannequinDist(p, parts) {
   let d = 10;
   for (let i = 0; i < parts.length; i++) {
     const dc = distCapsule(p, parts[i]);
-    d = i === 0 ? dc : smin(d, dc, 0.05);
+    d = i === 0 ? dc : smin(d, dc, 0.032);
   }
   return d;
 }
+function evalMannequinGrad(p, parts) {
+  const e = 8e-3;
+  const dx = evalMannequinDist([p[0] + e, p[1], p[2]], parts) - evalMannequinDist([p[0] - e, p[1], p[2]], parts);
+  const dy = evalMannequinDist([p[0], p[1] + e, p[2]], parts) - evalMannequinDist([p[0], p[1] - e, p[2]], parts);
+  const dz = evalMannequinDist([p[0], p[1], p[2] + e], parts) - evalMannequinDist([p[0], p[1], p[2] - e], parts);
+  return vNorm([dx, dy, dz]);
+}
+function findMannequinHitRadius(origin, dir, parts, skinPad) {
+  const steps = 44;
+  const rMax = 1.25;
+  let rOutside = rMax;
+  let rInside = -1;
+  for (let s = steps; s >= 1; s--) {
+    const r = s / steps * rMax;
+    const pt = [origin[0] + dir[0] * r, origin[1] + dir[1] * r, origin[2] + dir[2] * r];
+    if (evalMannequinDist(pt, parts) <= skinPad) {
+      rInside = r;
+      break;
+    }
+    rOutside = r;
+  }
+  if (rInside < 0) return 0;
+  for (let k = 0; k < 6; k++) {
+    const mid = (rInside + rOutside) * 0.5;
+    const pt = [origin[0] + dir[0] * mid, origin[1] + dir[1] * mid, origin[2] + dir[2] * mid];
+    if (evalMannequinDist(pt, parts) <= skinPad) {
+      rInside = mid;
+    } else {
+      rOutside = mid;
+    }
+  }
+  return rOutside;
+}
 function buildShrinkWrappedBellyMesh(fill, slurry, parts, preyProg) {
-  const segU = 56;
-  const segV = 40;
+  const segU = 64;
+  const segV = 48;
   const cols = segU + 1;
   const rows = segV + 1;
   const vCount = cols * rows;
   const f = clamp(fill, 0, 1.45);
-  const sag = f * (0.12 + slurry * 0.12);
-  const rx = 0.44 + f * 0.24;
-  const ry = 0.46 + f * 0.24;
-  const rz = 0.3 + f * 0.34;
-  const cy = -0.04 - sag * 0.4;
+  const sag = f * (0.1 + slurry * 0.12);
+  const rx = 0.42 + f * 0.22;
+  const ry = 0.46 + f * 0.22;
+  const rzFront = 0.26 + f * 0.36;
+  const rzBack = 0.18 + f * 0.12;
+  const cy = -0.03 - sag * 0.35;
+  const origin = [0, cy, -0.04];
   const hasPrey = parts.length > 0 && preyProg < 0.96;
-  const tightness = hasPrey ? clamp(1 - preyProg * 0.85, 0.1, 1) * clamp(1 - slurry * 0.72, 0.15, 1) : 0;
+  const tightness = hasPrey ? clamp(1 - preyProg * 0.85, 0.12, 1) * clamp(1 - slurry * 0.72, 0.18, 1) : 0;
+  const skinPad = 0.022 + (1 - tightness) * 0.028;
   const verts = new Array(vCount);
-  const baseRadii = new Float32Array(vCount);
-  const wrappedRadii = new Float32Array(vCount);
+  const baseVerts = new Array(vCount);
+  const frontWeights = new Float32Array(vCount);
   for (let iv = 0; iv < rows; iv++) {
     const v = iv / segV;
     const phi = v * Math.PI;
     const sinP = Math.sin(phi);
     const cosP = Math.cos(phi);
-    const topTaper = 1 - 0.16 * clamp((cosP - 0.1) / 0.9, 0, 1);
-    const botFull = 1 + (0.12 + f * 0.08) * clamp((-cosP - 0.05) / 0.85, 0, 1);
+    const topTaper = 1 - 0.15 * clamp((cosP - 0.15) / 0.85, 0, 1);
+    const botFull = 1 + (0.1 + f * 0.08) * clamp((-cosP - 0.05) / 0.85, 0, 1);
     for (let iu = 0; iu < cols; iu++) {
       const u = iu / segU;
       const theta = u * Math.PI * 2;
       const sinT = Math.sin(theta);
       const cosT = Math.cos(theta);
+      const rz = cosT >= 0 ? rzFront : rzBack;
       const bx = sinP * sinT * rx * topTaper * botFull;
       const by = cosP * ry + cy;
-      const bz = sinP * cosT * rz + (0.05 + slurry * 0.06) * f * clamp(-cosP, 0, 1) * Math.max(0, cosT);
+      const droop = (0.04 + slurry * 0.06) * f * clamp(-cosP, 0, 1) * Math.max(0, cosT);
+      const bz = sinP * cosT * rz + droop;
       const idx = iv * cols + iu;
+      baseVerts[idx] = [bx, by, bz];
+      const rel = [bx - origin[0], by - origin[1], bz - origin[2]];
+      const rBase = vLen(rel);
+      const fw = clamp((cosT + 0.35) / 0.85, 0, 1);
+      frontWeights[idx] = fw;
       let px = bx;
       let py = by;
       let pz = bz;
-      const rBase = Math.hypot(bx, by - cy, bz);
-      baseRadii[idx] = rBase;
-      if (tightness > 0.04 && rBase > 1e-4) {
-        const dir = [bx / rBase, (by - cy) / rBase, bz / rBase];
-        let rHit = 0;
-        for (let step = 28; step >= 1; step--) {
-          const rTest = step / 28 * 1.15;
-          const tp = [dir[0] * rTest, cy + dir[1] * rTest, dir[2] * rTest];
-          if (evalMannequinDist(tp, parts) <= 0.025) {
-            rHit = rTest + 0.022;
-            break;
-          }
-        }
-        const frontWeight = clamp((dir[2] + 0.35) / 0.95, 0, 1);
+      if (tightness > 0.04 && rBase > 1e-4 && fw > 0.01) {
+        const dir = [rel[0] / rBase, rel[1] / rBase, rel[2] / rBase];
+        const rHit = findMannequinHitRadius(origin, dir, parts, skinPad);
         if (rHit > 0) {
-          const targetR = rHit > rBase ? rHit : rBase * (1 - 0.24 * tightness) + rHit * (0.24 * tightness);
-          const finalR = rBase + (targetR - rBase) * tightness * frontWeight;
-          px = dir[0] * finalR;
-          py = cy + dir[1] * finalR;
-          pz = dir[2] * finalR;
+          const targetR = rHit > rBase ? rHit : rBase * (1 - 0.18 * tightness) + rHit * (0.18 * tightness);
+          const finalR = rBase + (targetR - rBase) * tightness * fw;
+          px = origin[0] + dir[0] * finalR;
+          py = origin[1] + dir[1] * finalR;
+          pz = origin[2] + dir[2] * finalR;
         } else {
-          const dipR = rBase * (1 - 0.14 * tightness * frontWeight);
-          px = dir[0] * dipR;
-          py = cy + dir[1] * dipR;
-          pz = dir[2] * dipR;
+          const dipR = rBase * (1 - 0.09 * tightness * fw);
+          px = origin[0] + dir[0] * dipR;
+          py = origin[1] + dir[1] * dipR;
+          pz = origin[2] + dir[2] * dipR;
         }
       }
       verts[idx] = [px, py, pz];
-      wrappedRadii[idx] = Math.hypot(px, py - cy, pz);
     }
   }
-  const relaxPasses = hasPrey ? Math.round(3 + (1 - tightness) * 7) : 2;
+  const relaxPasses = hasPrey ? Math.round(7 + (1 - tightness) * 6) : 3;
   const tmp = new Array(vCount);
   for (let pass = 0; pass < relaxPasses; pass++) {
     for (let iv = 0; iv < rows; iv++) {
@@ -4441,25 +4479,34 @@ function buildShrinkWrappedBellyMesh(fill, slurry, parts, preyProg) {
           (a[1] + b[1] + c[1] + d[1]) * 0.25,
           (a[2] + b[2] + c[2] + d[2]) * 0.25
         ];
-        tmp[idx] = [
-          cur[0] + (avg[0] - cur[0]) * 0.45,
-          cur[1] + (avg[1] - cur[1]) * 0.45,
-          cur[2] + (avg[2] - cur[2]) * 0.45
-        ];
+        let nx = cur[0] + (avg[0] - cur[0]) * 0.42;
+        let ny = cur[1] + (avg[1] - cur[1]) * 0.42;
+        let nz = cur[2] + (avg[2] - cur[2]) * 0.42;
+        if (hasPrey && tightness > 0.12 && frontWeights[idx] > 0.15) {
+          const dist = evalMannequinDist([nx, ny, nz], parts);
+          if (dist < skinPad) {
+            const g = evalMannequinGrad([nx, ny, nz], parts);
+            const push = (skinPad - dist) * tightness * frontWeights[idx];
+            nx += g[0] * push;
+            ny += g[1] * push;
+            nz += g[2] * push;
+          }
+        }
+        tmp[idx] = [nx, ny, nz];
       }
     }
     for (let i = 0; i < vCount; i++) verts[i] = tmp[i];
   }
-  const navY = cy - ry * 0.14;
+  const navY = cy - ry * 0.16;
   for (let i = 0; i < vCount; i++) {
     const pt = verts[i];
     if (pt[2] > 0.1) {
-      const nx = pt[0] / 0.026;
-      const ny = (pt[1] - navY) / 0.052;
+      const nx = pt[0] / 0.022;
+      const ny = (pt[1] - navY) / 0.042;
       const r2 = nx * nx + ny * ny;
-      if (r2 < 1.6) {
-        const fall = Math.exp(-r2 * 2.2);
-        pt[2] += f >= 0.88 ? fall * 0.012 : -fall * 0.018;
+      if (r2 < 1.5) {
+        const fall = Math.exp(-r2 * 2.6);
+        pt[2] += f >= 0.9 ? fall * 9e-3 : -fall * 0.013;
       }
     }
   }
@@ -4482,10 +4529,13 @@ function buildShrinkWrappedBellyMesh(fill, slurry, parts, preyProg) {
   const positions = new Float32Array(vCount * 3);
   const normals = new Float32Array(vCount * 3);
   const ao = new Float32Array(vCount);
+  const stretch = new Float32Array(vCount);
   for (let i = 0; i < vCount; i++) {
     positions[i * 3] = verts[i][0];
     positions[i * 3 + 1] = verts[i][1];
     positions[i * 3 + 2] = verts[i][2];
+    const outPush = vLen(vSub(verts[i], origin)) - vLen(vSub(baseVerts[i], origin));
+    stretch[i] = clamp(outPush * 6.5, 0, 1);
   }
   for (let i = 0; i < indices.length; i += 3) {
     const ia = indices[i];
@@ -4526,21 +4576,22 @@ function buildShrinkWrappedBellyMesh(fill, slurry, parts, preyProg) {
         ];
         const lap = vSub(avg, verts[idx]);
         const concavity = Math.max(0, vDot(lap, n));
-        ao[idx] = clamp(1 - concavity * 26, 0.45, 1);
+        ao[idx] = clamp(1 - concavity * 32, 0.56, 1);
       } else {
         ao[idx] = 1;
       }
     }
   }
-  return { positions, normals, ao, indices };
+  return { positions, normals, ao, stretch, indices };
 }
 function buildMannequinMesh(parts) {
   const posList = [];
   const normList = [];
   const aoList = [];
+  const stretchList = [];
   const idxList = [];
-  const segR = 10;
-  const segH = 6;
+  const segR = 14;
+  const segH = 10;
   for (const cap of parts) {
     const baseIdx = posList.length / 3;
     const axis = vSub(cap.b, cap.a);
@@ -4579,7 +4630,8 @@ function buildMannequinMesh(parts) {
         const n = vNorm(vAdd(radDir, vScale(dir, along)));
         posList.push(pt[0], pt[1], pt[2]);
         normList.push(n[0], n[1], n[2]);
-        aoList.push(0.92);
+        aoList.push(0.95);
+        stretchList.push(0);
       }
     }
     const stride = segR + 1;
@@ -4589,7 +4641,7 @@ function buildMannequinMesh(parts) {
         const b = a + 1;
         const c = baseIdx + (ih + 1) * stride + ir;
         const d = c + 1;
-        idxList.push(a, c, b, b, c, d);
+        idxList.push(a, b, c, b, d, c);
       }
     }
   }
@@ -4597,6 +4649,7 @@ function buildMannequinMesh(parts) {
     positions: new Float32Array(posList),
     normals: new Float32Array(normList),
     ao: new Float32Array(aoList),
+    stretch: new Float32Array(stretchList),
     indices: new Uint16Array(idxList)
   };
 }
@@ -4604,6 +4657,7 @@ var MESH_VERT = `
 attribute vec3 aPos;
 attribute vec3 aNorm;
 attribute float aAo;
+attribute float aStretch;
 
 uniform float uYaw;
 uniform float uAspect;
@@ -4614,16 +4668,16 @@ uniform float uStruggle;
 varying vec3 vWorldPos;
 varying vec3 vNorm;
 varying float vAo;
+varying float vStretch;
 
 void main() {
   vec3 p = aPos;
-  // Subtle living breath + tap jiggle + struggle tremor
-  float breath = sin(uTime * 1.9) * 0.012;
-  float jig = uJiggle * sin(uTime * 15.0) * 0.045;
+  float breath = sin(uTime * 1.9) * 0.011;
+  float jig = uJiggle * sin(uTime * 15.0) * 0.042;
   p.z += breath * smoothstep(-0.2, 0.5, p.z);
   p.y -= jig * smoothstep(-0.2, 0.5, p.z);
   if (uStruggle > 0.05) {
-    p += aNorm * sin(uTime * 4.2 + p.y * 8.0 + p.x * 6.0) * 0.008 * uStruggle;
+    p += aNorm * sin(uTime * 4.2 + p.y * 8.0 + p.x * 6.0) * 0.006 * uStruggle;
   }
 
   float c = cos(uYaw), s = sin(uYaw);
@@ -4633,12 +4687,16 @@ void main() {
   vWorldPos = p;
   vNorm = rn;
   vAo = aAo;
+  vStretch = aStretch;
 
-  // Perspective projection
-  float camZ = 2.45;
-  float z = camZ - rp.z;
-  float fov = 1.75;
-  gl_Position = vec4((rp.x * fov) / (z * uAspect), (rp.y * fov) / z, (rp.z / 3.0), 1.0);
+  // Proper WebGL perspective projection: depth = camZ - rp.z (smaller depth -> closer -> smaller NDC z!)
+  float camZ = 2.65;
+  float nearP = 0.5;
+  float farP = 6.0;
+  float fovScale = 1.92;
+  float depth = camZ - rp.z;
+  float clipZ = (depth * (farP + nearP) - 2.0 * farP * nearP) / (farP - nearP);
+  gl_Position = vec4((rp.x * fovScale) / uAspect, rp.y * fovScale, clipZ, depth);
 }
 `;
 var MESH_FRAG = `
@@ -4647,6 +4705,7 @@ precision highp float;
 varying vec3 vWorldPos;
 varying vec3 vNorm;
 varying float vAo;
+varying float vStretch;
 
 uniform vec3 uSkinLight;
 uniform vec3 uSkinMid;
@@ -4655,53 +4714,62 @@ uniform float uFill;
 uniform float uSlurry;
 uniform float uAcid;
 uniform float uTime;
-uniform float uPassMode; // 0 = opaque skin, 1 = X-Ray mannequin, 2 = X-Ray translucent belly + fluid
+uniform float uPassMode; // 0 = opaque skin, 1 = X-Ray mannequin, 2 = X-Ray shell back, 3 = X-Ray shell front
 
 void main() {
   vec3 n = normalize(vNorm);
+  if (uPassMode > 1.5 && uPassMode < 2.5) n = -n; // flip normal for inner shell back-pass
   vec3 v = vec3(0.0, 0.0, 1.0);
-  vec3 lKey = normalize(vec3(-0.45, 0.65, 0.80));
-  vec3 lFill = normalize(vec3(0.65, -0.25, 0.45));
+  vec3 lKey = normalize(vec3(-0.42, 0.65, 0.82));
+  vec3 lFill = normalize(vec3(0.65, -0.22, 0.48));
 
   float diff = clamp(dot(n, lKey), 0.0, 1.0);
   float wrapDiff = clamp((dot(n, lKey) + 0.55) / 1.55, 0.0, 1.0);
-  float fillDiff = clamp((dot(n, lFill) + 0.4) / 1.4, 0.0, 1.0);
-  float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
+  float fillDiff = clamp((dot(n, lFill) + 0.42) / 1.42, 0.0, 1.0);
+  float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.3);
 
   if (uPassMode > 0.5 && uPassMode < 1.5) {
-    // Pass 1: Actual 3D Posed Mannequin inside X-Ray!
-    vec3 mCol = mix(vec3(0.32, 0.24, 0.34), vec3(0.86, 0.72, 0.76), wrapDiff);
-    mCol += vec3(0.95, 0.85, 0.88) * fresnel * 0.25;
-    gl_FragColor = vec4(mCol, 0.94);
+    // Pass 1: Clear 3D Posed Mannequin inside X-Ray!
+    float depthShade = clamp(0.75 + vWorldPos.z * 0.55, 0.5, 1.15);
+    vec3 mBase = mix(vec3(0.28, 0.22, 0.34), vec3(0.90, 0.76, 0.82), wrapDiff);
+    mBase += vec3(0.32, 0.24, 0.38) * fillDiff * 0.35;
+    mBase *= depthShade;
+    mBase += vec3(0.98, 0.88, 0.94) * fresnel * 0.32;
+    gl_FragColor = vec4(mBase, 1.0);
     return;
   }
 
-  // Soft matte-satin human skin shading with valley AO (NO plastic glare!)
-  vec3 skin = mix(uSkinDark, uSkinMid, smoothstep(0.0, 0.56, wrapDiff));
-  skin = mix(skin, uSkinLight, smoothstep(0.42, 1.0, diff) * 0.84);
+  // Soft matte-satin human skin shading with warm valley shadow & peak tension sheen
+  vec3 valleyTint = mix(uSkinDark * vec3(0.88, 0.76, 0.74), vec3(1.0), vAo);
+  vec3 skin = mix(uSkinDark, uSkinMid, smoothstep(0.0, 0.54, wrapDiff));
+  skin = mix(skin, uSkinLight, smoothstep(0.40, 1.0, diff) * 0.84);
   skin += uSkinMid * fillDiff * 0.14;
-  float sss = pow(1.0 - diff, 2.0) * wrapDiff * 0.24;
-  vec3 shaded = skin * vAo + vec3(0.92, 0.34, 0.26) * sss;
+  // Subtle warm taut highlight on stretched peaks over knees/head/butt
+  skin = mix(skin, uSkinLight * 1.05, vStretch * 0.22);
+  float sss = pow(1.0 - diff, 2.0) * wrapDiff * 0.22;
+  vec3 shaded = skin * valleyTint + vec3(0.92, 0.34, 0.26) * sss;
 
-  float spec = pow(clamp(dot(reflect(-lKey, n), v), 0.0, 1.0), 20.0);
-  shaded += vec3(1.0, 0.95, 0.90) * spec * (0.06 + clamp(uFill, 0.0, 1.2) * 0.07);
-  shaded += uSkinLight * fresnel * 0.14;
+  float spec = pow(clamp(dot(reflect(-lKey, n), v), 0.0, 1.0), 22.0);
+  shaded += vec3(1.0, 0.96, 0.92) * spec * (0.05 + clamp(uFill, 0.0, 1.2) * 0.06 + vStretch * 0.06);
+  shaded += uSkinLight * fresnel * 0.12;
 
   if (uFill > 1.0) {
-    shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.3;
+    shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.28;
   }
 
   if (uPassMode > 1.5) {
-    // Pass 2: X-Ray translucent outer belly + sloshing acid/slurry waterline!
-    float wave = sin(vWorldPos.x * 10.0 + uTime * 3.0) * 0.018 + cos(vWorldPos.z * 8.0 - uTime * 2.2) * 0.014;
-    float liqY = mix(-0.55, 0.45, clamp(uAcid * 0.42 + clamp(uFill, 0.0, 1.1) * 0.5, 0.12, 0.92)) + wave;
-    vec3 acidCol = mix(vec3(0.18, 0.84, 0.54), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
+    // Pass 2 (inner wall) & Pass 3 (outer shell) for translucent X-Ray + sloshing fluid
+    float wave = sin(vWorldPos.x * 10.0 + uTime * 3.0) * 0.016 + cos(vWorldPos.z * 8.0 - uTime * 2.2) * 0.012;
+    float liqY = mix(-0.52, 0.44, clamp(uAcid * 0.42 + clamp(uFill, 0.0, 1.1) * 0.48, 0.12, 0.90)) + wave;
+    vec3 acidCol = mix(vec3(0.16, 0.84, 0.56), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
+    bool isBack = uPassMode < 2.5;
     if (vWorldPos.y < liqY) {
       float surf = exp(-abs(vWorldPos.y - liqY) * 28.0);
-      vec3 liq = mix(acidCol, shaded, fresnel * 0.45) + vec3(0.65, 0.96, 0.80) * surf * 0.4;
-      gl_FragColor = vec4(liq, 0.54 + fresnel * 0.28);
+      vec3 liq = mix(acidCol, shaded, fresnel * 0.35) + vec3(0.68, 0.98, 0.84) * surf * 0.42;
+      gl_FragColor = vec4(liq, isBack ? 0.22 : (0.36 + fresnel * 0.30));
     } else {
-      gl_FragColor = vec4(shaded, 0.16 + fresnel * 0.52);
+      vec3 rimCol = mix(shaded, uSkinLight, 0.35);
+      gl_FragColor = vec4(rimCol, isBack ? 0.08 : (0.10 + fresnel * 0.52));
     }
     return;
   }
@@ -4730,17 +4798,20 @@ function uploadMesh(gl, data) {
   const posBuf = gl.createBuffer();
   const normBuf = gl.createBuffer();
   const aoBuf = gl.createBuffer();
+  const stretchBuf = gl.createBuffer();
   const idxBuf = gl.createBuffer();
-  if (!posBuf || !normBuf || !aoBuf || !idxBuf) return null;
+  if (!posBuf || !normBuf || !aoBuf || !stretchBuf || !idxBuf) return null;
   gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
   gl.bufferData(gl.ARRAY_BUFFER, data.positions, gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
   gl.bufferData(gl.ARRAY_BUFFER, data.normals, gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, aoBuf);
   gl.bufferData(gl.ARRAY_BUFFER, data.ao, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, stretchBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, data.stretch, gl.STATIC_DRAW);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW);
-  return { posBuf, normBuf, aoBuf, idxBuf, count: data.indices.length };
+  return { posBuf, normBuf, aoBuf, stretchBuf, idxBuf, count: data.indices.length };
 }
 var savedYaw = 0;
 var lastMode = "front";
@@ -4773,6 +4844,7 @@ function renderWebglBelly(state, t, mode) {
   const aPos = gl.getAttribLocation(prog, "aPos");
   const aNorm = gl.getAttribLocation(prog, "aNorm");
   const aAo = gl.getAttribLocation(prog, "aAo");
+  const aStretch = gl.getAttribLocation(prog, "aStretch");
   const u = (name) => gl.getUniformLocation(prog, name);
   const locYaw = u("uYaw");
   const locAspect = u("uAspect");
@@ -4792,7 +4864,7 @@ function renderWebglBelly(state, t, mode) {
   const preyProg = primary ? clamp(primary.progress / 100, 0, 1) : 1;
   const struggle = !primary || primary.lifeState === "dead" || primary.sleeping || primary.hold ? 0 : clamp(0.25 + primary.struggleRate / 18, 0.2, 1);
   const depthShiftY = primary ? ((primary.depthPct ?? 50) - 50) / 220 : 0;
-  const mannequinScale = clamp(0.92 + fillFrac * 0.34, 0.85, 1.32);
+  const mannequinScale = clamp(0.92 + fillFrac * 0.34, 0.86, 1.32);
   const mannequinParts = primary && t.solidL >= 0.5 ? buildPosedMannequin(primary.posture, mannequinScale, depthShiftY) : [];
   const bellyMeshData = buildShrinkWrappedBellyMesh(fillFrac, t.slurryRatio, mannequinParts, preyProg);
   const bellyGl = uploadMesh(gl, bellyMeshData);
@@ -4825,7 +4897,7 @@ function renderWebglBelly(state, t, mode) {
     const dx = e.clientX - lastX;
     if (Math.abs(dx) > 3) moved = true;
     lastX = e.clientX;
-    targetYaw = clamp(targetYaw + dx * 0.012, -1.55, 1.55);
+    targetYaw = clamp(targetYaw + dx * 0.012, -1.65, 1.65);
     curYaw = targetYaw;
     savedYaw = curYaw;
   });
@@ -4929,6 +5001,11 @@ function renderWebglBelly(state, t, mode) {
     gl.bindBuffer(gl.ARRAY_BUFFER, m.aoBuf);
     gl.enableVertexAttribArray(aAo);
     gl.vertexAttribPointer(aAo, 1, gl.FLOAT, false, 0, 0);
+    if (aStretch >= 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.stretchBuf);
+      gl.enableVertexAttribArray(aStretch);
+      gl.vertexAttribPointer(aStretch, 1, gl.FLOAT, false, 0, 0);
+    }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.idxBuf);
     gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
   };
@@ -4948,8 +5025,8 @@ function renderWebglBelly(state, t, mode) {
     gl.clearColor(0.055, 0.06, 0.088, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
     gl.enable(gl.CULL_FACE);
-    gl.cullFace(gl.BACK);
     gl.uniform1f(locYaw, curYaw);
     gl.uniform1f(locAspect, canvas.width / Math.max(1, canvas.height));
     gl.uniform1f(locTime, sec);
@@ -4965,19 +5042,25 @@ function renderWebglBelly(state, t, mode) {
       if (mannequinGl) {
         gl.disable(gl.BLEND);
         gl.depthMask(true);
+        gl.cullFace(gl.BACK);
         gl.uniform1f(locPass, 1);
         drawMesh(mannequinGl);
       }
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
+      gl.cullFace(gl.FRONT);
       gl.uniform1f(locPass, 2);
+      drawMesh(bellyGl);
+      gl.cullFace(gl.BACK);
+      gl.uniform1f(locPass, 3);
       drawMesh(bellyGl);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     } else {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
+      gl.cullFace(gl.BACK);
       gl.uniform1f(locPass, 0);
       drawMesh(bellyGl);
     }
