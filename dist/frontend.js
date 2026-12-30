@@ -4179,23 +4179,21 @@ varying vec2 vUv;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uYaw;
-uniform float uFill;       // 0.0 .. 1.4+
+uniform float uFill;       // 0.0 .. 1.45
 uniform float uSlurry;     // 0.0 .. 1.0
 uniform float uAcid;       // 0.0 .. 1.0
 uniform float uO2;         // 0.0 .. 1.0
 uniform float uStruggle;   // 0.0 .. 1.0
 uniform float uJiggle;     // damped spring impulse
 uniform float uXray;       // 0.0 or 1.0
-uniform float uBulgeStr;   // 0.0 .. 1.0 (fades as prey softens/liquefies)
+uniform float uHasPrey;    // 0.0 or 1.0
+uniform float uPreyProg;   // 0.0 .. 1.0
+uniform float uPosture;    // 0=curled, 1=inverted, 2=folded, 3=crouched/upright, 4=sprawled
+uniform float uDepthY;     // -0.25 .. +0.25
 
 uniform vec3 uSkinLight;
 uniform vec3 uSkinMid;
 uniform vec3 uSkinDark;
-
-// Up to 3 dynamic prey bulge lobes in belly-local space: (x, y, z, radius)
-uniform vec4 uLobe0;
-uniform vec4 uLobe1;
-uniform vec4 uLobe2;
 
 mat2 rot2(float a) {
   float c = cos(a), s = sin(a);
@@ -4211,134 +4209,216 @@ float smax(float a, float b, float k) {
   return -smin(-a, -b, k);
 }
 
+float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {
+  vec3 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+  return length(pa - ba * h) - r;
+}
+
 float sdEllipsoid(vec3 p, vec3 r) {
   float k0 = length(p / r);
   float k1 = length(p / (r * r));
   return k0 * (k0 - 1.0) / max(k1, 1e-4);
 }
 
-// Returns vec2(dist, bulgeMask)
-vec2 mapBody(vec3 p) {
-  // Subtle living breath + tap jiggle
-  float breath = sin(uTime * 1.9) * 0.012;
-  float jig = uJiggle * sin(uTime * 14.0) * 0.045;
-  p.y -= jig * smoothstep(-0.3, 0.5, p.z);
-
-  // 1. Sculpted anatomical torso (ribcage -> waist taper -> hip flare)
-  float yNorm = clamp((p.y + 0.85) / 1.7, 0.0, 1.0);
-  // Hourglass waist around y = +0.18, hip flare around y = -0.45, ribs around y = +0.62
-  float waistPinch = 1.0 - 0.17 * exp(-pow((p.y - 0.22) * 2.5, 2.0));
-  float hipFlare = 1.0 + 0.22 * exp(-pow((p.y + 0.48) * 2.1, 2.0));
-  float ribFlare = 1.0 + 0.12 * exp(-pow((p.y - 0.68) * 2.2, 2.0));
-  float torsoRx = 0.54 * waistPinch * hipFlare * ribFlare;
-  float torsoRz = 0.34 * (1.0 + 0.08 * exp(-pow((p.y + 0.42) * 2.0, 2.0)));
-
-  vec3 tp = p;
-  tp.z += 0.05 * sin(p.y * 2.4); // gentle natural lumbar curve
-  float dTorso = sdEllipsoid(tp - vec3(0.0, 0.0, -0.08), vec3(torsoRx, 1.08, torsoRz));
-
-  // Softly blend slight hip/pelvis lower fullness
-  float dHips = sdEllipsoid(p - vec3(0.0, -0.58, -0.06), vec3(0.60, 0.42, 0.36));
-  dTorso = smin(dTorso, dHips, 0.22);
-
-  // 2. Dynamic Belly Dome (scales, widens, and sags smoothly with uFill + uSlurry)
+// Heavy, gravity-weighted teardrop belly SDF (no awkward floating bowling-pin torso!)
+float mapBellyBase(vec3 p, out vec3 bCenter, out vec3 bRad) {
   float f = clamp(uFill, 0.0, 1.45);
-  float sag = f * (0.14 + uSlurry * 0.13);
-  float bellyRx = 0.28 + f * 0.32;
-  float bellyRy = 0.26 + f * 0.29;
-  float bellyRz = 0.12 + f * 0.46 + breath;
-  vec3 bellyCenter = vec3(0.0, -0.10 - sag, 0.14 + f * 0.22);
+  float breath = sin(uTime * 1.85) * 0.01;
+  float jig = uJiggle * sin(uTime * 13.5) * 0.04;
+  p.y -= jig * smoothstep(-0.35, 0.55, p.z);
 
-  // Slight gravity droop toward bottom of dome when full
-  vec3 bp = p - bellyCenter;
-  bp.y += (0.04 + uSlurry * 0.06) * f * smoothstep(0.0, bellyRz, bp.z);
-  float dBelly = sdEllipsoid(bp, vec3(bellyRx, bellyRy, bellyRz));
+  float sag = f * (0.14 + uSlurry * 0.14);
+  bCenter = vec3(0.0, -0.06 - sag * 0.55, 0.04 + f * 0.12);
+  bRad = vec3(0.46 + f * 0.24, 0.50 + f * 0.24, 0.30 + f * 0.36 + breath);
 
-  // Smooth blend belly onto front torso (when f==0, belly barely exists)
-  float blendK = mix(0.24, 0.16, clamp(f, 0.0, 1.0));
-  float d = (f < 0.03) ? dTorso : smin(dTorso, dBelly, blendK);
+  vec3 bp = p - bCenter;
+  // Teardrop gravity shaping: narrower where it meets the upper ribs, heavier & fuller at the bottom
+  float topTaper = 1.0 - 0.34 * smoothstep(0.08, bRad.y * 0.95, bp.y);
+  float botHeavy = 1.0 + (0.16 + f * 0.12) * smoothstep(0.15, -bRad.y * 0.75, bp.y);
+  vec3 shaped = bp;
+  shaped.x /= (topTaper * botHeavy);
+  // Subtle lower overhang sag forward/downward when full
+  shaped.z -= (0.06 + uSlurry * 0.07) * f * smoothstep(0.15, -bRad.y * 0.65, bp.y);
 
-  // 3. Dynamic 3D Prey Outlines pushing outward from underneath the belly skin!
-  float bulgeMask = 0.0;
-  if (uBulgeStr > 0.02 && f > 0.05) {
-    float motion = uStruggle * 0.055;
-    vec3 l0 = bellyCenter + uLobe0.xyz * vec3(bellyRx, bellyRy, bellyRz)
-              + vec3(sin(uTime * 2.7) * motion, cos(uTime * 2.1) * motion, sin(uTime * 3.3) * motion * 0.7);
-    vec3 l1 = bellyCenter + uLobe1.xyz * vec3(bellyRx, bellyRy, bellyRz)
-              + vec3(cos(uTime * 3.1) * motion, sin(uTime * 2.5) * motion, cos(uTime * 2.9) * motion * 0.7);
-    vec3 l2 = bellyCenter + uLobe2.xyz * vec3(bellyRx, bellyRy, bellyRz)
-              + vec3(sin(uTime * 2.2 + 1.5) * motion, cos(uTime * 2.9 + 1.0) * motion, sin(uTime * 2.4) * motion * 0.6);
+  float dBelly = sdEllipsoid(shaped, bRad);
 
-    float rScale = (0.75 + 0.35 * clamp(f, 0.0, 1.2)) * uBulgeStr;
-    float dl0 = length(p - l0) - uLobe0.w * rScale;
-    float dl1 = length(p - l1) - uLobe1.w * rScale;
-    float dl2 = length(p - l2) - uLobe2.w * rScale;
-
-    // Tighter smooth union = sharper limb/head impression; softer as slurry rises
-    float lobeK = mix(0.11, 0.22, uSlurry);
-    float dLobes = smin(dl0, smin(dl1, dl2, 0.14), 0.14);
-    float dBefore = d;
-    d = smin(d, dLobes, lobeK);
-    bulgeMask = clamp((dBefore - d) * 14.0, 0.0, 1.0);
-  }
-
-  // 4. Anatomical Navel Dimple (stretches wider & shallower as belly fills)
-  float navY = bellyCenter.y - 0.04 - f * 0.03;
-  float navZ = bellyCenter.z + bellyRz * (0.94 - f * 0.04);
-  vec3 np = p - vec3(0.0, navY, navZ);
-  float navDepth = mix(0.045, 0.018, clamp(f / 1.1, 0.0, 1.0));
-  float dNavel = sdEllipsoid(np, vec3(0.032 + f * 0.012, 0.048 - f * 0.01, navDepth));
-  d = smax(d, -dNavel, 0.025);
-
-  return vec2(d, bulgeMask);
+  // Subtle soft back-waist / lower-hip grounding behind the belly so side rotation feels anchored
+  float dAnchor = sdEllipsoid(p - vec3(0.0, 0.04, -0.34), vec3(0.50, 0.76, 0.30));
+  return smin(dBelly, dAnchor, 0.20);
 }
 
-// Inner stomach cavity SDF for X-Ray mode
-float mapCavity(vec3 p) {
-  float f = clamp(uFill, 0.08, 1.45);
-  float sag = f * (0.14 + uSlurry * 0.13);
-  vec3 c = vec3(0.0, -0.10 - sag, 0.12 + f * 0.20);
-  vec3 r = vec3(0.22 + f * 0.26, 0.21 + f * 0.24, 0.10 + f * 0.36);
-  return sdEllipsoid(p - c, r);
+// Articulated 3D capsule-skeleton prey SDF positioned from real stomach posture!
+float mapPreyBody(vec3 p, vec3 bCenter, vec3 bRad) {
+  // Normalize into belly-local coordinates (-1 .. +1)
+  vec3 q = (p - bCenter) / max(bRad, vec3(0.15));
+  q.y -= uDepthY;
+
+  // Subtle living squirming / shifting motion
+  float m = uStruggle * 0.06;
+  q.x += sin(uTime * 2.1 + q.y * 2.2) * m;
+  q.y += cos(uTime * 1.7 + q.x * 1.8) * m * 0.8;
+
+  float d = 10.0;
+  float torsoD = 10.0;
+
+  if (uPosture < 0.5) {
+    // 0: CURLED / FETAL \u2014 sweeping curved back on left, head tucked high, long thigh & shin pressing front-right!
+    float dHead  = length(q - vec3(-0.14, 0.44, 0.56)) - 0.25;
+    float dBack  = sdCapsule(q, vec3(-0.26, 0.32, 0.46), vec3(-0.34, -0.38, 0.44), 0.24);
+    float dButt  = sdEllipsoid(q - vec3(-0.12, -0.52, 0.48), vec3(0.32, 0.24, 0.24));
+    float dThigh = sdCapsule(q, vec3(0.04, -0.44, 0.52), vec3(0.46, 0.14, 0.62), 0.20);
+    float dShin  = sdCapsule(q, vec3(0.46, 0.14, 0.62), vec3(0.14, -0.42, 0.68), 0.15);
+    float dArm   = sdCapsule(q, vec3(-0.10, 0.24, 0.64), vec3(0.28, -0.02, 0.72), 0.12);
+    torsoD = dBack;
+    d = smin(dHead, dBack, 0.10);
+    d = smin(d, dButt, 0.12);
+    d = smin(d, dThigh, 0.08);
+    d = smin(d, dShin, 0.06);
+    d = smin(d, dArm, 0.06);
+  } else if (uPosture < 1.5) {
+    // 1: INVERTED / HEAD-DOWN \u2014 head dome pressing low, curved torso, two long legs angling up-left & up-right
+    float dHead   = length(q - vec3(0.02, -0.54, 0.56)) - 0.25;
+    float dTorso  = sdCapsule(q, vec3(0.0, -0.30, 0.50), vec3(0.04, 0.24, 0.52), 0.25);
+    float dLegL   = sdCapsule(q, vec3(-0.12, 0.18, 0.54), vec3(-0.46, 0.56, 0.62), 0.17);
+    float dLegR   = sdCapsule(q, vec3(0.16, 0.18, 0.54), vec3(0.44, 0.54, 0.62), 0.17);
+    float dFootL  = length(q - vec3(-0.48, 0.60, 0.68)) - 0.13;
+    float dFootR  = length(q - vec3(0.46, 0.58, 0.68)) - 0.13;
+    torsoD = dTorso;
+    d = smin(dHead, dTorso, 0.10);
+    d = smin(d, dLegL, 0.08);
+    d = smin(d, dLegR, 0.08);
+    d = smin(d, dFootL, 0.05);
+    d = smin(d, dFootR, 0.05);
+  } else if (uPosture < 2.5) {
+    // 2: FOLDED / JACKKNIFED \u2014 twin-lobe butt pressing heavy at bottom, torso+head up-left, long legs up-right!
+    float dButtL = length(q - vec3(-0.20, -0.52, 0.58)) - 0.26;
+    float dButtR = length(q - vec3(0.20, -0.52, 0.58)) - 0.26;
+    float dTorso = sdCapsule(q, vec3(-0.16, -0.36, 0.54), vec3(-0.44, 0.30, 0.60), 0.22);
+    float dHead  = length(q - vec3(-0.42, 0.52, 0.62)) - 0.23;
+    float dLegs  = sdCapsule(q, vec3(0.16, -0.38, 0.56), vec3(0.46, 0.42, 0.64), 0.20);
+    float dFeet  = length(q - vec3(0.48, 0.52, 0.68)) - 0.14;
+    torsoD = dTorso;
+    d = smin(dButtL, dButtR, 0.06);
+    d = smin(d, dTorso, 0.10);
+    d = smin(d, dHead, 0.08);
+    d = smin(d, dLegs, 0.08);
+    d = smin(d, dFeet, 0.05);
+  } else if (uPosture < 3.5) {
+    // 3: CROUCHED / UPRIGHT \u2014 head dome pressing high-center, wide angled knees/thighs pressing left & right flanks
+    float dHead  = length(q - vec3(0.02, 0.54, 0.58)) - 0.25;
+    float dTorso = sdCapsule(q, vec3(0.0, 0.32, 0.50), vec3(0.0, -0.26, 0.48), 0.24);
+    float dKneeL = sdCapsule(q, vec3(-0.18, -0.30, 0.54), vec3(-0.50, 0.08, 0.64), 0.19);
+    float dKneeR = sdCapsule(q, vec3(0.18, -0.30, 0.54), vec3(0.50, 0.08, 0.64), 0.19);
+    float dShinL = sdCapsule(q, vec3(-0.50, 0.08, 0.64), vec3(-0.24, -0.54, 0.64), 0.14);
+    float dShinR = sdCapsule(q, vec3(0.50, 0.08, 0.64), vec3(0.24, -0.54, 0.64), 0.14);
+    torsoD = dTorso;
+    d = smin(dHead, dTorso, 0.10);
+    d = smin(d, dKneeL, 0.08);
+    d = smin(d, dKneeR, 0.08);
+    d = smin(d, dShinL, 0.06);
+    d = smin(d, dShinR, 0.06);
+  } else {
+    // 4: SPRAWLED / HORIZONTAL \u2014 head pressing left flank, torso across center, angled knees/feet pressing right flank
+    float dHead  = length(q - vec3(-0.56, 0.12, 0.56)) - 0.24;
+    float dTorso = sdCapsule(q, vec3(-0.34, 0.06, 0.54), vec3(0.18, -0.06, 0.56), 0.23);
+    float dLegA  = sdCapsule(q, vec3(0.18, -0.06, 0.56), vec3(0.56, 0.24, 0.62), 0.18);
+    float dLegB  = sdCapsule(q, vec3(0.18, -0.14, 0.54), vec3(0.54, -0.36, 0.60), 0.17);
+    torsoD = dTorso;
+    d = smin(dHead, dTorso, 0.10);
+    d = smin(d, dLegA, 0.08);
+    d = smin(d, dLegB, 0.08);
+  }
+
+  // Late-stage digestion (62..95%): subtle skeletal ribcage ridges along torso before melting away!
+  if (uPreyProg > 0.62 && uPreyProg < 0.96) {
+    float ribFade = smoothstep(0.62, 0.76, uPreyProg) * smoothstep(0.96, 0.86, uPreyProg);
+    float ribWave = sin(q.y * 34.0) * 0.018 * ribFade * smoothstep(0.35, 0.0, abs(torsoD));
+    d += ribWave;
+  }
+
+  // Scale distance back into world units
+  return d * min(bRad.x, min(bRad.y, bRad.z));
+}
+
+// Returns vec3(dist, bulgeHighlight, valleyCrease)
+vec3 mapScene(vec3 p) {
+  vec3 bCenter, bRad;
+  float dBelly = mapBellyBase(p, bCenter, bRad);
+  float d = dBelly;
+  float bulgeMask = 0.0;
+  float valleyMask = 0.0;
+
+  // Blend articulated prey capsules into the belly skin!
+  float outlineVis = uHasPrey * clamp(1.0 - uPreyProg * 0.92, 0.0, 1.0) * clamp(1.0 - uSlurry * 0.72, 0.15, 1.0);
+  if (outlineVis > 0.04 && uFill > 0.05) {
+    float dPrey = mapPreyBody(p, bCenter, bRad);
+    // Shrink prey slightly deeper as it softens so outlines naturally melt into a smooth dome
+    float pushOffset = mix(0.055, -0.025, outlineVis);
+    float dPreyAdj = dPrey + pushOffset;
+    // Tight smin when fresh -> distinct diagonal thigh/head/butt ridges; wider smin as slurry rises!
+    float wrapK = mix(0.16, 0.052, outlineVis);
+    d = smin(dBelly, dPreyAdj, wrapK);
+    bulgeMask = clamp((dBelly - d) * 16.0, 0.0, 1.0);
+    // Detect stretched valleys right alongside limb ridges for realistic soft crease shadows
+    valleyMask = clamp(exp(-abs(dBelly - dPreyAdj) * 18.0) * outlineVis, 0.0, 1.0);
+  }
+
+  // Anatomical vertical stretched navel (dimple when <85%, gently pops outward like Ref #1 & #8 when >90%!)
+  float f = clamp(uFill, 0.0, 1.45);
+  float navY = bCenter.y - bRad.y * 0.16;
+  float navZ = bCenter.z + bRad.z * 0.97;
+  vec3 np = p - vec3(0.0, navY, navZ);
+  if (f < 0.88) {
+    float dNav = sdEllipsoid(np, vec3(0.022 + f * 0.01, 0.058 + f * 0.02, 0.042));
+    d = smax(d, -dNav, 0.018);
+  } else {
+    // Stretched vertical crease + slightly popped-out navel button
+    float dSlit = sdEllipsoid(np, vec3(0.016, 0.075, 0.026));
+    float dOutie = sdEllipsoid(np - vec3(0.0, 0.0, 0.008), vec3(0.028, 0.036, 0.022));
+    d = smax(d, -dSlit, 0.014);
+    d = smin(d, dOutie, 0.016);
+  }
+
+  return vec3(d, bulgeMask, valleyMask);
 }
 
 vec3 calcNormal(vec3 p) {
-  vec2 e = vec2(0.0025, -0.0025);
+  vec2 e = vec2(0.0022, -0.0022);
   return normalize(
-    e.xyy * mapBody(p + e.xyy).x +
-    e.yyx * mapBody(p + e.yyx).x +
-    e.yxy * mapBody(p + e.yxy).x +
-    e.xxx * mapBody(p + e.xxx).x
+    e.xyy * mapScene(p + e.xyy).x +
+    e.yyx * mapScene(p + e.yyx).x +
+    e.yxy * mapScene(p + e.yxy).x +
+    e.xxx * mapScene(p + e.xxx).x
   );
 }
 
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
 
-  // Camera orbit around Y axis via uYaw (framed comfortably even when overstuffed)
-  vec3 ro = vec3(0.0, -0.06, 2.78);
-  vec3 rd = normalize(vec3(uv, -1.65));
+  // Orbit camera smoothly around the belly
+  vec3 ro = vec3(0.0, -0.06, 2.52);
+  vec3 rd = normalize(vec3(uv, -1.78));
   mat2 ry = rot2(uYaw);
   ro.xz = ry * ro.xz;
   rd.xz = ry * rd.xz;
 
-  // Soft dark glass card background
-  vec3 bg = mix(vec3(0.075, 0.082, 0.115), vec3(0.045, 0.05, 0.072), length(uv) * 1.15);
+  vec3 bg = mix(vec3(0.072, 0.078, 0.11), vec3(0.042, 0.046, 0.068), length(uv) * 1.15);
 
-  // Raymarch outer body
+  // Raymarch outer belly skin
   float t = 0.0;
   float hit = 0.0;
-  float bulgeMask = 0.0;
-  for (int i = 0; i < 64; i++) {
+  vec3 hitRes = vec3(0.0);
+  for (int i = 0; i < 72; i++) {
     vec3 p = ro + rd * t;
-    vec2 res = mapBody(p);
-    if (res.x < 0.0025) {
+    vec3 res = mapScene(p);
+    if (res.x < 0.002) {
       hit = 1.0;
-      bulgeMask = res.y;
+      hitRes = res;
       break;
     }
     if (t > 4.2) break;
-    t += res.x * 0.85;
+    t += res.x * 0.82;
   }
 
   vec3 col = bg;
@@ -4347,88 +4427,99 @@ void main() {
     vec3 n = calcNormal(p);
     vec3 v = -rd;
 
-    // Soft top-bottom vignette mask so torso fades naturally into the card instead of hard cutoffs
-    float vFade = smoothstep(0.92, 0.56, abs(p.y));
+    // Soft top/back fade so the belly sits naturally in the card with no hard mannequin cutoffs
+    float vFade = smoothstep(0.92, 0.58, abs(p.y)) * smoothstep(-0.62, -0.24, p.z);
 
-    vec3 lKey = normalize(vec3(-0.48, 0.68, 0.78));
-    vec3 lRim = normalize(vec3(0.72, 0.18, -0.45));
+    vec3 lKey = normalize(vec3(-0.42, 0.64, 0.82));
+    vec3 lFill = normalize(vec3(0.68, -0.18, 0.45));
 
     float diff = clamp(dot(n, lKey), 0.0, 1.0);
-    float wrapDiff = clamp((dot(n, lKey) + 0.42) / 1.42, 0.0, 1.0);
-    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.6);
-    float specPow = mix(18.0, 44.0, clamp(uFill, 0.0, 1.0));
-    float spec = pow(clamp(dot(reflect(-lKey, n), v), 0.0, 1.0), specPow);
-    float rim = pow(clamp(dot(n, lRim), 0.0, 1.0), 2.0) * 0.28;
+    float wrapDiff = clamp((dot(n, lKey) + 0.55) / 1.55, 0.0, 1.0);
+    float fillDiff = clamp((dot(n, lFill) + 0.4) / 1.4, 0.0, 1.0);
+    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
 
-    // 2-step soft ambient occlusion (darkens navel & waist creases nicely)
-    float ao = clamp(0.45 + 0.55 * (mapBody(p + n * 0.06).x / 0.06), 0.25, 1.0);
+    // 3-step soft ambient occlusion \u2014 makes limb valleys & navel creases pop with real anatomical depth!
+    float ao1 = clamp(mapScene(p + n * 0.035).x / 0.035, 0.0, 1.0);
+    float ao2 = clamp(mapScene(p + n * 0.09).x / 0.09, 0.0, 1.0);
+    float ao = clamp(0.38 + 0.34 * ao1 + 0.28 * ao2, 0.25, 1.0);
+    ao *= (1.0 - hitRes.z * 0.22); // deepen soft valley shadows between stretched limbs
 
-    // Subsurface skin shading + stretch flush + taut highlight on prey bulges
-    vec3 skinBase = mix(uSkinDark, uSkinMid, smoothstep(0.0, 0.55, wrapDiff));
-    skinBase = mix(skinBase, uSkinLight, smoothstep(0.5, 1.0, diff));
+    // Soft matte-satin human skin shading (NO harsh plastic/latex glare!)
+    vec3 skin = mix(uSkinDark, uSkinMid, smoothstep(0.0, 0.58, wrapDiff));
+    skin = mix(skin, uSkinLight, smoothstep(0.45, 1.0, diff) * 0.82);
+    skin += uSkinMid * fillDiff * 0.14;
 
-    // Warm reddish subsurface scatter + stretched bulge flush
-    float sss = pow(1.0 - clamp(dot(n, lKey), 0.0, 1.0), 2.0) * wrapDiff * 0.22;
-    vec3 flushCol = vec3(0.86, 0.24, 0.34);
-    float stretchAmt = clamp((uFill - 0.55) * 0.55 + bulgeMask * 0.32, 0.0, 0.45);
-    vec3 shaded = skinBase * ao + vec3(0.95, 0.32, 0.24) * sss;
-    shaded = mix(shaded, flushCol, stretchAmt * 0.35);
-    // Glossy taut skin sheen (stronger on stretched belly & prey outline peaks!)
-    shaded += vec3(1.0, 0.94, 0.90) * spec * (0.18 + clamp(uFill, 0.0, 1.2) * 0.2 + bulgeMask * 0.22);
-    shaded += uSkinLight * rim;
+    // Warm reddish subsurface scattering + gentle stretch flush
+    float sss = pow(1.0 - diff, 2.0) * wrapDiff * 0.24;
+    vec3 flushCol = vec3(0.84, 0.28, 0.36);
+    float stretchAmt = clamp((uFill - 0.5) * 0.42 + hitRes.y * 0.28, 0.0, 0.38);
+    vec3 shaded = skin * ao + vec3(0.92, 0.34, 0.26) * sss;
+    shaded = mix(shaded, flushCol, stretchAmt * 0.3);
+
+    // Soft broad satin sheen (never blinding plastic blobs!)
+    float spec = pow(clamp(dot(reflect(-lKey, n), v), 0.0, 1.0), 22.0);
+    shaded += vec3(1.0, 0.94, 0.90) * spec * (0.07 + clamp(uFill, 0.0, 1.2) * 0.08 + hitRes.y * 0.10);
+    shaded += uSkinLight * fresnel * 0.14;
 
     if (uXray > 0.5) {
-      // Translucent 3D outer shell + raymarch inner stomach liquid cavity
-      vec3 shellCol = mix(bg, shaded, 0.16 + fresnel * 0.58);
+      // Conforming X-Ray: translucent outer belly skin over the REAL inset teardrop cavity + shadowed 3D prey!
+      vec3 shellCol = mix(bg, shaded, 0.14 + fresnel * 0.54);
 
-      float tc = t + 0.04;
-      float cHit = 0.0;
-      for (int j = 0; j < 44; j++) {
-        vec3 pc = ro + rd * tc;
-        float dc = mapCavity(pc);
-        if (dc < 0.004) {
-          cHit = 1.0;
-          break;
-        }
-        if (tc > 4.0) break;
-        tc += max(0.012, dc * 0.85);
-      }
+      vec3 bCenter, bRad;
+      mapBellyBase(p, bCenter, bRad);
+      float cavBot = bCenter.y - bRad.y * 0.92;
+      float cavTop = bCenter.y + bRad.y * 0.86;
+      float liqFrac = clamp(uAcid * 0.40 + clamp(uFill, 0.0, 1.1) * 0.52, 0.14, 0.94);
 
-      if (cHit > 0.5) {
-        vec3 pc = ro + rd * tc;
-        float f = clamp(uFill, 0.08, 1.45);
-        float sag = f * (0.14 + uSlurry * 0.13);
-        float cavBot = -0.10 - sag - (0.21 + f * 0.24);
-        float cavTop = -0.10 - sag + (0.21 + f * 0.24);
-        float liqFrac = clamp(uAcid * 0.42 + clamp(uFill, 0.0, 1.1) * 0.52, 0.12, 0.94);
-        float wave = sin(pc.x * 9.0 + uTime * 3.0) * 0.018 + cos(pc.z * 8.0 - uTime * 2.4) * 0.012;
+      // Step through the interior of the REAL belly shape
+      vec3 acidCol = mix(vec3(0.18, 0.82, 0.52), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
+      vec3 airCol = mix(vec3(0.42, 0.48, 0.55), vec3(0.24, 0.66, 0.90), uO2);
+
+      float innerT = t + 0.05;
+      float preyShadow = 0.0;
+      float liqAccum = 0.0;
+      float airAccum = 0.0;
+      float surfGlow = 0.0;
+
+      for (int j = 0; j < 26; j++) {
+        vec3 pi = ro + rd * innerT;
+        vec3 bc2, br2;
+        float dCav = mapBellyBase(pi, bc2, br2) + 0.045;
+        if (dCav > 0.02) break; // exited far side of belly cavity
+
+        float wave = sin(pi.x * 10.0 + uTime * 3.0) * 0.016 + cos(pi.z * 9.0 - uTime * 2.3) * 0.012;
         float liqY = mix(cavBot, cavTop, liqFrac) + wave;
 
-        // Acid green -> warm golden-amber slurry color shift
-        vec3 acidCol = mix(vec3(0.18, 0.82, 0.52), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
-        vec3 airCol = mix(vec3(0.45, 0.50, 0.56), vec3(0.24, 0.68, 0.92), uO2);
-
-        if (pc.y < liqY) {
-          float depthGlow = smoothstep(cavBot, liqY, pc.y);
-          vec3 liqShaded = acidCol * (0.55 + 0.55 * depthGlow);
-          // Subtle glowing meniscus line right at fluid surface
-          float surf = exp(-abs(pc.y - liqY) * 34.0);
-          liqShaded += vec3(0.65, 0.95, 0.78) * surf * 0.45;
-          // Shadowed prey hint inside the liquid
-          liqShaded *= (1.0 - bulgeMask * 0.35);
-          shellCol = mix(shellCol, liqShaded, 0.78);
+        if (pi.y < liqY) {
+          liqAccum += 0.055;
+          surfGlow = max(surfGlow, exp(-abs(pi.y - liqY) * 32.0));
         } else {
-          shellCol = mix(shellCol, airCol * 0.55, 0.36);
+          airAccum += 0.022;
         }
+
+        if (uHasPrey > 0.5 && uPreyProg < 0.96) {
+          float dp = mapPreyBody(pi, bc2, br2);
+          if (dp < 0.03) {
+            preyShadow = max(preyShadow, clamp((0.03 - dp) * 18.0, 0.0, 0.85));
+          }
+        }
+        innerT += 0.042;
       }
-      // Overfull critical rim glow
+
+      vec3 innerCol = bg;
+      innerCol = mix(innerCol, airCol * 0.55, clamp(airAccum, 0.0, 0.48));
+      innerCol = mix(innerCol, acidCol * 0.85 + vec3(0.6, 0.95, 0.78) * surfGlow * 0.35, clamp(liqAccum, 0.0, 0.84));
+      // Shadowed 3D articulated prey silhouette suspended inside the cavity!
+      innerCol = mix(innerCol, vec3(0.14, 0.09, 0.12), preyShadow * 0.72);
+
+      shellCol = mix(innerCol, shellCol, clamp(0.24 + fresnel * 0.65, 0.0, 0.92));
       if (uFill > 1.0) {
-        shellCol += vec3(0.95, 0.25, 0.38) * fresnel * 0.45;
+        shellCol += vec3(0.95, 0.25, 0.38) * fresnel * 0.42;
       }
       col = mix(bg, shellCol, vFade);
     } else {
       if (uFill > 1.0) {
-        shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.32;
+        shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.28;
       }
       col = mix(bg, shaded, vFade);
     }
@@ -4454,77 +4545,25 @@ function compileShader(gl, type, src) {
   }
   return sh;
 }
-function computePreyLobes(state, t) {
+function postureToCode(posture) {
+  if (posture === "inverted") return 1;
+  if (posture === "folded") return 2;
+  if (posture === "crouched" || posture === "upright") return 3;
+  if (posture === "sprawled") return 4;
+  return 0;
+}
+function getPreyUniforms(state, t) {
   const stomachPrey = state.items.filter((i) => i.organ === "stomach" && i.type === "Prey");
   if (stomachPrey.length === 0 || t.solidL < 0.5) {
-    return {
-      lobes: [
-        [0, 0, 0, 0],
-        [0, 0, 0, 0],
-        [0, 0, 0, 0]
-      ],
-      strength: 0,
-      struggle: 0
-    };
+    return { hasPrey: 0, prog: 1, postureCode: 0, depthY: 0, struggle: 0 };
   }
   const primary = stomachPrey[0];
-  const softness = clamp(1 - primary.progress / 100, 0.12, 1) * clamp(1 - t.slurryRatio * 0.65, 0.25, 1);
-  const pressingOut = (primary.doing ?? "").toLowerCase().includes("press");
-  const strength = clamp(softness * (pressingOut ? 1.25 : 0.92), 0.15, 1.15);
-  const struggle = primary.lifeState === "dead" || primary.sleeping || primary.hold ? 0.08 : clamp(0.35 + primary.struggleRate / 18, 0.25, 1);
-  const yShift = ((primary.depthPct ?? 50) - 50) / 140;
-  const posture = primary.posture ?? "curled";
-  if (posture === "inverted") {
-    return {
-      lobes: [
-        [0.05, -0.45 + yShift, 0.78, 0.19],
-        [-0.36, 0.48 + yShift, 0.72, 0.13],
-        [0.34, 0.52 + yShift, 0.7, 0.13]
-      ],
-      strength,
-      struggle
-    };
-  }
-  if (posture === "folded") {
-    return {
-      lobes: [
-        [0, -0.48 + yShift, 0.72, 0.2],
-        [-0.38, 0.42 + yShift, 0.76, 0.17],
-        [0.42, 0.44 + yShift, 0.74, 0.14]
-      ],
-      strength,
-      struggle
-    };
-  }
-  if (posture === "sprawled") {
-    return {
-      lobes: [
-        [-0.64, 0.08 + yShift, 0.62, 0.18],
-        [0.58, -0.05 + yShift, 0.64, 0.16],
-        [0.12, 0.22 + yShift, 0.82, 0.14]
-      ],
-      strength,
-      struggle
-    };
-  }
-  if (posture === "crouched" || posture === "upright") {
-    return {
-      lobes: [
-        [0.04, 0.44 + yShift, 0.8, 0.18],
-        [-0.36, -0.24 + yShift, 0.74, 0.15],
-        [0.38, -0.22 + yShift, 0.74, 0.15]
-      ],
-      strength,
-      struggle
-    };
-  }
+  const struggle = primary.lifeState === "dead" || primary.sleeping || primary.hold ? 0.06 : clamp(0.32 + primary.struggleRate / 18, 0.2, 1);
   return {
-    lobes: [
-      [-0.24, 0.24 + yShift, 0.8, 0.19],
-      [0.34, -0.18 + yShift, 0.78, 0.16],
-      [0.14, 0.36 + yShift, 0.82, pressingOut ? 0.14 : 0.1]
-    ],
-    strength,
+    hasPrey: 1,
+    prog: clamp(primary.progress / 100, 0, 1),
+    postureCode: postureToCode(primary.posture),
+    depthY: ((primary.depthPct ?? 50) - 50) / 190,
     struggle
   };
 }
@@ -4573,18 +4612,18 @@ function renderWebglBelly(state, t, mode) {
   const locStruggle = u("uStruggle");
   const locJiggle = u("uJiggle");
   const locXray = u("uXray");
-  const locBulgeStr = u("uBulgeStr");
+  const locHasPrey = u("uHasPrey");
+  const locPreyProg = u("uPreyProg");
+  const locPosture = u("uPosture");
+  const locDepthY = u("uDepthY");
   const locSkinL = u("uSkinLight");
   const locSkinM = u("uSkinMid");
   const locSkinD = u("uSkinDark");
-  const locL0 = u("uLobe0");
-  const locL1 = u("uLobe1");
-  const locL2 = u("uLobe2");
   const palette = resolveSkinPalette(state.character.skinTone ?? "light", state.character.skinCustomHex);
   const skinL = hexToRgb01(palette[0]);
   const skinM = hexToRgb01(palette[1]);
   const skinD = hexToRgb01(palette[3]);
-  const { lobes, strength, struggle } = computePreyLobes(state, t);
+  const preyU = getPreyUniforms(state, t);
   let targetYaw = savedYaw;
   if (mode !== lastMode) {
     if (mode === "front") targetYaw = 0;
@@ -4616,9 +4655,7 @@ function renderWebglBelly(state, t, mode) {
     if (!dragging) return;
     dragging = false;
     canvas.style.cursor = "grab";
-    if (!moved) {
-      jiggle = 1;
-    }
+    if (!moved) jiggle = 1;
   };
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
@@ -4632,12 +4669,7 @@ function renderWebglBelly(state, t, mode) {
   fsBtn.className = "bt2-btn icon";
   fsBtn.textContent = "\u26F6";
   fsBtn.title = "Fullscreen 3D View";
-  fsBtn.style.position = "absolute";
-  fsBtn.style.top = "8px";
-  fsBtn.style.right = "8px";
-  fsBtn.style.zIndex = "2";
-  fsBtn.style.background = "rgba(12, 14, 22, 0.72)";
-  fsBtn.style.backdropFilter = "blur(6px)";
+  fsBtn.style.cssText = "position:absolute;top:8px;right:8px;z-index:2;background:rgba(12,14,22,0.72);backdrop-filter:blur(6px);";
   let isFullscreen = false;
   let fsOverlay = null;
   let curMode = mode;
@@ -4729,16 +4761,16 @@ function renderWebglBelly(state, t, mode) {
     gl.uniform1f(locSlurry, clamp(t.slurryRatio, 0, 1));
     gl.uniform1f(locAcid, clamp(state.acid / 100, 0, 1));
     gl.uniform1f(locO2, clamp(state.oxygenPct / 100, 0, 1));
-    gl.uniform1f(locStruggle, struggle);
+    gl.uniform1f(locStruggle, preyU.struggle);
     gl.uniform1f(locJiggle, jiggle);
     gl.uniform1f(locXray, curMode === "xray" ? 1 : 0);
-    gl.uniform1f(locBulgeStr, strength);
+    gl.uniform1f(locHasPrey, preyU.hasPrey);
+    gl.uniform1f(locPreyProg, preyU.prog);
+    gl.uniform1f(locPosture, preyU.postureCode);
+    gl.uniform1f(locDepthY, preyU.depthY);
     gl.uniform3f(locSkinL, skinL[0], skinL[1], skinL[2]);
     gl.uniform3f(locSkinM, skinM[0], skinM[1], skinM[2]);
     gl.uniform3f(locSkinD, skinD[0], skinD[1], skinD[2]);
-    gl.uniform4f(locL0, lobes[0][0], lobes[0][1], lobes[0][2], lobes[0][3]);
-    gl.uniform4f(locL1, lobes[1][0], lobes[1][1], lobes[1][2], lobes[1][3]);
-    gl.uniform4f(locL2, lobes[2][0], lobes[2][1], lobes[2][2], lobes[2][3]);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     rafId = requestAnimationFrame(frame);
   };
