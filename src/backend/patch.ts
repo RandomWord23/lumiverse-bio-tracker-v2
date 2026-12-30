@@ -10,30 +10,37 @@ import {
 } from '../shared/defaults.ts'
 import type {
   ActivityLevel,
+  AnatomyState,
   BioPatch,
   BioState,
   BodyType,
   BustShape,
   ConsumableEffect,
+  EggShell,
   EntryOrientation,
   GearItem,
   GearMaterial,
   GearZone,
   GrowthProfile,
   ItemType,
+  MouthViewState,
   Organ,
   PatchAction,
   PatchAddItem,
+  PatchBodyInput,
   PatchGearInput,
   PatchUpdateItem,
   PenisCut,
   PenisState,
   PenisType,
   PreyPosture,
+  PussyViewState,
+  ShaftViewAngle,
   SkinTonePreset,
   StackDepth,
   VentAttitude,
   Willingness,
+  WombViewState,
 } from '../shared/schema'
 
 const VALID_ORGANS: ReadonlySet<string> = new Set(['stomach', 'womb', 'balls'])
@@ -86,6 +93,10 @@ const VALID_ACTIONS: ReadonlySet<string> = new Set([
   'crush',
   'expelColon',
   'passChamber',
+  'secreteNectar',
+  'constrictPod',
+  'formAirBubble',
+  'constrictCoils',
   'thrash',
   'pushUp',
   'settle',
@@ -201,6 +212,84 @@ export function extractJsonPatches(content: string): {
   return { patches, cleanedContent }
 }
 
+function addMinutesToClock(clock: string, minutes: number): string {
+  const cur = parseClock(clock) ?? 12
+  const totalMins = Math.round(cur * 60 + clamp(minutes, 1, 1440)) % 1440
+  const hh = Math.floor(totalMins / 60)
+  const mm = totalMins % 60
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+}
+
+const VALID_PUSSY: ReadonlySet<string> = new Set(['calm', 'aroused', 'soaked', 'creampied'])
+const VALID_WOMB: ReadonlySet<string> = new Set(['empty', 'ovulating', 'entering', 'flooding', 'bloated'])
+const VALID_MOUTH: ReadonlySet<string> = new Set(['closed', 'parted', 'tongue-out', 'wide-open', 'cum-filled'])
+const VALID_SHAFT: ReadonlySet<string> = new Set(['up', 'down', 'side'])
+const VALID_EGG_SHELL: ReadonlySet<string> = new Set(['soft-gel', 'leathery', 'hard'])
+
+function normalizeBodyInput(raw: Record<string, unknown>): PatchBodyInput | undefined {
+  const src =
+    raw.body && typeof raw.body === 'object' && !Array.isArray(raw.body)
+      ? (raw.body as Record<string, unknown>)
+      : {}
+  const out: PatchBodyInput = {}
+  const ar = parseNum(src.arousal ?? raw.arousal)
+  if (ar !== null) out.arousal = clamp(Math.round(ar), 0, 100)
+  if (typeof (src.edgeLock ?? raw.edgeLock) === 'boolean') out.edgeLock = Boolean(src.edgeLock ?? raw.edgeLock)
+  if (typeof (src.pregnant ?? raw.pregnant) === 'boolean') out.pregnant = Boolean(src.pregnant ?? raw.pregnant)
+  const pc = parseNum(src.pregCount ?? raw.pregCount)
+  if (pc !== null) out.pregCount = Math.max(1, Math.min(20, Math.round(pc)))
+  const pp = parseNum(src.pregProgress ?? raw.pregProgress)
+  if (pp !== null) out.pregProgress = clamp(pp, 0, 100)
+  const ig = parseNum(src.inflateGasL ?? raw.inflateGasL)
+  if (ig !== null) out.inflateGasL = clamp(ig, 0, 200)
+  const il = parseNum(src.inflateLiquidL ?? raw.inflateLiquidL)
+  if (il !== null) out.inflateLiquidL = clamp(il, 0, 200)
+
+  const rawEggs = src.eggs !== undefined ? src.eggs : raw.eggs
+  if (rawEggs === null) {
+    out.eggs = null
+  } else if (rawEggs && typeof rawEggs === 'object' && !Array.isArray(rawEggs)) {
+    const e = rawEggs as Record<string, unknown>
+    const count = parseNum(e.count)
+    const unitVolumeL = parseNum(e.unitVolumeL)
+    const incubatingPct = parseNum(e.incubatingPct)
+    const shellRaw = typeof e.shell === 'string' ? e.shell.trim().toLowerCase() : ''
+    out.eggs = {
+      ...(count !== null ? { count: Math.max(0, Math.round(count)) } : {}),
+      ...(unitVolumeL !== null ? { unitVolumeL: clamp(unitVolumeL, 0.05, 20) } : {}),
+      ...(incubatingPct !== null ? { incubatingPct: clamp(incubatingPct, 0, 100) } : {}),
+      ...(VALID_EGG_SHELL.has(shellRaw) ? { shell: shellRaw as EggShell } : {}),
+    }
+  }
+
+  const rawAnat =
+    (src.anatomy && typeof src.anatomy === 'object' && !Array.isArray(src.anatomy)
+      ? (src.anatomy as Record<string, unknown>)
+      : raw.anatomy && typeof raw.anatomy === 'object' && !Array.isArray(raw.anatomy)
+        ? (raw.anatomy as Record<string, unknown>)
+        : {}) as Record<string, unknown>
+  const anat: Partial<AnatomyState> = {}
+  const pluggedVal = rawAnat.plugged ?? src.plugged ?? raw.plugged
+  if (typeof pluggedVal === 'boolean') anat.plugged = pluggedVal
+  if (typeof rawAnat.bustFlush === 'boolean') anat.bustFlush = rawAnat.bustFlush
+  if (typeof rawAnat.bustMilk === 'boolean') anat.bustMilk = rawAnat.bustMilk
+  if (typeof rawAnat.assSpread === 'boolean') anat.assSpread = rawAnat.assSpread
+  if (typeof rawAnat.assSlapped === 'boolean') anat.assSlapped = rawAnat.assSlapped
+  if (typeof rawAnat.assSlick === 'boolean') anat.assSlick = rawAnat.assSlick
+  if (typeof rawAnat.assCream === 'boolean') anat.assCream = rawAnat.assCream
+  const ps = typeof rawAnat.pussyState === 'string' ? rawAnat.pussyState.trim().toLowerCase() : ''
+  if (VALID_PUSSY.has(ps)) anat.pussyState = ps as PussyViewState
+  const ws = typeof rawAnat.wombState === 'string' ? rawAnat.wombState.trim().toLowerCase() : ''
+  if (VALID_WOMB.has(ws)) anat.wombState = ws as WombViewState
+  const ms = typeof rawAnat.mouthState === 'string' ? rawAnat.mouthState.trim().toLowerCase() : ''
+  if (VALID_MOUTH.has(ms)) anat.mouthState = ms as MouthViewState
+  const sa = typeof rawAnat.shaftAngle === 'string' ? rawAnat.shaftAngle.trim().toLowerCase() : ''
+  if (VALID_SHAFT.has(sa)) anat.shaftAngle = sa as ShaftViewAngle
+  if (Object.keys(anat).length > 0) out.anatomy = anat
+
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
   const patch: BioPatch = {}
   let hasAnything = false
@@ -221,6 +310,12 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     hasAnything = true
   }
 
+  const advMins = parseNum(raw.advanceMinutes)
+  if (advMins !== null && advMins > 0) {
+    patch.advanceMinutes = clamp(advMins, 1, 1440)
+    hasAnything = true
+  }
+
   if (typeof raw.activity === 'string' && VALID_ACTIVITY.has(raw.activity)) {
     patch.activity = raw.activity as ActivityLevel
     hasAnything = true
@@ -233,6 +328,17 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
 
   if (typeof raw.sleeping === 'boolean') {
     patch.sleeping = raw.sleeping
+    hasAnything = true
+  }
+
+  if (typeof raw.colonClenching === 'boolean') {
+    patch.colonClenching = raw.colonClenching
+    hasAnything = true
+  }
+
+  const body = normalizeBodyInput(raw)
+  if (body) {
+    patch.body = body
     hasAnything = true
   }
 
@@ -384,7 +490,7 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     for (const entry of raw.update) {
       if (!entry || typeof entry !== 'object') continue
       const e = entry as Record<string, unknown>
-      const id = shortStr(e.id, 30) ?? ''
+      const id = shortStr(e.id ?? e.name, 60) ?? ''
       if (!id) continue
       const upd: PatchUpdateItem = { id }
       if (typeof e.organ === 'string' && VALID_ORGANS.has(e.organ)) upd.organ = e.organ as Organ
@@ -408,6 +514,9 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
         if (rm.length > 0) upd.removeGear = rm
       }
       if (typeof e.hold === 'boolean') upd.hold = e.hold
+      if (typeof e.sleeping === 'boolean') upd.sleeping = e.sleeping
+      const uAr = parseNum(e.arousal)
+      if (uAr !== null) upd.arousal = clamp(Math.round(uAr), 0, 100)
       if (typeof e.heightCm === 'number' && Number.isFinite(e.heightCm)) upd.heightCm = clamp(e.heightCm, 10, 500)
       if (typeof e.build === 'string') upd.build = e.build.trim().slice(0, 60)
       if (typeof e.appearance === 'string') upd.appearance = e.appearance.trim().slice(0, 120)
@@ -479,7 +588,8 @@ export function applyPatch(
       next = addNpcActor(next, patch.actor)
     }
   }
-  const clockNow = parseClock(patch.time ?? next.time) ?? 12
+  const resolvedTime = patch.time ?? (patch.advanceMinutes ? addMinutesToClock(next.time, patch.advanceMinutes) : null)
+  const clockNow = parseClock(resolvedTime ?? next.time) ?? 12
 
   if (typeof patch.inScene === 'boolean') {
     next.actors = next.actors.map((a) => (a.id === next.activeActorId ? { ...a, inScene: patch.inScene! } : a))
@@ -488,6 +598,7 @@ export function applyPatch(
   if (patch.character) next.character = { ...next.character, ...patch.character }
   if (patch.activity) next.activity = patch.activity
   if (typeof patch.suppressing === 'boolean') next.suppressing = patch.suppressing
+  if (typeof patch.colonClenching === 'boolean') next.colonClenching = patch.colonClenching
   if (typeof patch.sleeping === 'boolean') {
     next.sleeping = patch.sleeping
     if (patch.sleeping) {
@@ -495,16 +606,58 @@ export function applyPatch(
       next.activity = 'resting'
     }
   }
+  if (patch.body) {
+    const b = patch.body
+    if (typeof b.arousal === 'number') next.arousal = clamp(Math.round(b.arousal), 0, 100)
+    if (typeof b.edgeLock === 'boolean') next.edgeLock = b.edgeLock
+    if (typeof b.pregnant === 'boolean') next.pregnant = b.pregnant
+    if (typeof b.pregCount === 'number') next.pregCount = b.pregCount
+    if (typeof b.pregProgress === 'number') next.pregProgress = b.pregProgress
+    if (typeof b.inflateGasL === 'number') next.inflateGasL = b.inflateGasL
+    if (typeof b.inflateLiquidL === 'number') next.inflateLiquidL = b.inflateLiquidL
+    if (b.eggs === null) {
+      next.eggs = null
+    } else if (b.eggs) {
+      next.eggs = {
+        count: b.eggs.count ?? next.eggs?.count ?? 3,
+        unitVolumeL: b.eggs.unitVolumeL ?? next.eggs?.unitVolumeL ?? 0.5,
+        shell: b.eggs.shell ?? next.eggs?.shell ?? 'soft-gel',
+        incubatingPct: b.eggs.incubatingPct ?? next.eggs?.incubatingPct ?? 0,
+      }
+    }
+    if (b.anatomy) {
+      next.anatomy = { ...next.anatomy, ...b.anatomy }
+    }
+  }
 
   if (patch.remove?.length) {
-    const dropIds = new Set(patch.remove)
-    next.items = next.items.filter((item) => !dropIds.has(item.id))
+    const dropNeedles = new Set(patch.remove.map((r) => r.toLowerCase()))
+    const removed = next.items.filter(
+      (item) => dropNeedles.has(item.id.toLowerCase()) || dropNeedles.has(item.name.toLowerCase()),
+    )
+    next.items = next.items.filter(
+      (item) => !dropNeedles.has(item.id.toLowerCase()) && !dropNeedles.has(item.name.toLowerCase()),
+    )
+    // If a removed live prey matches an off-screen NPC in the roster, restore them to inScene!
+    for (const rem of removed) {
+      if (rem.type === 'Prey' && rem.lifeState !== 'dead') {
+        const needle = rem.name.toLowerCase()
+        next.actors = next.actors.map((a) =>
+          a.id !== next.activeActorId && a.character.name.toLowerCase() === needle
+            ? { ...a, inScene: true }
+            : a,
+        )
+      }
+    }
   }
 
   if (patch.update?.length) {
-    const byId = new Map(patch.update.map((u) => [u.id, u]))
+    const findUpd = (item: { id: string; name: string }) =>
+      patch.update!.find(
+        (u) => u.id.toLowerCase() === item.id.toLowerCase() || u.id.toLowerCase() === item.name.toLowerCase(),
+      )
     next.items = next.items.map((item) => {
-      const upd = byId.get(item.id)
+      const upd = findUpd(item)
       if (!upd) return item
       return {
         ...item,
@@ -521,6 +674,8 @@ export function applyPatch(
         depth: upd.depth ?? item.depth,
         depthPct: upd.depth ? depthToPct(upd.depth) : item.depthPct,
         stamina: upd.stamina ?? item.stamina,
+        sleeping: upd.sleeping ?? item.sleeping,
+        arousal: upd.arousal ?? item.arousal,
         gear: (() => {
           let list = item.gear.map((g) => ({ ...g }))
           if (upd.removeGear?.length) {
@@ -558,8 +713,43 @@ export function applyPatch(
     const existingStomachCount = next.items.filter((i) => i.organ === 'stomach').length
     let offset = 0
     for (const add of patch.add) {
-      const vol = add.volume ?? add.weightKg ?? 0.5
       const type: ItemType = add.type ?? 'Food'
+
+      // Duplicate guard: if a live Prey with the same name is ALREADY in this organ, update instead of cloning!
+      if (type === 'Prey') {
+        const existingPrey = next.items.find(
+          (i) => i.organ === add.organ && i.type === 'Prey' && i.name.toLowerCase() === add.name.toLowerCase(),
+        )
+        if (existingPrey) {
+          if (add.willingness) existingPrey.willingness = add.willingness
+          if (add.posture) existingPrey.posture = add.posture
+          if (add.pose) existingPrey.pose = add.pose
+          if (add.doing) existingPrey.doing = add.doing
+          if (add.speech) {
+            existingPrey.speech = add.speech
+            existingPrey.lastWords = add.speech
+          }
+          continue
+        }
+      }
+
+      // Smart NPC -> Prey auto-link: inherit missing stats from matching NPC roster slot & mark NPC off-screen
+      let linkedNpc =
+        type === 'Prey'
+          ? next.actors.find(
+              (a) => a.id !== next.activeActorId && a.character.name.toLowerCase() === add.name.toLowerCase(),
+            )
+          : undefined
+      if (linkedNpc) {
+        next.actors = next.actors.map((a) => (a.id === linkedNpc!.id ? { ...a, inScene: false } : a))
+      }
+
+      const linkedAppearance = linkedNpc
+        ? [linkedNpc.character.species, linkedNpc.character.hair, linkedNpc.character.eyes, linkedNpc.character.features]
+            .filter(Boolean)
+            .join(', ')
+        : undefined
+      const vol = add.volume ?? add.weightKg ?? linkedNpc?.character.weightKg ?? 0.5
       const will: Willingness = add.willingness ?? 'reluctant'
       const autoDepth: StackDepth =
         add.depth ?? (existingStomachCount + offset === 0 ? 'bottom' : existingStomachCount + offset === 1 ? 'middle' : 'top')
@@ -569,7 +759,6 @@ export function applyPatch(
       offset++
       const id = `i${next.nextItemId++}`
       if (add.organ === 'stomach') {
-        // Each swallow traps a random gulp of fresh air (0.2L–1.0L), mixed by volume
         const gulpedAir = Number((0.2 + Math.random() * 0.8).toFixed(2))
         mixFreshAir(next, gulpedAir)
       }
@@ -590,9 +779,7 @@ export function applyPatch(
         posture:
           add.posture ??
           ((add.entry ?? 'head-first') === 'head-first'
-            ? vol >= 35
-              ? 'inverted'
-              : 'inverted'
+            ? 'inverted'
             : vol >= 35
               ? 'crouched'
               : 'upright'),
@@ -607,7 +794,7 @@ export function applyPatch(
         arousal: 0,
         orgasmCount: 0,
         lastWords: add.speech,
-        swallowedTime: patch.time ?? next.time,
+        swallowedTime: resolvedTime ?? next.time,
         gear: (add.gear ?? []).map(
           (g): GearItem => ({
             id: `g${next.nextItemId++}`,
@@ -624,9 +811,9 @@ export function applyPatch(
         morale: will === 'willing' || will === 'eager' ? 'Calm / Content' : 'Defiant',
         struggleRate: 0,
         addedAt: clockNow,
-        heightCm: add.heightCm,
-        build: add.build,
-        appearance: add.appearance,
+        heightCm: add.heightCm ?? linkedNpc?.character.heightCm,
+        build: add.build ?? (linkedNpc?.character.build || undefined),
+        appearance: add.appearance ?? (linkedAppearance || undefined),
         pose: add.pose,
         doing: add.doing,
         speech: add.speech,
@@ -639,14 +826,20 @@ export function applyPatch(
     next.recentEvents = [...next.recentEvents.slice(-11), patch.note]
   }
 
+  const targetActorId = next.activeActorId
+  const stampedActions: PatchAction[] = (patch.actions ?? []).map((a) => ({
+    ...a,
+    actorId: a.actorId ?? targetActorId,
+  }))
+
   next = syncActiveActorToRoster(next)
   if (next.activeActorId !== originalActorId) {
     next = switchActiveActor(next, originalActorId)
   }
 
   // Apply batched multi-character patches in a single bio_patch call!
-  const allActions: PatchAction[] = [...(patch.actions ?? [])]
-  let finalTime: string | null = patch.time ?? null
+  const allActions: PatchAction[] = [...stampedActions]
+  let finalTime: string | null = resolvedTime
   if (patch.actors?.length) {
     for (const sub of patch.actors) {
       const subRes = applyPatch(next, { ...sub, actors: undefined })

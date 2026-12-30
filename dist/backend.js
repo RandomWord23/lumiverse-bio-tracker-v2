@@ -638,6 +638,10 @@ var VALID_ACTIONS = /* @__PURE__ */ new Set([
   "crush",
   "expelColon",
   "passChamber",
+  "secreteNectar",
+  "constrictPod",
+  "formAirBubble",
+  "constrictCoils",
   "thrash",
   "pushUp",
   "settle",
@@ -735,6 +739,70 @@ function extractJsonPatches(content) {
   }).replace(/\n{3,}/g, "\n\n").trimEnd();
   return { patches, cleanedContent };
 }
+function addMinutesToClock(clock, minutes) {
+  const cur = parseClock(clock) ?? 12;
+  const totalMins = Math.round(cur * 60 + clamp(minutes, 1, 1440)) % 1440;
+  const hh = Math.floor(totalMins / 60);
+  const mm = totalMins % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+var VALID_PUSSY = /* @__PURE__ */ new Set(["calm", "aroused", "soaked", "creampied"]);
+var VALID_WOMB = /* @__PURE__ */ new Set(["empty", "ovulating", "entering", "flooding", "bloated"]);
+var VALID_MOUTH = /* @__PURE__ */ new Set(["closed", "parted", "tongue-out", "wide-open", "cum-filled"]);
+var VALID_SHAFT = /* @__PURE__ */ new Set(["up", "down", "side"]);
+var VALID_EGG_SHELL = /* @__PURE__ */ new Set(["soft-gel", "leathery", "hard"]);
+function normalizeBodyInput(raw) {
+  const src = raw.body && typeof raw.body === "object" && !Array.isArray(raw.body) ? raw.body : {};
+  const out = {};
+  const ar = parseNum(src.arousal ?? raw.arousal);
+  if (ar !== null) out.arousal = clamp(Math.round(ar), 0, 100);
+  if (typeof (src.edgeLock ?? raw.edgeLock) === "boolean") out.edgeLock = Boolean(src.edgeLock ?? raw.edgeLock);
+  if (typeof (src.pregnant ?? raw.pregnant) === "boolean") out.pregnant = Boolean(src.pregnant ?? raw.pregnant);
+  const pc = parseNum(src.pregCount ?? raw.pregCount);
+  if (pc !== null) out.pregCount = Math.max(1, Math.min(20, Math.round(pc)));
+  const pp = parseNum(src.pregProgress ?? raw.pregProgress);
+  if (pp !== null) out.pregProgress = clamp(pp, 0, 100);
+  const ig = parseNum(src.inflateGasL ?? raw.inflateGasL);
+  if (ig !== null) out.inflateGasL = clamp(ig, 0, 200);
+  const il = parseNum(src.inflateLiquidL ?? raw.inflateLiquidL);
+  if (il !== null) out.inflateLiquidL = clamp(il, 0, 200);
+  const rawEggs = src.eggs !== void 0 ? src.eggs : raw.eggs;
+  if (rawEggs === null) {
+    out.eggs = null;
+  } else if (rawEggs && typeof rawEggs === "object" && !Array.isArray(rawEggs)) {
+    const e = rawEggs;
+    const count = parseNum(e.count);
+    const unitVolumeL = parseNum(e.unitVolumeL);
+    const incubatingPct = parseNum(e.incubatingPct);
+    const shellRaw = typeof e.shell === "string" ? e.shell.trim().toLowerCase() : "";
+    out.eggs = {
+      ...count !== null ? { count: Math.max(0, Math.round(count)) } : {},
+      ...unitVolumeL !== null ? { unitVolumeL: clamp(unitVolumeL, 0.05, 20) } : {},
+      ...incubatingPct !== null ? { incubatingPct: clamp(incubatingPct, 0, 100) } : {},
+      ...VALID_EGG_SHELL.has(shellRaw) ? { shell: shellRaw } : {}
+    };
+  }
+  const rawAnat = src.anatomy && typeof src.anatomy === "object" && !Array.isArray(src.anatomy) ? src.anatomy : raw.anatomy && typeof raw.anatomy === "object" && !Array.isArray(raw.anatomy) ? raw.anatomy : {};
+  const anat = {};
+  const pluggedVal = rawAnat.plugged ?? src.plugged ?? raw.plugged;
+  if (typeof pluggedVal === "boolean") anat.plugged = pluggedVal;
+  if (typeof rawAnat.bustFlush === "boolean") anat.bustFlush = rawAnat.bustFlush;
+  if (typeof rawAnat.bustMilk === "boolean") anat.bustMilk = rawAnat.bustMilk;
+  if (typeof rawAnat.assSpread === "boolean") anat.assSpread = rawAnat.assSpread;
+  if (typeof rawAnat.assSlapped === "boolean") anat.assSlapped = rawAnat.assSlapped;
+  if (typeof rawAnat.assSlick === "boolean") anat.assSlick = rawAnat.assSlick;
+  if (typeof rawAnat.assCream === "boolean") anat.assCream = rawAnat.assCream;
+  const ps = typeof rawAnat.pussyState === "string" ? rawAnat.pussyState.trim().toLowerCase() : "";
+  if (VALID_PUSSY.has(ps)) anat.pussyState = ps;
+  const ws = typeof rawAnat.wombState === "string" ? rawAnat.wombState.trim().toLowerCase() : "";
+  if (VALID_WOMB.has(ws)) anat.wombState = ws;
+  const ms = typeof rawAnat.mouthState === "string" ? rawAnat.mouthState.trim().toLowerCase() : "";
+  if (VALID_MOUTH.has(ms)) anat.mouthState = ms;
+  const sa = typeof rawAnat.shaftAngle === "string" ? rawAnat.shaftAngle.trim().toLowerCase() : "";
+  if (VALID_SHAFT.has(sa)) anat.shaftAngle = sa;
+  if (Object.keys(anat).length > 0) out.anatomy = anat;
+  return Object.keys(out).length > 0 ? out : void 0;
+}
 function normalizePatch(raw) {
   const patch = {};
   let hasAnything = false;
@@ -751,6 +819,11 @@ function normalizePatch(raw) {
     patch.time = raw.time.trim();
     hasAnything = true;
   }
+  const advMins = parseNum(raw.advanceMinutes);
+  if (advMins !== null && advMins > 0) {
+    patch.advanceMinutes = clamp(advMins, 1, 1440);
+    hasAnything = true;
+  }
   if (typeof raw.activity === "string" && VALID_ACTIVITY.has(raw.activity)) {
     patch.activity = raw.activity;
     hasAnything = true;
@@ -761,6 +834,15 @@ function normalizePatch(raw) {
   }
   if (typeof raw.sleeping === "boolean") {
     patch.sleeping = raw.sleeping;
+    hasAnything = true;
+  }
+  if (typeof raw.colonClenching === "boolean") {
+    patch.colonClenching = raw.colonClenching;
+    hasAnything = true;
+  }
+  const body = normalizeBodyInput(raw);
+  if (body) {
+    patch.body = body;
     hasAnything = true;
   }
   const note = shortStr(raw.note, 200);
@@ -905,7 +987,7 @@ function normalizePatch(raw) {
     for (const entry of raw.update) {
       if (!entry || typeof entry !== "object") continue;
       const e = entry;
-      const id = shortStr(e.id, 30) ?? "";
+      const id = shortStr(e.id ?? e.name, 60) ?? "";
       if (!id) continue;
       const upd = { id };
       if (typeof e.organ === "string" && VALID_ORGANS.has(e.organ)) upd.organ = e.organ;
@@ -929,6 +1011,9 @@ function normalizePatch(raw) {
         if (rm.length > 0) upd.removeGear = rm;
       }
       if (typeof e.hold === "boolean") upd.hold = e.hold;
+      if (typeof e.sleeping === "boolean") upd.sleeping = e.sleeping;
+      const uAr = parseNum(e.arousal);
+      if (uAr !== null) upd.arousal = clamp(Math.round(uAr), 0, 100);
       if (typeof e.heightCm === "number" && Number.isFinite(e.heightCm)) upd.heightCm = clamp(e.heightCm, 10, 500);
       if (typeof e.build === "string") upd.build = e.build.trim().slice(0, 60);
       if (typeof e.appearance === "string") upd.appearance = e.appearance.trim().slice(0, 120);
@@ -983,13 +1068,15 @@ function applyPatch(base, patch) {
       next = addNpcActor(next, patch.actor);
     }
   }
-  const clockNow = parseClock(patch.time ?? next.time) ?? 12;
+  const resolvedTime = patch.time ?? (patch.advanceMinutes ? addMinutesToClock(next.time, patch.advanceMinutes) : null);
+  const clockNow = parseClock(resolvedTime ?? next.time) ?? 12;
   if (typeof patch.inScene === "boolean") {
     next.actors = next.actors.map((a) => a.id === next.activeActorId ? { ...a, inScene: patch.inScene } : a);
   }
   if (patch.character) next.character = { ...next.character, ...patch.character };
   if (patch.activity) next.activity = patch.activity;
   if (typeof patch.suppressing === "boolean") next.suppressing = patch.suppressing;
+  if (typeof patch.colonClenching === "boolean") next.colonClenching = patch.colonClenching;
   if (typeof patch.sleeping === "boolean") {
     next.sleeping = patch.sleeping;
     if (patch.sleeping) {
@@ -997,14 +1084,52 @@ function applyPatch(base, patch) {
       next.activity = "resting";
     }
   }
+  if (patch.body) {
+    const b = patch.body;
+    if (typeof b.arousal === "number") next.arousal = clamp(Math.round(b.arousal), 0, 100);
+    if (typeof b.edgeLock === "boolean") next.edgeLock = b.edgeLock;
+    if (typeof b.pregnant === "boolean") next.pregnant = b.pregnant;
+    if (typeof b.pregCount === "number") next.pregCount = b.pregCount;
+    if (typeof b.pregProgress === "number") next.pregProgress = b.pregProgress;
+    if (typeof b.inflateGasL === "number") next.inflateGasL = b.inflateGasL;
+    if (typeof b.inflateLiquidL === "number") next.inflateLiquidL = b.inflateLiquidL;
+    if (b.eggs === null) {
+      next.eggs = null;
+    } else if (b.eggs) {
+      next.eggs = {
+        count: b.eggs.count ?? next.eggs?.count ?? 3,
+        unitVolumeL: b.eggs.unitVolumeL ?? next.eggs?.unitVolumeL ?? 0.5,
+        shell: b.eggs.shell ?? next.eggs?.shell ?? "soft-gel",
+        incubatingPct: b.eggs.incubatingPct ?? next.eggs?.incubatingPct ?? 0
+      };
+    }
+    if (b.anatomy) {
+      next.anatomy = { ...next.anatomy, ...b.anatomy };
+    }
+  }
   if (patch.remove?.length) {
-    const dropIds = new Set(patch.remove);
-    next.items = next.items.filter((item) => !dropIds.has(item.id));
+    const dropNeedles = new Set(patch.remove.map((r) => r.toLowerCase()));
+    const removed = next.items.filter(
+      (item) => dropNeedles.has(item.id.toLowerCase()) || dropNeedles.has(item.name.toLowerCase())
+    );
+    next.items = next.items.filter(
+      (item) => !dropNeedles.has(item.id.toLowerCase()) && !dropNeedles.has(item.name.toLowerCase())
+    );
+    for (const rem of removed) {
+      if (rem.type === "Prey" && rem.lifeState !== "dead") {
+        const needle = rem.name.toLowerCase();
+        next.actors = next.actors.map(
+          (a) => a.id !== next.activeActorId && a.character.name.toLowerCase() === needle ? { ...a, inScene: true } : a
+        );
+      }
+    }
   }
   if (patch.update?.length) {
-    const byId = new Map(patch.update.map((u) => [u.id, u]));
+    const findUpd = (item) => patch.update.find(
+      (u) => u.id.toLowerCase() === item.id.toLowerCase() || u.id.toLowerCase() === item.name.toLowerCase()
+    );
     next.items = next.items.map((item) => {
-      const upd = byId.get(item.id);
+      const upd = findUpd(item);
       if (!upd) return item;
       return {
         ...item,
@@ -1021,6 +1146,8 @@ function applyPatch(base, patch) {
         depth: upd.depth ?? item.depth,
         depthPct: upd.depth ? depthToPct(upd.depth) : item.depthPct,
         stamina: upd.stamina ?? item.stamina,
+        sleeping: upd.sleeping ?? item.sleeping,
+        arousal: upd.arousal ?? item.arousal,
         gear: (() => {
           let list = item.gear.map((g) => ({ ...g }));
           if (upd.removeGear?.length) {
@@ -1057,8 +1184,31 @@ function applyPatch(base, patch) {
     const existingStomachCount = next.items.filter((i) => i.organ === "stomach").length;
     let offset = 0;
     for (const add of patch.add) {
-      const vol = add.volume ?? add.weightKg ?? 0.5;
       const type = add.type ?? "Food";
+      if (type === "Prey") {
+        const existingPrey = next.items.find(
+          (i) => i.organ === add.organ && i.type === "Prey" && i.name.toLowerCase() === add.name.toLowerCase()
+        );
+        if (existingPrey) {
+          if (add.willingness) existingPrey.willingness = add.willingness;
+          if (add.posture) existingPrey.posture = add.posture;
+          if (add.pose) existingPrey.pose = add.pose;
+          if (add.doing) existingPrey.doing = add.doing;
+          if (add.speech) {
+            existingPrey.speech = add.speech;
+            existingPrey.lastWords = add.speech;
+          }
+          continue;
+        }
+      }
+      let linkedNpc = type === "Prey" ? next.actors.find(
+        (a) => a.id !== next.activeActorId && a.character.name.toLowerCase() === add.name.toLowerCase()
+      ) : void 0;
+      if (linkedNpc) {
+        next.actors = next.actors.map((a) => a.id === linkedNpc.id ? { ...a, inScene: false } : a);
+      }
+      const linkedAppearance = linkedNpc ? [linkedNpc.character.species, linkedNpc.character.hair, linkedNpc.character.eyes, linkedNpc.character.features].filter(Boolean).join(", ") : void 0;
+      const vol = add.volume ?? add.weightKg ?? linkedNpc?.character.weightKg ?? 0.5;
       const will = add.willingness ?? "reluctant";
       const autoDepth = add.depth ?? (existingStomachCount + offset === 0 ? "bottom" : existingStomachCount + offset === 1 ? "middle" : "top");
       const autoDepthPct = add.depth ? depthToPct(add.depth) : clamp(18 + (existingStomachCount + offset) * 30, 12, 88);
@@ -1082,7 +1232,7 @@ function applyPatch(base, patch) {
         hold: add.hold ?? false,
         willingness: will,
         entry: add.entry ?? "head-first",
-        posture: add.posture ?? ((add.entry ?? "head-first") === "head-first" ? vol >= 35 ? "inverted" : "inverted" : vol >= 35 ? "crouched" : "upright"),
+        posture: add.posture ?? ((add.entry ?? "head-first") === "head-first" ? "inverted" : vol >= 35 ? "crouched" : "upright"),
         depth: autoDepth,
         depthPct: autoDepthPct,
         submersion: 20,
@@ -1094,7 +1244,7 @@ function applyPatch(base, patch) {
         arousal: 0,
         orgasmCount: 0,
         lastWords: add.speech,
-        swallowedTime: patch.time ?? next.time,
+        swallowedTime: resolvedTime ?? next.time,
         gear: (add.gear ?? []).map(
           (g) => ({
             id: `g${next.nextItemId++}`,
@@ -1111,9 +1261,9 @@ function applyPatch(base, patch) {
         morale: will === "willing" || will === "eager" ? "Calm / Content" : "Defiant",
         struggleRate: 0,
         addedAt: clockNow,
-        heightCm: add.heightCm,
-        build: add.build,
-        appearance: add.appearance,
+        heightCm: add.heightCm ?? linkedNpc?.character.heightCm,
+        build: add.build ?? (linkedNpc?.character.build || void 0),
+        appearance: add.appearance ?? (linkedAppearance || void 0),
         pose: add.pose,
         doing: add.doing,
         speech: add.speech,
@@ -1124,12 +1274,17 @@ function applyPatch(base, patch) {
   if (patch.note) {
     next.recentEvents = [...next.recentEvents.slice(-11), patch.note];
   }
+  const targetActorId = next.activeActorId;
+  const stampedActions = (patch.actions ?? []).map((a) => ({
+    ...a,
+    actorId: a.actorId ?? targetActorId
+  }));
   next = syncActiveActorToRoster(next);
   if (next.activeActorId !== originalActorId) {
     next = switchActiveActor(next, originalActorId);
   }
-  const allActions = [...patch.actions ?? []];
-  let finalTime = patch.time ?? null;
+  const allActions = [...stampedActions];
+  let finalTime = resolvedTime;
   if (patch.actors?.length) {
     for (const sub of patch.actors) {
       const subRes = applyPatch(next, { ...sub, actors: void 0 });
@@ -1145,7 +1300,7 @@ function applyPatch(base, patch) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, posture?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId?, volume? }]`\n- `suppressing` / `sleeping`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time` or `advanceMinutes`: new "HH:MM" clock OR relative minutes to advance (e.g. `advanceMinutes: 45`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed, end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nInclude only fields that changed this turn. Omit the block entirely if nothing changed.\n';
@@ -1477,13 +1632,27 @@ function buildCompactPrompt(state, settings) {
       lines.push(`Vent Event: ${state.lastVentSummary}`);
     }
   }
+  const activeSlot = state.actors.find((a) => a.id === state.activeActorId);
   const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene);
-  if (otherNpcs.length > 0) {
+  if (activeSlot && !activeSlot.inScene && otherNpcs.length > 0) {
+    lines.length = 1;
+    lines.push(`Time: ${state.time} (3rd-person / active player slot is off-screen)`);
+    for (const npc of otherNpcs) {
+      const npcView = switchActiveActor(state, npc.id);
+      const nt = computeBellyTelemetry(npcView);
+      const itemSummary = formatOrganList(npcView, "stomach", settings.includePreyAppearance);
+      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : "";
+      lines.push(
+        `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% Temp:${nt.tempC}\xB0C | Items: ${itemSummary}${ventNote}`
+      );
+    }
+  } else if (otherNpcs.length > 0) {
     const npcLines = otherNpcs.map((npc) => {
       const npcView = switchActiveActor(state, npc.id);
       const nt = computeBellyTelemetry(npcView);
       const itemSummary = formatOrganList(npcView, "stomach", false);
-      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Items: ${itemSummary}`;
+      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : "";
+      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% | Items: ${itemSummary}${ventNote}`;
     });
     lines.push(`Other in-scene characters:
 ${npcLines.join("\n")}`);
@@ -1688,9 +1857,68 @@ function runSingleAction(state, kind, targetId, volume, events) {
     }
     return;
   }
-  const prey = state.items.find(
-    (i) => i.id === targetId && i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead"
-  );
+  if (kind === "secreteNectar") {
+    state.acid = clamp(state.acid + 5, 0, 100);
+    state.indigestion = clamp(state.indigestion - 10, 0, 100);
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.arousal = Math.round(clamp((item.arousal ?? 0) + 18, 0, 100));
+        item.stamina = clamp(item.stamina - 8, 0, 100);
+        item.doing = "dizzied by sweet intoxicating nectar";
+      }
+    }
+    events.push({ category: "digestion", message: "Secreted sweet intoxicating nectar inside the pod (+18% prey arousal)." });
+    return;
+  }
+  if (kind === "constrictPod") {
+    state.acid = clamp(state.acid + 8, 0, 100);
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.stamina = clamp(item.stamina - 14, 0, 100);
+        item.submersion = clamp(item.submersion + 20, 0, 100);
+        item.depthPct = Math.round(clamp((item.depthPct ?? 50) - 18, 5, 95));
+        item.depth = pctToDepth(item.depthPct);
+        item.doing = "squeezed deep into the enzyme pool by constricting pod walls";
+      }
+    }
+    events.push({ category: "struggle", message: "Pod walls constricted tightly, pushing prey deeper into the enzymes." });
+    return;
+  }
+  if (kind === "formAirBubble") {
+    const added = clamp(volume ?? 2, 0.5, 8);
+    mixFreshAir(state, added);
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.breath = clamp(item.breath + 35, 0, 100);
+        item.doing = "breathing inside a fresh air bubble suspended in the gel";
+      }
+    }
+    events.push({ category: "digestion", message: `Formed a ${added.toFixed(1)}L air bubble inside the gel (+35% prey breath).` });
+    return;
+  }
+  if (kind === "constrictCoils") {
+    state.acid = clamp(state.acid + 6, 0, 100);
+    if (state.slurryL > 0.05) {
+      const pushed = Number((state.slurryL * 0.15).toFixed(2));
+      state.slurryL = Math.max(0, Number((state.slurryL - pushed).toFixed(2)));
+      state.smallIntestineL = Number((state.smallIntestineL + pushed).toFixed(2));
+    }
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.stamina = clamp(item.stamina - 18, 0, 100);
+        item.submersion = clamp(item.submersion + 16, 0, 100);
+        item.posture = "sprawled";
+        item.doing = "compressed lengthwise inside tightening serpentine coils";
+      }
+    }
+    events.push({ category: "struggle", message: "Tightened serpentine coils heavily around the bulge." });
+    tryWakeSleepingPrey(state, 0.8, "tightening coils", events);
+    return;
+  }
+  const needle = targetId?.toLowerCase();
+  const prey = needle ? state.items.find(
+    (i) => i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead" && (i.id.toLowerCase() === needle || i.name.toLowerCase() === needle)
+  ) : void 0;
   if (!prey) return;
   prey.sleeping = false;
   if (kind === "thrash") {
@@ -2980,22 +3208,37 @@ function runTick(inputState, newTime, settings, patchActions = []) {
   const elapsedHours = newTime ? clockDelta(state.time, newTime) : 0;
   if (newTime) state.time = newTime;
   state.turn += 1;
-  const executedKinds = /* @__PURE__ */ new Set([
-    ...state.pendingActions.map((a) => a.kind),
-    ...patchActions.map((a) => a.kind)
-  ]);
-  if (state.pendingActions.length > 0 || patchActions.length > 0) {
-    events.push(...runActions(state, state.pendingActions, patchActions));
-  }
   const primaryId = state.activeActorId;
-  tickSingleActive(state, elapsedHours, settings, events, executedKinds);
+  const actionsByActor = /* @__PURE__ */ new Map();
+  for (const a of patchActions) {
+    const owner = a.actorId || primaryId;
+    const list = actionsByActor.get(owner) ?? [];
+    list.push(a);
+    actionsByActor.set(owner, list);
+  }
+  const primaryPatchActs = actionsByActor.get(primaryId) ?? [];
+  const primaryExecKinds = /* @__PURE__ */ new Set([
+    ...state.pendingActions.map((a) => a.kind),
+    ...primaryPatchActs.map((a) => a.kind)
+  ]);
+  if (state.pendingActions.length > 0 || primaryPatchActs.length > 0) {
+    events.push(...runActions(state, state.pendingActions, primaryPatchActs));
+  }
+  tickSingleActive(state, elapsedHours, settings, events, primaryExecKinds);
   state = syncActiveActorToRoster(state);
-  if (elapsedHours > 0 && state.actors.length > 1) {
-    const otherIds = state.actors.filter((a) => a.id !== primaryId && a.inScene && (a.items.length > 0 || a.slurryL > 0 || a.smallIntestineL > 0)).map((a) => a.id);
+  if (state.actors.length > 1) {
+    const otherIds = state.actors.filter(
+      (a) => a.id !== primaryId && (actionsByActor.has(a.id) || elapsedHours > 0 && a.inScene && (a.items.length > 0 || a.slurryL > 0 || (a.slurry2L ?? 0) > 0 || a.smallIntestineL > 0))
+    ).map((a) => a.id);
     for (const npcId of otherIds) {
       state = switchActiveActor(state, npcId);
       const npcEvents = [];
-      tickSingleActive(state, elapsedHours, settings, npcEvents, /* @__PURE__ */ new Set());
+      const npcActs = actionsByActor.get(npcId) ?? [];
+      const npcExecKinds = new Set(npcActs.map((a) => a.kind));
+      if (npcActs.length > 0) {
+        npcEvents.push(...runActions(state, [], npcActs));
+      }
+      tickSingleActive(state, elapsedHours, settings, npcEvents, npcExecKinds);
       const npcLabel = state.character.name || npcId;
       for (const e of npcEvents) {
         events.push({ category: e.category, message: `[${npcLabel}] ${e.message}` });
@@ -3288,6 +3531,10 @@ var ACTIONS_SCHEMA = {
           "crush",
           "expelColon",
           "passChamber",
+          "secreteNectar",
+          "constrictPod",
+          "formAirBubble",
+          "constrictCoils",
           "thrash",
           "pushUp",
           "flip",
@@ -3359,6 +3606,8 @@ var UPDATE_SCHEMA = {
       posture: { type: "string", enum: ["curled", "inverted", "folded", "crouched", "sprawled", "upright"] },
       depth: { type: "string", enum: ["bottom", "middle", "top"] },
       hold: { type: "boolean" },
+      sleeping: { type: "boolean" },
+      arousal: { type: "number" },
       pose: { type: "string" },
       doing: { type: "string" },
       speech: { type: "string" }
@@ -3368,6 +3617,34 @@ var UPDATE_SCHEMA = {
 var REMOVE_SCHEMA = {
   type: "array",
   items: { type: "string" }
+};
+var BODY_SCHEMA = {
+  type: "object",
+  description: "Update Body/Anatomy & NSFW module states (arousal, plugged, pussyState, mouthState, inflation, pregnancy, eggs).",
+  properties: {
+    arousal: { type: "number" },
+    edgeLock: { type: "boolean" },
+    pregnant: { type: "boolean" },
+    pregCount: { type: "number" },
+    pregProgress: { type: "number" },
+    inflateGasL: { type: "number" },
+    inflateLiquidL: { type: "number" },
+    anatomy: {
+      type: "object",
+      properties: {
+        plugged: { type: "boolean" },
+        bustFlush: { type: "boolean" },
+        bustMilk: { type: "boolean" },
+        assSpread: { type: "boolean" },
+        assSlapped: { type: "boolean" },
+        assSlick: { type: "boolean" },
+        assCream: { type: "boolean" },
+        pussyState: { type: "string", enum: ["calm", "aroused", "soaked", "creampied"] },
+        wombState: { type: "string", enum: ["empty", "ovulating", "entering", "flooding", "bloated"] },
+        mouthState: { type: "string", enum: ["closed", "parted", "tongue-out", "wide-open", "cum-filled"] }
+      }
+    }
+  }
 };
 spindle.registerTool({
   name: "bio_patch",
@@ -3393,7 +3670,9 @@ spindle.registerTool({
             activity: { type: "string", enum: ["resting", "normal", "active", "strenuous"] },
             suppressing: { type: "boolean" },
             sleeping: { type: "boolean" },
+            colonClenching: { type: "boolean" },
             character: CHARACTER_SCHEMA,
+            body: BODY_SCHEMA,
             add: ADD_SCHEMA,
             update: UPDATE_SCHEMA,
             remove: REMOVE_SCHEMA,
@@ -3403,11 +3682,14 @@ spindle.registerTool({
       },
       inScene: { type: "boolean", description: "Mark targeted character as present in or absent from the current scene." },
       time: { type: "string", description: "New story clock in HH:MM format." },
+      advanceMinutes: { type: "number", description: "Alternative to exact HH:MM: advance story clock by N minutes (e.g. 30, 120)." },
       activity: { type: "string", enum: ["resting", "normal", "active", "strenuous"] },
       suppressing: { type: "boolean" },
       sleeping: { type: "boolean" },
+      colonClenching: { type: "boolean" },
       note: { type: "string" },
       character: CHARACTER_SCHEMA,
+      body: BODY_SCHEMA,
       actions: ACTIONS_SCHEMA,
       add: ADD_SCHEMA,
       update: UPDATE_SCHEMA,

@@ -695,10 +695,14 @@ export function renderContentsTab(
 
       const effLabel = item.effect !== 'none' ? ` · ${item.effect}` : ''
       const holdLabel = item.hold ? ' · HELD' : ''
+      const isDual = (state.character.stomachCount ?? 1) === 2 && item.organ === 'stomach'
+      const chName = isDual
+        ? ` · ${state.character.stomachNames?.[item.chamber ?? 0] || ((item.chamber ?? 0) === 0 ? 'Upper' : 'Lower')}`
+        : ''
       const isObject = item.type === 'Object'
       const barLabel = isObject
-        ? `Object (${item.material ?? 'plastic'})`
-        : `${item.type}${effLabel}${holdLabel}`
+        ? `Object (${item.material ?? 'plastic'})${chName}`
+        : `${item.type}${effLabel}${holdLabel}${chName}`
       const barPct = isObject ? Math.round(100 - item.progress) : Math.round(item.progress)
       const itemCard = h('div', { className: `bt2-item type-${item.type}` }, [
         h('div', { className: 'bt2-item-head' }, [
@@ -712,6 +716,19 @@ export function renderContentsTab(
           isObject ? 'safe' : 'accent',
         ),
       ])
+
+      // Collapsed Prey Mini-Vitals Strip (quick glance without expanding!)
+      if (isPrey && !isOpen && item.lifeState !== 'dead') {
+        const postureShort = (POSTURE_LABEL[item.posture ?? 'curled'] || item.posture || 'Curled').split(' ')[0]
+        const miniBits = [
+          `🫁 ${Math.round(item.breath)}%`,
+          `💗 ${Math.round(item.arousal ?? 0)}%`,
+          postureShort,
+          ...(item.sleeping ? ['😴'] : []),
+          ...(item.gear.length > 0 ? [`👕 ${item.gear.length}`] : []),
+        ]
+        itemCard.append(h('div', { className: 'bt2-empty', text: miniBits.join(' · ') }))
+      }
 
       if (isPrey && isOpen) {
         itemCard.append(renderPreyDetails(item, state, settings, onSaveState, onRerender))

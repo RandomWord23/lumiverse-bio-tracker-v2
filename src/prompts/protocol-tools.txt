@@ -3,11 +3,12 @@ Update state by calling `bio_patch` AT MOST ONCE per turn — combine ALL change
 - `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` — USE THIS whenever 2+ characters/preds are created or updated in the same turn!
 - `inScene`: true/false to mark a character present or off-screen
 - `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)
-- `time`: new "HH:MM" clock when story time advances
+- `time` or `advanceMinutes`: new "HH:MM" clock OR relative minutes to advance (e.g. `advanceMinutes: 45`)
+- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)
 - `activity`: "resting"|"normal"|"active"|"strenuous"
-- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg≈1L)
-- `update`: changed items `{ id, willingness?, posture?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`
-- `remove`: item IDs released/regurgitated
-- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId?, volume? }]`
-- `suppressing` / `sleeping`: true/false
+- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg≈1L)
+- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, addGear?, removeGear? }`
+- `remove`: item IDs or names released/regurgitated
+- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`
+- `suppressing` / `sleeping` / `colonClenching`: true/false
 Do NOT emit XML or JSON patch tags in your reply when calling the tool.

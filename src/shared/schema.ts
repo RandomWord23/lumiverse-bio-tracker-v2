@@ -39,6 +39,10 @@ export type PredActionKind =
   | 'crush'
   | 'expelColon'
   | 'passChamber'
+  | 'secreteNectar'
+  | 'constrictPod'
+  | 'formAirBubble'
+  | 'constrictCoils'
 export type PreyActionKind =
   | 'thrash'
   | 'pushUp'
@@ -550,6 +554,8 @@ export interface PatchUpdateItem {
   addGear?: PatchGearInput[]
   removeGear?: string[]
   hold?: boolean
+  sleeping?: boolean
+  arousal?: number
   heightCm?: number
   build?: string
   appearance?: string
@@ -563,6 +569,20 @@ export interface PatchAction {
   kind: PredActionKind | PreyActionKind
   targetId?: string
   volume?: number
+  /** Internal: target actorId stamped by applyPatch so batched actors[] actions run on the right character. */
+  actorId?: string
+}
+
+export interface PatchBodyInput {
+  arousal?: number
+  edgeLock?: boolean
+  pregnant?: boolean
+  pregCount?: number
+  pregProgress?: number
+  inflateGasL?: number
+  inflateLiquidL?: number
+  eggs?: Partial<EggClutch> | null
+  anatomy?: Partial<AnatomyState>
 }
 
 /**
@@ -577,10 +597,14 @@ export interface BioPatch {
   /** Optional: mark targeted character as in-scene or off-screen. */
   inScene?: boolean
   time?: string
+  /** Relative time advance in minutes (alternative to exact HH:MM clock). */
+  advanceMinutes?: number
   activity?: ActivityLevel
   character?: Partial<CharacterStats>
+  body?: PatchBodyInput
   suppressing?: boolean
   sleeping?: boolean
+  colonClenching?: boolean
   actions?: PatchAction[]
   add?: PatchAddItem[]
   update?: PatchUpdateItem[]

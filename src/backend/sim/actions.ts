@@ -209,10 +209,79 @@ function runSingleAction(
     return
   }
 
-  // Prey actions require a live prey item
-  const prey = state.items.find(
-    (i) => i.id === targetId && i.organ === 'stomach' && i.type === 'Prey' && i.lifeState !== 'dead',
-  )
+  if (kind === 'secreteNectar') {
+    state.acid = clamp(state.acid + 5, 0, 100)
+    state.indigestion = clamp(state.indigestion - 10, 0, 100)
+    for (const item of state.items) {
+      if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
+        item.arousal = Math.round(clamp((item.arousal ?? 0) + 18, 0, 100))
+        item.stamina = clamp(item.stamina - 8, 0, 100)
+        item.doing = 'dizzied by sweet intoxicating nectar'
+      }
+    }
+    events.push({ category: 'digestion', message: 'Secreted sweet intoxicating nectar inside the pod (+18% prey arousal).' })
+    return
+  }
+
+  if (kind === 'constrictPod') {
+    state.acid = clamp(state.acid + 8, 0, 100)
+    for (const item of state.items) {
+      if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
+        item.stamina = clamp(item.stamina - 14, 0, 100)
+        item.submersion = clamp(item.submersion + 20, 0, 100)
+        item.depthPct = Math.round(clamp((item.depthPct ?? 50) - 18, 5, 95))
+        item.depth = pctToDepth(item.depthPct)
+        item.doing = 'squeezed deep into the enzyme pool by constricting pod walls'
+      }
+    }
+    events.push({ category: 'struggle', message: 'Pod walls constricted tightly, pushing prey deeper into the enzymes.' })
+    return
+  }
+
+  if (kind === 'formAirBubble') {
+    const added = clamp(volume ?? 2.0, 0.5, 8)
+    mixFreshAir(state, added)
+    for (const item of state.items) {
+      if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
+        item.breath = clamp(item.breath + 35, 0, 100)
+        item.doing = 'breathing inside a fresh air bubble suspended in the gel'
+      }
+    }
+    events.push({ category: 'digestion', message: `Formed a ${added.toFixed(1)}L air bubble inside the gel (+35% prey breath).` })
+    return
+  }
+
+  if (kind === 'constrictCoils') {
+    state.acid = clamp(state.acid + 6, 0, 100)
+    if (state.slurryL > 0.05) {
+      const pushed = Number((state.slurryL * 0.15).toFixed(2))
+      state.slurryL = Math.max(0, Number((state.slurryL - pushed).toFixed(2)))
+      state.smallIntestineL = Number((state.smallIntestineL + pushed).toFixed(2))
+    }
+    for (const item of state.items) {
+      if (item.organ === 'stomach' && item.type === 'Prey' && item.lifeState !== 'dead') {
+        item.stamina = clamp(item.stamina - 18, 0, 100)
+        item.submersion = clamp(item.submersion + 16, 0, 100)
+        item.posture = 'sprawled'
+        item.doing = 'compressed lengthwise inside tightening serpentine coils'
+      }
+    }
+    events.push({ category: 'struggle', message: 'Tightened serpentine coils heavily around the bulge.' })
+    tryWakeSleepingPrey(state, 0.8, 'tightening coils', events)
+    return
+  }
+
+  // Prey actions require a live prey item (match by exact ID or case-insensitive name!)
+  const needle = targetId?.toLowerCase()
+  const prey = needle
+    ? state.items.find(
+        (i) =>
+          i.organ === 'stomach' &&
+          i.type === 'Prey' &&
+          i.lifeState !== 'dead' &&
+          (i.id.toLowerCase() === needle || i.name.toLowerCase() === needle),
+      )
+    : undefined
   if (!prey) return
   // Taking an intentional action wakes the prey if they were asleep
   prey.sleeping = false

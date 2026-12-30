@@ -1940,9 +1940,68 @@ function runSingleAction(state, kind, targetId, volume, events) {
     }
     return;
   }
-  const prey = state.items.find(
-    (i) => i.id === targetId && i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead"
-  );
+  if (kind === "secreteNectar") {
+    state.acid = clamp(state.acid + 5, 0, 100);
+    state.indigestion = clamp(state.indigestion - 10, 0, 100);
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.arousal = Math.round(clamp((item.arousal ?? 0) + 18, 0, 100));
+        item.stamina = clamp(item.stamina - 8, 0, 100);
+        item.doing = "dizzied by sweet intoxicating nectar";
+      }
+    }
+    events.push({ category: "digestion", message: "Secreted sweet intoxicating nectar inside the pod (+18% prey arousal)." });
+    return;
+  }
+  if (kind === "constrictPod") {
+    state.acid = clamp(state.acid + 8, 0, 100);
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.stamina = clamp(item.stamina - 14, 0, 100);
+        item.submersion = clamp(item.submersion + 20, 0, 100);
+        item.depthPct = Math.round(clamp((item.depthPct ?? 50) - 18, 5, 95));
+        item.depth = pctToDepth(item.depthPct);
+        item.doing = "squeezed deep into the enzyme pool by constricting pod walls";
+      }
+    }
+    events.push({ category: "struggle", message: "Pod walls constricted tightly, pushing prey deeper into the enzymes." });
+    return;
+  }
+  if (kind === "formAirBubble") {
+    const added = clamp(volume ?? 2, 0.5, 8);
+    mixFreshAir(state, added);
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.breath = clamp(item.breath + 35, 0, 100);
+        item.doing = "breathing inside a fresh air bubble suspended in the gel";
+      }
+    }
+    events.push({ category: "digestion", message: `Formed a ${added.toFixed(1)}L air bubble inside the gel (+35% prey breath).` });
+    return;
+  }
+  if (kind === "constrictCoils") {
+    state.acid = clamp(state.acid + 6, 0, 100);
+    if (state.slurryL > 0.05) {
+      const pushed = Number((state.slurryL * 0.15).toFixed(2));
+      state.slurryL = Math.max(0, Number((state.slurryL - pushed).toFixed(2)));
+      state.smallIntestineL = Number((state.smallIntestineL + pushed).toFixed(2));
+    }
+    for (const item of state.items) {
+      if (item.organ === "stomach" && item.type === "Prey" && item.lifeState !== "dead") {
+        item.stamina = clamp(item.stamina - 18, 0, 100);
+        item.submersion = clamp(item.submersion + 16, 0, 100);
+        item.posture = "sprawled";
+        item.doing = "compressed lengthwise inside tightening serpentine coils";
+      }
+    }
+    events.push({ category: "struggle", message: "Tightened serpentine coils heavily around the bulge." });
+    tryWakeSleepingPrey(state, 0.8, "tightening coils", events);
+    return;
+  }
+  const needle = targetId?.toLowerCase();
+  const prey = needle ? state.items.find(
+    (i) => i.organ === "stomach" && i.type === "Prey" && i.lifeState !== "dead" && (i.id.toLowerCase() === needle || i.name.toLowerCase() === needle)
+  ) : void 0;
   if (!prey) return;
   prey.sleeping = false;
   if (kind === "thrash") {
@@ -3232,22 +3291,37 @@ function runTick(inputState, newTime, settings, patchActions = []) {
   const elapsedHours = newTime ? clockDelta(state.time, newTime) : 0;
   if (newTime) state.time = newTime;
   state.turn += 1;
-  const executedKinds = /* @__PURE__ */ new Set([
-    ...state.pendingActions.map((a) => a.kind),
-    ...patchActions.map((a) => a.kind)
-  ]);
-  if (state.pendingActions.length > 0 || patchActions.length > 0) {
-    events.push(...runActions(state, state.pendingActions, patchActions));
-  }
   const primaryId = state.activeActorId;
-  tickSingleActive(state, elapsedHours, settings, events, executedKinds);
+  const actionsByActor = /* @__PURE__ */ new Map();
+  for (const a of patchActions) {
+    const owner = a.actorId || primaryId;
+    const list = actionsByActor.get(owner) ?? [];
+    list.push(a);
+    actionsByActor.set(owner, list);
+  }
+  const primaryPatchActs = actionsByActor.get(primaryId) ?? [];
+  const primaryExecKinds = /* @__PURE__ */ new Set([
+    ...state.pendingActions.map((a) => a.kind),
+    ...primaryPatchActs.map((a) => a.kind)
+  ]);
+  if (state.pendingActions.length > 0 || primaryPatchActs.length > 0) {
+    events.push(...runActions(state, state.pendingActions, primaryPatchActs));
+  }
+  tickSingleActive(state, elapsedHours, settings, events, primaryExecKinds);
   state = syncActiveActorToRoster(state);
-  if (elapsedHours > 0 && state.actors.length > 1) {
-    const otherIds = state.actors.filter((a) => a.id !== primaryId && a.inScene && (a.items.length > 0 || a.slurryL > 0 || a.smallIntestineL > 0)).map((a) => a.id);
+  if (state.actors.length > 1) {
+    const otherIds = state.actors.filter(
+      (a) => a.id !== primaryId && (actionsByActor.has(a.id) || elapsedHours > 0 && a.inScene && (a.items.length > 0 || a.slurryL > 0 || (a.slurry2L ?? 0) > 0 || a.smallIntestineL > 0))
+    ).map((a) => a.id);
     for (const npcId of otherIds) {
       state = switchActiveActor(state, npcId);
       const npcEvents = [];
-      tickSingleActive(state, elapsedHours, settings, npcEvents, /* @__PURE__ */ new Set());
+      const npcActs = actionsByActor.get(npcId) ?? [];
+      const npcExecKinds = new Set(npcActs.map((a) => a.kind));
+      if (npcActs.length > 0) {
+        npcEvents.push(...runActions(state, [], npcActs));
+      }
+      tickSingleActive(state, elapsedHours, settings, npcEvents, npcExecKinds);
       const npcLabel = state.character.name || npcId;
       for (const e of npcEvents) {
         events.push({ category: e.category, message: `[${npcLabel}] ${e.message}` });
@@ -4249,7 +4323,24 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
     ])
   );
   const predRow = h("div", { className: "bt2-action-grid" });
-  const predActs = [
+  const predActs = bodyType === "plant" ? [
+    { kind: "secreteNectar", label: "\u{1F33A} Nectar" },
+    { kind: "constrictPod", label: "\u{1F33F} Constrict" },
+    { kind: "squeeze", label: "\u270A Squeeze" },
+    { kind: "crush", label: "\u{1F4A5} Crush", cls: "danger" }
+  ] : bodyType === "slime" ? [
+    { kind: "formAirBubble", label: "\u{1FAE7} +Bubble" },
+    { kind: "rub", label: "\u270B Swirl" },
+    { kind: "squeeze", label: "\u270A Compress" },
+    { kind: "crush", label: "\u{1F4A5} Crush", cls: "danger" }
+  ] : bodyType === "serpentine" ? [
+    { kind: "constrictCoils", label: "\u{1F40D} Constrict" },
+    { kind: "rub", label: "\u270B Rub" },
+    { kind: "squeeze", label: "\u270A Squeeze" },
+    { kind: "burp", label: "\u{1F4A8} Burp" },
+    { kind: "swallowAir", label: "\u{1F32C}\uFE0F +Air" },
+    { kind: "crush", label: "\u{1F4A5} Crush", cls: "danger" }
+  ] : [
     { kind: "rub", label: "\u270B Rub" },
     { kind: "squeeze", label: "\u270A Squeeze" },
     { kind: "flex", label: "\u{1F4AA} Flex" },
@@ -6232,8 +6323,10 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
       rightControls.push(rmBtn);
       const effLabel = item.effect !== "none" ? ` \xB7 ${item.effect}` : "";
       const holdLabel = item.hold ? " \xB7 HELD" : "";
+      const isDual = (state.character.stomachCount ?? 1) === 2 && item.organ === "stomach";
+      const chName = isDual ? ` \xB7 ${state.character.stomachNames?.[item.chamber ?? 0] || ((item.chamber ?? 0) === 0 ? "Upper" : "Lower")}` : "";
       const isObject = item.type === "Object";
-      const barLabel = isObject ? `Object (${item.material ?? "plastic"})` : `${item.type}${effLabel}${holdLabel}`;
+      const barLabel = isObject ? `Object (${item.material ?? "plastic"})${chName}` : `${item.type}${effLabel}${holdLabel}${chName}`;
       const barPct = isObject ? Math.round(100 - item.progress) : Math.round(item.progress);
       const itemCard = h("div", { className: `bt2-item type-${item.type}` }, [
         h("div", { className: "bt2-item-head" }, [
@@ -6247,6 +6340,17 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
           isObject ? "safe" : "accent"
         )
       ]);
+      if (isPrey && !isOpen && item.lifeState !== "dead") {
+        const postureShort = (POSTURE_LABEL[item.posture ?? "curled"] || item.posture || "Curled").split(" ")[0];
+        const miniBits = [
+          `\u{1FAC1} ${Math.round(item.breath)}%`,
+          `\u{1F497} ${Math.round(item.arousal ?? 0)}%`,
+          postureShort,
+          ...item.sleeping ? ["\u{1F634}"] : [],
+          ...item.gear.length > 0 ? [`\u{1F455} ${item.gear.length}`] : []
+        ];
+        itemCard.append(h("div", { className: "bt2-empty", text: miniBits.join(" \xB7 ") }));
+      }
       if (isPrey && isOpen) {
         itemCard.append(renderPreyDetails(item, state, settings, onSaveState, onRerender));
       }
@@ -6260,7 +6364,7 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time`: new "HH:MM" clock when story time advances\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id, willingness?, posture?, pose?, doing?, speech?, hold?, addGear?, removeGear? }`\n- `remove`: item IDs released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId?, volume? }]`\n- `suppressing` / `sleeping`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time` or `advanceMinutes`: new "HH:MM" clock OR relative minutes to advance (e.g. `advanceMinutes: 45`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed, end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nInclude only fields that changed this turn. Omit the block entirely if nothing changed.\n';
@@ -6413,13 +6517,27 @@ function buildCompactPrompt(state, settings) {
       lines.push(`Vent Event: ${state.lastVentSummary}`);
     }
   }
+  const activeSlot = state.actors.find((a) => a.id === state.activeActorId);
   const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene);
-  if (otherNpcs.length > 0) {
+  if (activeSlot && !activeSlot.inScene && otherNpcs.length > 0) {
+    lines.length = 1;
+    lines.push(`Time: ${state.time} (3rd-person / active player slot is off-screen)`);
+    for (const npc of otherNpcs) {
+      const npcView = switchActiveActor(state, npc.id);
+      const nt = computeBellyTelemetry(npcView);
+      const itemSummary = formatOrganList(npcView, "stomach", settings.includePreyAppearance);
+      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : "";
+      lines.push(
+        `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% Temp:${nt.tempC}\xB0C | Items: ${itemSummary}${ventNote}`
+      );
+    }
+  } else if (otherNpcs.length > 0) {
     const npcLines = otherNpcs.map((npc) => {
       const npcView = switchActiveActor(state, npc.id);
       const nt = computeBellyTelemetry(npcView);
       const itemSummary = formatOrganList(npcView, "stomach", false);
-      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Items: ${itemSummary}`;
+      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : "";
+      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% | Items: ${itemSummary}${ventNote}`;
     });
     lines.push(`Other in-scene characters:
 ${npcLines.join("\n")}`);
@@ -6668,6 +6786,7 @@ function setup(ctx) {
   let state = createDefaultState();
   let settings = createDefaultSettings();
   let activeTab = "belly";
+  let logOpen = false;
   const send = (msg) => ctx.sendToBackend(msg);
   const fab = h("button", { text: "\u{1FAC3}", title: "Bio-Tracker v2" });
   fab.id = "bt2-fab";
@@ -6675,11 +6794,19 @@ function setup(ctx) {
   const titleEl = h("span", { className: "bt2-title", text: "Bio-Tracker" });
   const rosterBar = h("div", { className: "bt2-roster-bar" });
   const statusStrip = h("div", { className: "bt2-status-strip" });
+  const logBtn = h("button", { className: "bt2-close", text: "\u{1F4DC}", title: "Recent Event Log" });
   const closeBtn = h("button", { className: "bt2-close", text: "\u2715", title: "Close" });
+  const logDrawer = h("div", { className: "bt2-card" });
+  logDrawer.style.display = "none";
+  logDrawer.style.margin = "6px 10px 0";
+  logBtn.addEventListener("click", () => {
+    logOpen = !logOpen;
+    render();
+  });
   const header = h("div", { className: "bt2-header" }, [
     h("div", { className: "bt2-header-top" }, [
       h("div", { className: "bt2-brand" }, [h("span", { className: "bt2-brand-dot" }), titleEl]),
-      closeBtn
+      h("div", { className: "bt2-item-meta" }, [logBtn, closeBtn])
     ]),
     rosterBar,
     statusStrip
@@ -6707,7 +6834,7 @@ function setup(ctx) {
   contentHost.style.flexDirection = "column";
   contentHost.style.overflow = "hidden";
   contentHost.style.flex = "1";
-  const panel = h("div", {}, [header, tabBar, contentHost]);
+  const panel = h("div", {}, [header, logDrawer, tabBar, contentHost]);
   panel.id = "bt2-panel";
   const applySkinVars = () => {
     const stops = resolveSkinPalette(state.character.skinTone ?? "light", state.character.skinCustomHex);
@@ -6783,6 +6910,34 @@ function setup(ctx) {
   };
   const render = () => {
     updateHeader();
+    if (logOpen) {
+      logDrawer.style.display = "flex";
+      logDrawer.innerHTML = "";
+      const evts = state.recentEvents ?? [];
+      logDrawer.append(
+        h("div", { className: "bt2-card-head" }, [
+          h("div", { className: "bt2-card-title", text: `\u{1F4DC} Recent Events (${evts.length})` }),
+          (() => {
+            const cBtn = h("button", { className: "bt2-btn", text: "Clear" });
+            cBtn.addEventListener("click", () => saveState({ ...state, recentEvents: [] }));
+            return cBtn;
+          })()
+        ])
+      );
+      if (evts.length === 0) {
+        logDrawer.append(h("div", { className: "bt2-empty", text: "No events logged yet." }));
+      } else {
+        const list = h("div", { className: "bt2-info-block" });
+        list.style.maxHeight = "140px";
+        list.style.overflowY = "auto";
+        for (const line of [...evts].reverse()) {
+          list.append(h("div", { className: "bt2-empty", text: `\u2022 ${line}` }));
+        }
+        logDrawer.append(list);
+      }
+    } else {
+      logDrawer.style.display = "none";
+    }
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle("active", id === activeTab);
     }

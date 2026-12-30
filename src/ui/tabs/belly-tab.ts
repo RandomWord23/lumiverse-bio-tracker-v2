@@ -199,14 +199,38 @@ export function renderBellyTab(
 
   // Controls & Pred Actions Card (clean 3×2 grid)
   const predRow = h('div', { className: 'bt2-action-grid' })
-  const predActs: { kind: PredActionKind; label: string; cls?: string }[] = [
-    { kind: 'rub', label: '✋ Rub' },
-    { kind: 'squeeze', label: '✊ Squeeze' },
-    { kind: 'flex', label: '💪 Flex' },
-    { kind: 'burp', label: '💨 Burp' },
-    { kind: 'swallowAir', label: '🌬️ +Air' },
-    { kind: 'crush', label: '💥 Crush', cls: 'danger' },
-  ]
+  const predActs: { kind: PredActionKind; label: string; cls?: string }[] =
+    bodyType === 'plant'
+      ? [
+          { kind: 'secreteNectar', label: '🌺 Nectar' },
+          { kind: 'constrictPod', label: '🌿 Constrict' },
+          { kind: 'squeeze', label: '✊ Squeeze' },
+          { kind: 'crush', label: '💥 Crush', cls: 'danger' },
+        ]
+      : bodyType === 'slime'
+        ? [
+            { kind: 'formAirBubble', label: '🫧 +Bubble' },
+            { kind: 'rub', label: '✋ Swirl' },
+            { kind: 'squeeze', label: '✊ Compress' },
+            { kind: 'crush', label: '💥 Crush', cls: 'danger' },
+          ]
+        : bodyType === 'serpentine'
+          ? [
+              { kind: 'constrictCoils', label: '🐍 Constrict' },
+              { kind: 'rub', label: '✋ Rub' },
+              { kind: 'squeeze', label: '✊ Squeeze' },
+              { kind: 'burp', label: '💨 Burp' },
+              { kind: 'swallowAir', label: '🌬️ +Air' },
+              { kind: 'crush', label: '💥 Crush', cls: 'danger' },
+            ]
+          : [
+              { kind: 'rub', label: '✋ Rub' },
+              { kind: 'squeeze', label: '✊ Squeeze' },
+              { kind: 'flex', label: '💪 Flex' },
+              { kind: 'burp', label: '💨 Burp' },
+              { kind: 'swallowAir', label: '🌬️ +Air' },
+              { kind: 'crush', label: '💥 Crush', cls: 'danger' },
+            ]
   if (isDual) {
     predActs.push({ kind: 'passChamber', label: `⬇️ To ${state.character.stomachNames?.[1] || 'Lower'}` })
   }

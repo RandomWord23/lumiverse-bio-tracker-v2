@@ -193,14 +193,29 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     }
   }
 
-  // Compact 1-line summaries ONLY for other in-scene NPCs (0 tokens for off-screen NPCs!)
+  // Compact lines for other in-scene characters (and full detail in 3rd-person when active slot is off-screen!)
+  const activeSlot = state.actors.find((a) => a.id === state.activeActorId)
   const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene)
-  if (otherNpcs.length > 0) {
+  if (activeSlot && !activeSlot.inScene && otherNpcs.length > 0) {
+    // Active character (e.g. "You") is off-screen: clear empty active lines & emit crisp blocks for each in-scene character
+    lines.length = 1 // keep basePrompt
+    lines.push(`Time: ${state.time} (3rd-person / active player slot is off-screen)`)
+    for (const npc of otherNpcs) {
+      const npcView = switchActiveActor(state, npc.id)
+      const nt = computeBellyTelemetry(npcView)
+      const itemSummary = formatOrganList(npcView, 'stomach', settings.includePreyAppearance)
+      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : ''
+      lines.push(
+        `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% Temp:${nt.tempC}°C | Items: ${itemSummary}${ventNote}`,
+      )
+    }
+  } else if (otherNpcs.length > 0) {
     const npcLines = otherNpcs.map((npc) => {
       const npcView = switchActiveActor(state, npc.id)
       const nt = computeBellyTelemetry(npcView)
       const itemSummary = formatOrganList(npcView, 'stomach', false)
-      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Items: ${itemSummary}`
+      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : ''
+      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% | Items: ${itemSummary}${ventNote}`
     })
     lines.push(`Other in-scene characters:\n${npcLines.join('\n')}`)
   }

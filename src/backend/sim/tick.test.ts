@@ -436,3 +436,53 @@ test('plant direct absorption skips colon waste and centaur dual-stomach hands o
   assert.equal(after5h.state.items[0].chamber, 1, 'softened prey should slide into Lower Stomach (chamber 1)')
   assert.ok(after5h.state.slurry2L > 0, 'slurry should drain from Upper into Lower Stomach')
 })
+
+test('LLM hardening: actors[] action routing, name-based update/remove, duplicate guard, NPC auto-link, advanceMinutes, and body patch', () => {
+  const settings = createDefaultSettings()
+  const base = createDefaultState()
+
+  // 1. Create NPC Lyra (54kg) and Pred Vex; then Vex swallows Lyra + updates by name + sets body.plugged + advances 45 min
+  const { state: s1 } = applyPatch(base, {
+    actors: [
+      { actor: 'Lyra', inScene: true, character: { name: 'Lyra', weightKg: 54, heightCm: 162, build: 'slender' } },
+      { actor: 'Vex', inScene: true, character: { name: 'Vex', weightKg: 80 } },
+    ],
+  })
+
+  const applied = applyPatch(s1, {
+    advanceMinutes: 45,
+    actors: [
+      {
+        actor: 'Vex',
+        body: { arousal: 65, anatomy: { plugged: true } },
+        add: [{ organ: 'stomach', name: 'Lyra', type: 'Prey', entry: 'feet-first' }], // omits weight -> should inherit 54kg from Lyra NPC!
+        actions: [{ kind: 'squeeze' }], // stamped to Vex, NOT player!
+      },
+    ],
+  })
+  assert.equal(applied.newTime, '12:45')
+  const ticked = runTick(applied.state, applied.newTime, settings, applied.actions)
+  assert.ok(ticked.state.acid <= 25, 'player acid should NOT rise from Vex squeeze action')
+  const vex = ticked.state.actors.find((a) => a.character.name === 'Vex')!
+  const lyraNpc = ticked.state.actors.find((a) => a.character.name === 'Lyra')!
+  assert.equal(lyraNpc.inScene, false, 'swallowed NPC should automatically flip off-screen')
+  assert.equal(vex.items.length, 1)
+  assert.equal(vex.items[0].initialVolume, 54, 'swallowed NPC should inherit real weightKg')
+  assert.ok(vex.arousal >= 65)
+  assert.equal(vex.anatomy.plugged, true)
+  assert.ok(vex.acid > 25, 'Vex squeeze action should run on Vex')
+
+  // 2. Duplicate guard + name-based update + name-based remove (restores Lyra to inScene!)
+  const { state: dup } = applyPatch(ticked.state, {
+    actor: 'Vex',
+    add: [{ organ: 'stomach', name: 'Lyra', type: 'Prey', doing: 'wiggling' }],
+  })
+  assert.equal(dup.actors.find((a) => a.character.name === 'Vex')!.items.length, 1, 'duplicate add should upsert')
+
+  const { state: released } = applyPatch(dup, {
+    actor: 'Vex',
+    remove: ['Lyra'],
+  })
+  assert.equal(released.actors.find((a) => a.character.name === 'Vex')!.items.length, 0)
+  assert.equal(released.actors.find((a) => a.character.name === 'Lyra')!.inScene, true)
+})

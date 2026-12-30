@@ -30,6 +30,7 @@ export function setup(ctx: SpindleFrontendContext) {
   let state: BioState = createDefaultState()
   let settings: BioSettings = createDefaultSettings()
   let activeTab: TabId = 'belly'
+  let logOpen = false
 
   const send = (msg: FrontendToBackendMessage) => ctx.sendToBackend(msg)
 
@@ -40,12 +41,21 @@ export function setup(ctx: SpindleFrontendContext) {
   const titleEl = h('span', { className: 'bt2-title', text: 'Bio-Tracker' })
   const rosterBar = h('div', { className: 'bt2-roster-bar' })
   const statusStrip = h('div', { className: 'bt2-status-strip' })
+  const logBtn = h('button', { className: 'bt2-close', text: '📜', title: 'Recent Event Log' })
   const closeBtn = h('button', { className: 'bt2-close', text: '✕', title: 'Close' })
+  const logDrawer = h('div', { className: 'bt2-card' })
+  logDrawer.style.display = 'none'
+  logDrawer.style.margin = '6px 10px 0'
+
+  logBtn.addEventListener('click', () => {
+    logOpen = !logOpen
+    render()
+  })
 
   const header = h('div', { className: 'bt2-header' }, [
     h('div', { className: 'bt2-header-top' }, [
       h('div', { className: 'bt2-brand' }, [h('span', { className: 'bt2-brand-dot' }), titleEl]),
-      closeBtn,
+      h('div', { className: 'bt2-item-meta' }, [logBtn, closeBtn]),
     ]),
     rosterBar,
     statusStrip,
@@ -76,7 +86,7 @@ export function setup(ctx: SpindleFrontendContext) {
   contentHost.style.overflow = 'hidden'
   contentHost.style.flex = '1'
 
-  const panel = h('div', {}, [header, tabBar, contentHost])
+  const panel = h('div', {}, [header, logDrawer, tabBar, contentHost])
   panel.id = 'bt2-panel'
 
   const applySkinVars = () => {
@@ -162,6 +172,34 @@ export function setup(ctx: SpindleFrontendContext) {
 
   const render = () => {
     updateHeader()
+    if (logOpen) {
+      logDrawer.style.display = 'flex'
+      logDrawer.innerHTML = ''
+      const evts = state.recentEvents ?? []
+      logDrawer.append(
+        h('div', { className: 'bt2-card-head' }, [
+          h('div', { className: 'bt2-card-title', text: `📜 Recent Events (${evts.length})` }),
+          (() => {
+            const cBtn = h('button', { className: 'bt2-btn', text: 'Clear' })
+            cBtn.addEventListener('click', () => saveState({ ...state, recentEvents: [] }))
+            return cBtn
+          })(),
+        ]),
+      )
+      if (evts.length === 0) {
+        logDrawer.append(h('div', { className: 'bt2-empty', text: 'No events logged yet.' }))
+      } else {
+        const list = h('div', { className: 'bt2-info-block' })
+        list.style.maxHeight = '140px'
+        list.style.overflowY = 'auto'
+        for (const line of [...evts].reverse()) {
+          list.append(h('div', { className: 'bt2-empty', text: `• ${line}` }))
+        }
+        logDrawer.append(list)
+      }
+    } else {
+      logDrawer.style.display = 'none'
+    }
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle('active', id === activeTab)
     }
