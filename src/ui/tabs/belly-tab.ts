@@ -4,6 +4,7 @@ import { computeBellyTelemetry, computeColonTelemetry } from '../../shared/telem
 import type { ActivityLevel, BioSettings, BioState, PredActionKind } from '../../shared/schema'
 import { h, progressBar, rangeRow, segmentedControl, switchRow } from '../components'
 import { renderGiFlowGfx, renderStomachGfx, type BellyViewMode, type GiViewMode } from '../gfx'
+import { renderWebglBelly } from '../webgl-belly'
 
 let sandboxOpen = false
 let bellyView: BellyViewMode = 'front'
@@ -32,6 +33,20 @@ function queuePredAction(
       { id, actor: 'pred', actorName: state.character.name || 'Pred', kind, label },
     ],
   })
+}
+
+function renderStomachGfxOrWebgl(
+  state: BioState,
+  settings: BioSettings,
+  t: ReturnType<typeof computeBellyTelemetry>,
+  mode: BellyViewMode,
+): HTMLElement {
+  const bodyType = state.character.bodyType ?? 'humanoid'
+  if (bodyType === 'humanoid' && !settings.classicBellySvg) {
+    const webglEl = renderWebglBelly(state, t, mode)
+    if (webglEl) return webglEl
+  }
+  return renderStomachGfx(state, t, mode)
 }
 
 export function renderBellyTab(
@@ -119,7 +134,7 @@ export function renderBellyTab(
         onRerender()
       },
     ),
-    renderStomachGfx(state, t, bodyType !== 'humanoid' && bellyView === 'side' ? 'front' : bellyView),
+    renderStomachGfxOrWebgl(state, settings, t, bodyType !== 'humanoid' && bellyView === 'side' ? 'front' : bellyView),
     progressBar(
       t.fillPct > 100 ? `${t.sizeLabel} · ${t.mobilityLabel}` : t.sizeLabel,
       `${Math.round(t.fillPct)}%`,

@@ -152,6 +152,9 @@ export function renderSettingsTab(
       switchRow('Use simple GI diagram (boxes)', Boolean(settings.simpleGiDiagram), (simpleGiDiagram) =>
         onSaveSettings({ ...settings, simpleGiDiagram }),
       ),
+      switchRow('Use classic SVG belly (disable WebGL 3D)', Boolean(settings.classicBellySvg), (classicBellySvg) =>
+        onSaveSettings({ ...settings, classicBellySvg }),
+      ),
     ]),
   )
 

@@ -355,6 +355,8 @@ export interface BioSettings {
   showGfxSandbox: boolean
   /** When true, uses the classic 3-box Lower GI flow diagram instead of the organic intestines SVG. */
   simpleGiDiagram: boolean
+  /** When true, uses the classic 2D SVG belly instead of the interactive WebGL 3D belly. */
+  classicBellySvg: boolean
   toasts: {
     digestion: boolean
     struggle: boolean

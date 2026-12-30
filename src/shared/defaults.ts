@@ -155,6 +155,7 @@ export function createDefaultSettings(): BioSettings {
     includePreyAppearance: false,
     showGfxSandbox: false,
     simpleGiDiagram: false,
+    classicBellySvg: false,
     toasts: {
       digestion: true,
       struggle: true,

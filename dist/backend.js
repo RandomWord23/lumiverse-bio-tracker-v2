@@ -141,6 +141,7 @@ function createDefaultSettings() {
     includePreyAppearance: false,
     showGfxSandbox: false,
     simpleGiDiagram: false,
+    classicBellySvg: false,
     toasts: {
       digestion: true,
       struggle: true,
