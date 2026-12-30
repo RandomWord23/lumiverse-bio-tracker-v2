@@ -18,6 +18,9 @@ function createDefaultCharacter(name = "") {
   return {
     name,
     species: "Human",
+    bodyType: "humanoid",
+    stomachCount: 1,
+    stomachNames: ["Upper Stomach", "Lower Stomach"],
     gender: "",
     pronouns: "",
     age: "",
@@ -54,8 +57,10 @@ function createDefaultActor(id, role, name = "") {
     capacityRatio: 1.2,
     acid: 25,
     acidPotency: 1,
+    acid2: 35,
     tempC: 37,
     slurryL: 0,
+    slurry2L: 0,
     gasL: 0,
     airL: 0,
     oxygenPct: 100,
@@ -170,8 +175,10 @@ function extractActorFields(a) {
     capacityRatio: a.capacityRatio,
     acid: a.acid,
     acidPotency: a.acidPotency,
+    acid2: typeof a.acid2 === "number" ? a.acid2 : 35,
     tempC: typeof a.tempC === "number" ? a.tempC : 37,
     slurryL: a.slurryL,
+    slurry2L: typeof a.slurry2L === "number" ? a.slurry2L : 0,
     gasL: a.gasL,
     airL: a.airL,
     oxygenPct: a.oxygenPct,
@@ -231,8 +238,10 @@ function syncActiveActorToRoster(state) {
       capacityRatio: next.capacityRatio,
       acid: next.acid,
       acidPotency: next.acidPotency,
+      acid2: next.acid2,
       tempC: next.tempC,
       slurryL: next.slurryL,
+      slurry2L: next.slurry2L,
       gasL: next.gasL,
       airL: next.airL,
       oxygenPct: next.oxygenPct,
@@ -310,6 +319,15 @@ function getStomachCapacity(state) {
   const wt = Math.max(1, state.character.weightKg || 60);
   const ratio = Math.max(0.1, state.capacityRatio || 1.2);
   return Number((wt * ratio).toFixed(2));
+}
+function getChamberCapacity(state, chamber) {
+  const total = getStomachCapacity(state);
+  if ((state.character.stomachCount ?? 1) !== 2) return total;
+  return Number((total * (chamber === 0 ? 0.35 : 0.65)).toFixed(2));
+}
+function usesDirectAbsorption(state) {
+  const bt = state.character.bodyType ?? "humanoid";
+  return bt === "plant" || bt === "slime";
 }
 function gearConditionLabel(item) {
   const pct = item.integrity;
@@ -457,7 +475,12 @@ var SKIN_TONE_PRESETS = {
   olive: { label: "Olive", swatch: "#c79a6b", stops: ["#e8c499", "#c79a6b", "#966c44", "#634326", "#3d2815"] },
   brown: { label: "Brown", swatch: "#8f593c", stops: ["#b57d5d", "#8f593c", "#693b24", "#472515", "#2b150b"] },
   deep: { label: "Deep", swatch: "#593424", stops: ["#7d4e39", "#593424", "#3f2216", "#29140c", "#170a06"] },
-  pale: { label: "Pale", swatch: "#d6d4e6", stops: ["#f2f1fa", "#d6d4e6", "#a8a3bf", "#6d6785", "#423d57"] }
+  pale: { label: "Pale", swatch: "#d6d4e6", stops: ["#f2f1fa", "#d6d4e6", "#a8a3bf", "#6d6785", "#423d57"] },
+  leaf: { label: "Leaf", swatch: "#5ea35c", stops: ["#9be090", "#5ea35c", "#3c7a3e", "#245228", "#143318"] },
+  crimson: { label: "Crimson", swatch: "#b83c48", stops: ["#e87b84", "#b83c48", "#8a2530", "#5c141d", "#380a10"] },
+  tawny: { label: "Tawny", swatch: "#c28b52", stops: ["#e8bb84", "#c28b52", "#946232", "#633e1c", "#3d240e"] },
+  obsidian: { label: "Obsidian", swatch: "#3d4154", stops: ["#6c728f", "#3d4154", "#292c3b", "#1a1c26", "#0e0f17"] },
+  slime: { label: "Slime", swatch: "#4fd1c5", stops: ["#a7f3eb", "#4fd1c5", "#2aa198", "#186b66", "#0d4240"] }
 };
 function hexToRgb(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -521,12 +544,13 @@ var ACTIVITY_SLOSH = {
   active: 1.35,
   strenuous: 1.75
 };
-function computeBellyTelemetry(state) {
-  const capacityL = getStomachCapacity(state);
-  const solidL = state.items.filter((i) => i.organ === "stomach").reduce((acc, i) => acc + i.volume, 0);
-  const slurryL = Math.max(0, state.slurryL);
-  const gasL = Math.max(0, state.gasL);
-  const airL = Math.max(0, state.airL);
+function computeBellyTelemetry(state, chamber) {
+  const isDual = (state.character.stomachCount ?? 1) === 2;
+  const capacityL = isDual && chamber !== void 0 ? getChamberCapacity(state, chamber) : getStomachCapacity(state);
+  const solidL = state.items.filter((i) => i.organ === "stomach" && (!isDual || chamber === void 0 || (i.chamber ?? 0) === chamber)).reduce((acc, i) => acc + i.volume, 0);
+  const slurryL = !isDual ? Math.max(0, state.slurryL) : chamber === 0 ? Math.max(0, state.slurryL) : chamber === 1 ? Math.max(0, state.slurry2L ?? 0) : Math.max(0, state.slurryL) + Math.max(0, state.slurry2L ?? 0);
+  const gasL = chamber === 1 ? 0 : Math.max(0, state.gasL);
+  const airL = chamber === 1 ? 0 : Math.max(0, state.airL);
   const totalBellyL = Number((solidL + slurryL + gasL + airL).toFixed(2));
   const fillPct = capacityL > 0 ? totalBellyL / capacityL * 100 : 0;
   const contentsL = solidL + slurryL;
@@ -1858,6 +1882,30 @@ function runSingleAction(state, kind, targetId, volume, events) {
     tryWakeSleepingPrey(state, 0.95, "the heavy crush", events);
     return;
   }
+  if (kind === "passChamber") {
+    if ((state.character.stomachCount ?? 1) !== 2) return;
+    const ch2Name = state.character.stomachNames?.[1] || "Lower Stomach";
+    let movedCount = 0;
+    for (const item of state.items) {
+      if (item.organ === "stomach" && (item.chamber ?? 0) === 0) {
+        item.chamber = 1;
+        movedCount++;
+      }
+    }
+    let movedSlurry = 0;
+    if (state.slurryL > 0.05) {
+      movedSlurry = Number((state.slurryL * 0.45).toFixed(2));
+      state.slurryL = Math.max(0, Number((state.slurryL - movedSlurry).toFixed(2)));
+      state.slurry2L = Number(((state.slurry2L ?? 0) + movedSlurry).toFixed(2));
+    }
+    if (movedCount > 0 || movedSlurry > 0) {
+      events.push({
+        category: "digestion",
+        message: `Pushed ${movedCount > 0 ? `${movedCount} item(s)` : ""}${movedCount > 0 && movedSlurry > 0 ? " + " : ""}${movedSlurry > 0 ? `${movedSlurry.toFixed(1)}L slurry` : ""} down into ${ch2Name}.`
+      });
+    }
+    return;
+  }
   if (kind === "expelColon") {
     const ct = computeColonTelemetry(state);
     if (ct.plugged) {
@@ -2134,6 +2182,9 @@ function updateSubmersion(state) {
 function runGiPipeline(state, settings, elapsedHours) {
   const events = [];
   const cap = getStomachCapacity(state);
+  const isDual = (state.character.stomachCount ?? 1) === 2;
+  const directAbsorb = usesDirectAbsorption(state);
+  const isPlant = state.character.bodyType === "plant";
   const actMult = ACTIVITY_DIGEST_MULT[state.activity] ?? 1;
   const metaMult = clamp(state.character.metabolismMult || 1, 0.25, 4);
   const speedMult = clamp((settings.digestionSpeed || 1) * metaMult, 0.25, 6);
@@ -2162,6 +2213,10 @@ function runGiPipeline(state, settings, elapsedHours) {
     state.acid = clamp(state.acid + (8 + fillRatio * 14 + boost) * elapsedHours, 15, 100);
   } else {
     state.acid = clamp(state.acid - 10 * elapsedHours, 20, 100);
+  }
+  if (isDual) {
+    const hasCh2 = stomachItems.some((i) => (i.chamber ?? 0) === 1) || (state.slurry2L ?? 0) > 0.2;
+    state.acid2 = hasCh2 ? clamp((state.acid2 ?? 35) + 16 * elapsedHours, 25, 100) : clamp((state.acid2 ?? 35) - 10 * elapsedHours, 30, 100);
   }
   let targetPotency = 1 + state.alcoholBoost / 100 * 0.35 + (hasSpicy ? 0.15 : 0);
   if (hasWater) targetPotency -= 0.25;
@@ -2289,7 +2344,9 @@ function runGiPipeline(state, settings, elapsedHours) {
       }
     }
     const staminaGate = item.type === "Prey" && item.lifeState !== "dead" && item.stamina > 50 && item.willingness !== "eager" ? 0.75 : 1;
-    const deltaProg = BASE_BREAKDOWN_PER_HOUR * acidMult * subMult * sizeMult * typeMult * willMult * gearGate * staminaGate * actMult * speedMult * elapsedHours;
+    const itemChamber = isDual ? item.chamber ?? 0 : 0;
+    const chamberSpeedMult = isDual ? itemChamber === 0 ? 0.78 : 1.18 : 1;
+    const deltaProg = BASE_BREAKDOWN_PER_HOUR * acidMult * chamberSpeedMult * subMult * sizeMult * typeMult * willMult * gearGate * staminaGate * actMult * speedMult * elapsedHours;
     const prevProg = item.progress;
     const nextProg = clamp(prevProg + deltaProg, 0, 100);
     const deltaFrac = (nextProg - prevProg) / 100;
@@ -2298,7 +2355,22 @@ function runGiPipeline(state, settings, elapsedHours) {
     newlyLiquefied += liquefiedNow;
     item.progress = Number(nextProg.toFixed(1));
     item.volume = Math.max(0, Number((item.initialVolume * (1 - nextProg / 100 * (1 - item.remainsFraction))).toFixed(2)));
-    state.slurryL = Number((state.slurryL + liquefiedNow).toFixed(2));
+    if (isDual && itemChamber === 1) {
+      state.slurry2L = Number(((state.slurry2L ?? 0) + liquefiedNow).toFixed(2));
+    } else {
+      state.slurryL = Number((state.slurryL + liquefiedNow).toFixed(2));
+    }
+    if (isPlant && item.type === "Prey" && item.lifeState !== "dead") {
+      item.arousal = Math.round(clamp((item.arousal ?? 0) + 12 * elapsedHours, 0, 100));
+    }
+    if (isDual && itemChamber === 0 && nextProg >= 35 && nextProg < 100) {
+      item.chamber = 1;
+      const ch2Name = state.character.stomachNames?.[1] || "Lower Stomach";
+      events.push({
+        category: "digestion",
+        message: `${item.name} softened and slid down into ${ch2Name}!`
+      });
+    }
     if (item.type === "Prey") {
       item.zones = computePreyZones(item);
     }
@@ -2368,9 +2440,36 @@ function runGiPipeline(state, settings, elapsedHours) {
   }
   const passiveVent = (state.activity === "resting" ? 0.8 : 0.3) * elapsedHours;
   state.gasL = Math.max(0, Number((state.gasL - passiveVent).toFixed(2)));
-  if (state.slurryL > 0) {
-    const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8);
-    const fattyMult = hasFatty ? 0.7 : 1;
+  const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8);
+  const fattyMult = hasFatty ? 0.7 : 1;
+  if (directAbsorb) {
+    if (state.slurryL > 0) {
+      const absFrac = clamp(0.18 * actMult * speedMult * elapsedHours, 0, 0.75);
+      const absorbed = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * absFrac).toFixed(2));
+      state.slurryL = Math.max(0, Number((state.slurryL - absorbed).toFixed(2)));
+      state.totalDigestedVol = Number((state.totalDigestedVol + absorbed).toFixed(2));
+      if (settings.nutrientAbsorption && absorbed > 0) {
+        const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1);
+        const weightGain = Number((absorbed * retention).toFixed(3));
+        if (weightGain > 1e-3) {
+          state.character.weightKg = Number((state.character.weightKg + weightGain).toFixed(2));
+        }
+      }
+    }
+  } else if (isDual) {
+    if (state.slurryL > 0) {
+      const passFrac = clamp(0.22 * actMult * speedMult * elapsedHours, 0, 0.85);
+      const passed = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * passFrac).toFixed(2));
+      state.slurryL = Math.max(0, Number((state.slurryL - passed).toFixed(2)));
+      state.slurry2L = Number(((state.slurry2L ?? 0) + passed).toFixed(2));
+    }
+    if ((state.slurry2L ?? 0) > 0) {
+      const drainedFrac = clamp(emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours, 0, 0.85);
+      const drained = (state.slurry2L ?? 0) < 0.08 ? state.slurry2L ?? 0 : Number(((state.slurry2L ?? 0) * drainedFrac).toFixed(2));
+      state.slurry2L = Math.max(0, Number(((state.slurry2L ?? 0) - drained).toFixed(2)));
+      state.smallIntestineL = Number((state.smallIntestineL + drained).toFixed(2));
+    }
+  } else if (state.slurryL > 0) {
     const drainedFrac = clamp(emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours, 0, 0.85);
     const drained = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * drainedFrac).toFixed(2));
     state.slurryL = Math.max(0, Number((state.slurryL - drained).toFixed(2)));
@@ -2869,7 +2968,7 @@ function runVenting(state, settings, elapsedHours, executedKinds, climaxedThisTu
   state.lastVentSummary = void 0;
   state.upperTell = void 0;
   state.lowerTell = void 0;
-  if (!settings.ventEngine) {
+  if (!settings.ventEngine || usesDirectAbsorption(state)) {
     state.upperSlipRisk = 0;
     state.lowerSlipRisk = 0;
     return events;
@@ -3334,9 +3433,120 @@ function getMotionClass(state, t) {
 function renderStomachGfx(state, t, mode) {
   const wrap = document.createElement("div");
   wrap.className = "bt2-gfx-box";
-  const g = getBellyGeometry(t);
+  const bodyType = state.character.bodyType ?? "humanoid";
   const motionCls = getMotionClass(state, t);
   const isOver = t.fillPct > 100;
+  if (bodyType !== "humanoid") {
+    const fillFrac = clamp2(t.fillPct / 115, 0.08, 1.05);
+    const bulgeScale = (0.74 + fillFrac * 0.4).toFixed(2);
+    const fluidY = (205 - clamp2(state.acid / 100 * 0.35 + fillFrac * 0.65, 0.1, 0.94) * 155).toFixed(1);
+    const waveSpeed = Math.max(2.4, 6.2 - t.loudnessPct / 100 * 3.4).toFixed(2);
+    const strokeCol = isOver ? "#f43f5e" : "var(--bt2-skin-4, #334155)";
+    if (bodyType === "plant") {
+      const podPath = `M 84,36 C 68,54 46,94 52,146 C 58,192 88,216 122,216 C 156,216 186,192 192,146 C 198,94 176,54 160,36 Z`;
+      wrap.innerHTML = `
+        <div class="bt2-stage">
+          <svg viewBox="0 0 244 230" class="bt2-svg-belly ${motionCls}">
+            <defs>
+              <radialGradient id="btPodSkin" cx="38%" cy="32%" r="70%">
+                <stop offset="0%" stop-color="var(--bt2-skin-0, #9be090)"/>
+                <stop offset="50%" stop-color="var(--bt2-skin-1, #5ea35c)"/>
+                <stop offset="100%" stop-color="var(--bt2-skin-3, #245228)"/>
+              </radialGradient>
+              <linearGradient id="btNectar" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="rgba(217, 249, 157, 0.78)"/>
+                <stop offset="100%" stop-color="rgba(101, 163, 13, 0.92)"/>
+              </linearGradient>
+              <clipPath id="btPodClip"><path d="${podPath}"/></clipPath>
+            </defs>
+            <g transform="translate(122,126) scale(${bulgeScale},1) translate(-122,-126)">
+              <path d="${podPath}" fill="url(#btPodSkin)" fill-opacity="${mode === "xray" ? "0.42" : "0.88"}" stroke="${strokeCol}" stroke-width="2"/>
+              <g clip-path="url(#btPodClip)">
+                <g class="bt2-wave" style="animation-duration:${waveSpeed}s">
+                  <path d="M -40 ${fluidY} Q 15 ${(Number(fluidY) - 6).toFixed(1)} 70 ${fluidY} T 180 ${fluidY} T 290 ${fluidY} T 400 ${fluidY} L 400 240 L -40 240 Z" fill="url(#btNectar)" opacity="${mode === "xray" ? "0.92" : "0.46"}"/>
+                </g>
+                <path d="M 122,42 L 122,212 M 86,78 C 98,108 106,144 104,196 M 158,78 C 146,108 138,144 140,196" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1.3"/>
+                <circle cx="102" cy="186" r="3" fill="rgba(255,255,255,0.55)" class="bt2-bubble" style="animation-duration:2.8s"/>
+                <circle cx="142" cy="194" r="2.4" fill="rgba(255,255,255,0.5)" class="bt2-bubble" style="animation-duration:3.4s;animation-delay:-1.2s"/>
+              </g>
+              <ellipse cx="122" cy="36" rx="42" ry="12" fill="var(--bt2-skin-2, #3c7a3e)" stroke="${strokeCol}" stroke-width="1.8"/>
+              <ellipse cx="122" cy="36" rx="30" ry="7" fill="#182e18" opacity="0.85"/>
+            </g>
+          </svg>
+        </div>
+      `;
+      return wrap;
+    }
+    if (bodyType === "slime") {
+      const rx = (56 + fillFrac * 36).toFixed(1);
+      const ry = (50 + fillFrac * 32).toFixed(1);
+      wrap.innerHTML = `
+        <div class="bt2-stage">
+          <svg viewBox="0 0 244 230" class="bt2-svg-belly ${motionCls}">
+            <defs>
+              <radialGradient id="btSlimeGrad" cx="38%" cy="30%" r="68%">
+                <stop offset="0%" stop-color="var(--bt2-skin-0, #a7f3eb)" stop-opacity="0.92"/>
+                <stop offset="55%" stop-color="var(--bt2-skin-1, #4fd1c5)" stop-opacity="0.72"/>
+                <stop offset="100%" stop-color="var(--bt2-skin-3, #186b66)" stop-opacity="0.88"/>
+              </radialGradient>
+            </defs>
+            <ellipse cx="122" cy="128" rx="${rx}" ry="${ry}" fill="url(#btSlimeGrad)" stroke="${isOver ? "#f43f5e" : "rgba(255,255,255,0.45)"}" stroke-width="2"/>
+            <ellipse cx="122" cy="134" rx="${(Number(rx) * 0.52).toFixed(1)}" ry="${(Number(ry) * 0.45).toFixed(1)}" fill="var(--bt2-skin-0, #a7f3eb)" opacity="${mode === "xray" ? "0.42" : "0.22"}"/>
+            <ellipse cx="96" cy="96" rx="22" ry="11" transform="rotate(-24 96 96)" fill="rgba(255,255,255,0.48)"/>
+            <circle cx="88" cy="148" r="4" fill="rgba(255,255,255,0.5)" class="bt2-bubble" style="animation-duration:3.2s"/>
+            <circle cx="148" cy="158" r="3" fill="rgba(255,255,255,0.45)" class="bt2-bubble" style="animation-duration:2.6s;animation-delay:-1s"/>
+          </svg>
+        </div>
+      `;
+      return wrap;
+    }
+    if (bodyType === "serpentine") {
+      const lumpRx = (26 + fillFrac * 34).toFixed(1);
+      const lumpRy = (20 + fillFrac * 26).toFixed(1);
+      wrap.innerHTML = `
+        <div class="bt2-stage">
+          <svg viewBox="0 0 244 230" class="bt2-svg-belly ${motionCls}">
+            <defs>
+              <linearGradient id="btSerpGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--bt2-skin-0, #9be090)"/>
+                <stop offset="52%" stop-color="var(--bt2-skin-1, #5ea35c)"/>
+                <stop offset="100%" stop-color="var(--bt2-skin-4, #143318)"/>
+              </linearGradient>
+            </defs>
+            <path d="M 36,64 C 84,38 176,42 204,76 C 224,102 184,128 122,124 C 58,120 26,150 56,180 C 86,210 172,204 208,184" fill="none" stroke="var(--bt2-skin-4, #143318)" stroke-width="26" stroke-linecap="round"/>
+            <path d="M 36,64 C 84,38 176,42 204,76 C 224,102 184,128 122,124 C 58,120 26,150 56,180 C 86,210 172,204 208,184" fill="none" stroke="url(#btSerpGrad)" stroke-width="22" stroke-linecap="round"/>
+            <ellipse cx="122" cy="124" rx="${lumpRx}" ry="${lumpRy}" fill="url(#btSerpGrad)" fill-opacity="${mode === "xray" ? "0.45" : "0.96"}" stroke="${strokeCol}" stroke-width="2"/>
+            ${mode === "xray" ? `<ellipse cx="122" cy="128" rx="${(Number(lumpRx) * 0.72).toFixed(1)}" ry="${(Number(lumpRy) * 0.62).toFixed(1)}" fill="rgba(52, 211, 153, 0.45)"/>` : `<ellipse cx="112" cy="112" rx="${(Number(lumpRx) * 0.45).toFixed(1)}" ry="7" fill="rgba(255,255,255,0.28)"/>`}
+          </svg>
+        </div>
+      `;
+      return wrap;
+    }
+    const sagY = (132 + fillFrac * 66).toFixed(1);
+    const feralPath = `M 34,68 C 72,56 172,56 210,68 C 216,118 198,${sagY} 122,${sagY} C 46,${sagY} 28,118 34,68 Z`;
+    wrap.innerHTML = `
+      <div class="bt2-stage">
+        <svg viewBox="0 0 244 230" class="bt2-svg-belly ${motionCls}">
+          <defs>
+            <radialGradient id="btFeralSkin" cx="44%" cy="32%" r="68%">
+              <stop offset="0%" stop-color="var(--bt2-skin-0, #e8bb84)"/>
+              <stop offset="52%" stop-color="var(--bt2-skin-1, #c28b52)"/>
+              <stop offset="100%" stop-color="var(--bt2-skin-4, #3d240e)"/>
+            </radialGradient>
+            <clipPath id="btFeralClip"><path d="${feralPath}"/></clipPath>
+          </defs>
+          <path d="${feralPath}" fill="url(#btFeralSkin)" fill-opacity="${mode === "xray" ? "0.35" : "0.95"}" stroke="${strokeCol}" stroke-width="2"/>
+          ${mode === "xray" ? `<g clip-path="url(#btFeralClip)">
+                   <g class="bt2-wave" style="animation-duration:${waveSpeed}s">
+                     <path d="M -40 ${fluidY} Q 15 ${(Number(fluidY) - 6).toFixed(1)} 70 ${fluidY} T 180 ${fluidY} T 290 ${fluidY} T 400 ${fluidY} L 400 240 L -40 240 Z" fill="rgba(52, 211, 153, 0.52)"/>
+                   </g>
+                 </g>` : `<ellipse cx="116" cy="108" rx="46" ry="18" fill="rgba(255,244,232,0.2)"/>`}
+        </svg>
+      </div>
+    `;
+    return wrap;
+  }
+  const g = getBellyGeometry(t);
   const showSubsurface = (motionCls === "bt2-m-twitch" || motionCls === "bt2-m-active" || motionCls === "bt2-m-frantic") && t.fillPct >= 10;
   const sharedDefs2 = `
     <radialGradient id="btSkin" cx="38%" cy="32%" r="68%" fx="34%" fy="28%">
@@ -3844,6 +4054,7 @@ function renderGiFlowGfx(state, simple = false, mode = "xray") {
 var sandboxOpen = false;
 var bellyView = "front";
 var giView = "xray";
+var activeChamber = "both";
 function advanceClockOneHour(clock) {
   const cur = parseClock(clock) ?? 12;
   const next = (cur + 1) % 24;
@@ -3863,8 +4074,14 @@ function queuePredAction(state, kind, label, onSaveState) {
 }
 function renderBellyTab(state, settings, onSaveState, onRerender) {
   const wrap = h("div", { className: "bt2-body" });
-  const t = computeBellyTelemetry(state);
-  const cap = getStomachCapacity(state);
+  const isDual = (state.character.stomachCount ?? 1) === 2;
+  const directAbsorb = usesDirectAbsorption(state);
+  const bodyType = state.character.bodyType ?? "humanoid";
+  if (!isDual) activeChamber = "both";
+  const chIdx = activeChamber === "0" ? 0 : activeChamber === "1" ? 1 : void 0;
+  const t = computeBellyTelemetry(state, isDual ? chIdx : void 0);
+  const cap = t.capacityL;
+  const stomTitle = bodyType === "plant" ? "\u{1FAB4} Pitcher Pod Capacity" : bodyType === "slime" ? "\u{1FAE7} Gel Core Capacity" : isDual && chIdx !== void 0 ? `\u{1FAC3} ${state.character.stomachNames?.[chIdx] || (chIdx === 0 ? "Upper Stomach" : "Lower Stomach")}` : "\u{1FAC3} Stomach Capacity";
   if (state.pendingActions.length > 0) {
     const tray = h("div", { className: "bt2-queue-tray" });
     tray.append(h("div", { className: "bt2-card-title", text: "Queued for next Generate" }));
@@ -3882,51 +4099,73 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
     tray.append(chips);
     wrap.append(tray);
   }
-  wrap.append(
-    h("div", { className: "bt2-card" }, [
-      h("div", { className: "bt2-card-head" }, [
-        h("div", { className: "bt2-card-title", text: "\u{1FAC3} Stomach Capacity" }),
-        h("span", { className: "bt2-count-badge", text: `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)} L` })
-      ]),
+  const heroChildren = [
+    h("div", { className: "bt2-card-head" }, [
+      h("div", { className: "bt2-card-title", text: stomTitle }),
+      h("span", { className: "bt2-count-badge", text: `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)} L` })
+    ])
+  ];
+  if (isDual) {
+    const n0 = state.character.stomachNames?.[0] || "Upper";
+    const n1 = state.character.stomachNames?.[1] || "Lower";
+    heroChildren.push(
       segmentedControl(
         [
-          { value: "front", label: "Front" },
-          { value: "side", label: "Side" },
-          { value: "xray", label: "X-Ray" }
+          { value: "both", label: "Both" },
+          { value: "0", label: n0 },
+          { value: "1", label: n1 }
         ],
-        bellyView,
+        activeChamber,
         (next) => {
-          bellyView = next;
+          activeChamber = next;
           onRerender();
         }
-      ),
-      renderStomachGfx(state, t, bellyView),
-      progressBar(
-        t.fillPct > 100 ? `${t.sizeLabel} \xB7 ${t.mobilityLabel}` : t.sizeLabel,
-        `${Math.round(t.fillPct)}%`,
-        t.fillPct,
-        t.fillPct > 100 ? "crit" : t.fillPct >= 75 ? "warn" : "accent"
-      ),
-      h("div", { className: "bt2-metric-grid" }, [
-        h("div", { className: "bt2-mini-stat" }, [
-          h("span", { className: "bt2-stat-label", text: "Solid" }),
-          h("span", { className: "bt2-mini-val", text: `${t.solidL.toFixed(1)}L` })
-        ]),
-        h("div", { className: "bt2-mini-stat" }, [
-          h("span", { className: "bt2-stat-label", text: "Slurry" }),
-          h("span", { className: "bt2-mini-val", text: `${t.slurryL.toFixed(1)}L` })
-        ]),
-        h("div", { className: "bt2-mini-stat" }, [
-          h("span", { className: "bt2-stat-label", text: "Gas" }),
-          h("span", { className: "bt2-mini-val", text: `${t.gasL.toFixed(1)}L` })
-        ]),
-        h("div", { className: "bt2-mini-stat" }, [
-          h("span", { className: "bt2-stat-label", text: `Air (O\u2082 ${Math.round(state.oxygenPct)}%)` }),
-          h("span", { className: "bt2-mini-val", text: `${t.airL.toFixed(1)}L` })
-        ])
+      )
+    );
+  }
+  heroChildren.push(
+    segmentedControl(
+      bodyType === "humanoid" ? [
+        { value: "front", label: "Front" },
+        { value: "side", label: "Side" },
+        { value: "xray", label: "X-Ray" }
+      ] : [
+        { value: "front", label: "Exterior" },
+        { value: "xray", label: "X-Ray" }
+      ],
+      bodyType !== "humanoid" && bellyView === "side" ? "front" : bellyView,
+      (next) => {
+        bellyView = next;
+        onRerender();
+      }
+    ),
+    renderStomachGfx(state, t, bodyType !== "humanoid" && bellyView === "side" ? "front" : bellyView),
+    progressBar(
+      t.fillPct > 100 ? `${t.sizeLabel} \xB7 ${t.mobilityLabel}` : t.sizeLabel,
+      `${Math.round(t.fillPct)}%`,
+      t.fillPct,
+      t.fillPct > 100 ? "crit" : t.fillPct >= 75 ? "warn" : "accent"
+    ),
+    h("div", { className: "bt2-metric-grid" }, [
+      h("div", { className: "bt2-mini-stat" }, [
+        h("span", { className: "bt2-stat-label", text: "Solid" }),
+        h("span", { className: "bt2-mini-val", text: `${t.solidL.toFixed(1)}L` })
+      ]),
+      h("div", { className: "bt2-mini-stat" }, [
+        h("span", { className: "bt2-stat-label", text: "Slurry" }),
+        h("span", { className: "bt2-mini-val", text: `${t.slurryL.toFixed(1)}L` })
+      ]),
+      h("div", { className: "bt2-mini-stat" }, [
+        h("span", { className: "bt2-stat-label", text: "Gas" }),
+        h("span", { className: "bt2-mini-val", text: `${t.gasL.toFixed(1)}L` })
+      ]),
+      h("div", { className: "bt2-mini-stat" }, [
+        h("span", { className: "bt2-stat-label", text: `Air (O\u2082 ${Math.round(state.oxygenPct)}%)` }),
+        h("span", { className: "bt2-mini-val", text: `${t.airL.toFixed(1)}L` })
       ])
     ])
   );
+  wrap.append(h("div", { className: "bt2-card" }, heroChildren));
   wrap.append(
     h("div", { className: "bt2-card" }, [
       h("div", { className: "bt2-card-title", text: "Vitals & Belly Feel" }),
@@ -3980,6 +4219,9 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
     { kind: "swallowAir", label: "\u{1F32C}\uFE0F +Air" },
     { kind: "crush", label: "\u{1F4A5} Crush", cls: "danger" }
   ];
+  if (isDual) {
+    predActs.push({ kind: "passChamber", label: `\u2B07\uFE0F To ${state.character.stomachNames?.[1] || "Lower"}` });
+  }
   for (const act of predActs) {
     const btn = h("button", { className: `bt2-btn${act.cls ? ` ${act.cls}` : ""}`, text: act.label });
     btn.addEventListener("click", () => queuePredAction(state, act.kind, act.label, onSaveState));
@@ -4015,113 +4257,137 @@ function renderBellyTab(state, settings, onSaveState, onRerender) {
       predRow
     ])
   );
-  const expelBtn = h("button", { className: "bt2-btn", text: "Queue Expel" });
-  expelBtn.addEventListener("click", () => queuePredAction(state, "expelColon", "Expel Colon", onSaveState));
-  const colonExtras = [];
-  if (state.colonRemains.length > 0) colonExtras.push(`${state.colonRemains.length} remains`);
-  if (state.colonGear.length > 0) colonExtras.push(`${state.colonGear.length} item(s)`);
-  const colonSub = colonExtras.length ? `+ ${colonExtras.join(", ")}` : "waste only";
-  const lowerCard = h("div", { className: "bt2-card" }, [
-    h("div", { className: "bt2-card-head" }, [
-      h("div", { className: "bt2-card-title", text: "\u{1F300} Lower GI Pipeline" }),
-      expelBtn
-    ])
-  ]);
-  if (!settings.simpleGiDiagram) {
-    lowerCard.append(
-      segmentedControl(
-        [
-          { value: "exterior", label: "Exterior" },
-          { value: "xray", label: "X-Ray" }
-        ],
-        giView,
-        (next) => {
-          giView = next;
-          onRerender();
-        }
-      )
-    );
-  }
-  const ct = computeColonTelemetry(state);
-  lowerCard.append(
-    renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram), giView),
-    h("div", { className: "bt2-grid-2" }, [
-      h("div", { className: "bt2-stat-tile" }, [
-        h("div", { className: "bt2-stat-label", text: "Small Intestine" }),
-        h("div", { className: "bt2-stat-value", text: `${state.smallIntestineL.toFixed(1)}L` }),
-        h("div", { className: "bt2-empty", text: `${settings.massRetentionPct}% retention` })
+  const expelBtn = h("button", {
+    className: "bt2-btn",
+    text: directAbsorb ? "Eject Remains" : "Queue Expel"
+  });
+  expelBtn.addEventListener("click", () => queuePredAction(state, "expelColon", directAbsorb ? "Eject Remains" : "Expel Colon", onSaveState));
+  if (directAbsorb) {
+    const directCard = h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-head" }, [
+        h("div", { className: "bt2-card-title", text: bodyType === "plant" ? "\u{1FAB4} Direct Pod Absorption" : "\u{1FAE7} Direct Gel Absorption" }),
+        expelBtn
       ]),
-      h("div", { className: "bt2-stat-tile" }, [
-        h("div", { className: "bt2-stat-label", text: "Colon (Holding)" }),
-        h("div", {
-          className: "bt2-stat-value",
-          text: settings.wasteEngine ? `${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L` : `${state.colonWasteL.toFixed(1)}L`
-        }),
-        h("div", {
-          className: "bt2-empty",
-          text: settings.wasteEngine ? `${ct.urgencyLabel} \xB7 ${colonSub}` : colonSub
-        })
+      h("div", { className: "bt2-empty", text: `Absorbing directly through walls (${settings.massRetentionPct}% retention, no colon waste).` })
+    ]);
+    if (state.colonGear.length > 0 || state.colonRemains.length > 0) {
+      const tags = h("div", { className: "bt2-feel-tags" });
+      for (const r of state.colonRemains) {
+        tags.append(h("span", { className: "bt2-feel-tag", text: `\u{1F9B4} ${r.name} (${r.volume}L)` }));
+      }
+      for (const g of state.colonGear) {
+        tags.append(h("span", { className: "bt2-feel-tag", text: `\u{1F392} ${g.name} (${g.material} ${g.integrity}%)` }));
+      }
+      directCard.append(tags);
+    }
+    wrap.append(directCard);
+  } else {
+    const colonExtras = [];
+    if (state.colonRemains.length > 0) colonExtras.push(`${state.colonRemains.length} remains`);
+    if (state.colonGear.length > 0) colonExtras.push(`${state.colonGear.length} item(s)`);
+    const colonSub = colonExtras.length ? `+ ${colonExtras.join(", ")}` : "waste only";
+    const lowerCard = h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-head" }, [
+        h("div", { className: "bt2-card-title", text: "\u{1F300} Lower GI Pipeline" }),
+        expelBtn
       ])
-    ])
-  );
-  if (settings.wasteEngine) {
-    lowerCard.append(
-      progressBar(
-        `Colon Fullness \xB7 ${ct.urgencyLabel}`,
-        `${Math.round(ct.fillPct)}%`,
-        ct.fillPct,
-        ct.fillPct >= 100 ? "crit" : ct.fillPct >= 75 ? "warn" : ct.fillPct >= 40 ? "accent" : "safe"
-      ),
-      h("div", { className: "bt2-feel-tags" }, [
-        h("span", { className: "bt2-feel-tag", text: `Consistency: ${ct.consistencyLabel}` }),
-        h("span", { className: "bt2-feel-tag", text: `Waste: ${ct.wasteL.toFixed(1)}L` }),
-        ...(state.colonGasL ?? 0) > 0.05 ? [h("span", { className: "bt2-feel-tag", text: `Gas: ${(state.colonGasL ?? 0).toFixed(1)}L` })] : [],
-        ...settings.ventEngine && (state.lowerSlipRisk ?? 0) >= 60 ? [
-          h("span", {
-            className: `bt2-feel-tag${state.lowerSlipRisk >= 80 ? " crit" : ""}`,
-            text: `\u{1F4A8} ${state.lowerTell || "Risky pressure"} (${state.lowerSlipRisk}%)`
-          })
-        ] : [],
-        ...ct.remainsL > 0 ? [h("span", { className: "bt2-feel-tag", text: `Whole Bones: ${ct.remainsL.toFixed(1)}L` })] : [],
-        ...ct.gearL > 0 ? [h("span", { className: "bt2-feel-tag", text: `Items: ${ct.gearL.toFixed(1)}L` })] : [],
-        ...ct.plugged ? [h("span", { className: "bt2-feel-tag crit", text: "\u{1F512} Plugged (expel blocked)" })] : []
-      ]),
-      switchRow(
-        "Hold / Clench",
-        Boolean(state.colonClenching),
-        (checked) => onSaveState({ ...state, colonClenching: checked })
-      )
-    );
-  }
-  if (state.smallIntestineGear.length > 0) {
-    const list = h("div", { className: "bt2-gear-list" });
-    list.append(h("div", { className: "bt2-card-title", text: "Transiting Intestines (health locked)" }));
-    for (const tg of state.smallIntestineGear) {
-      list.append(
-        h("div", { className: "bt2-gear-card" }, [
-          h("div", { className: "bt2-gear-head" }, [
-            h("span", { text: `${tg.item.name}` }),
-            h("span", { className: "bt2-gear-tag", text: `${tg.item.material} \xB7 ${tg.item.integrity}% hp` })
-          ]),
-          progressBar("Transit", `${tg.transitPct}%`, tg.transitPct, "accent")
-        ])
+    ]);
+    if (!settings.simpleGiDiagram) {
+      lowerCard.append(
+        segmentedControl(
+          [
+            { value: "exterior", label: "Exterior" },
+            { value: "xray", label: "X-Ray" }
+          ],
+          giView,
+          (next) => {
+            giView = next;
+            onRerender();
+          }
+        )
       );
     }
-    lowerCard.append(list);
-  }
-  if (state.colonGear.length > 0 || state.colonRemains.length > 0) {
-    const tags = h("div", { className: "bt2-feel-tags" });
-    for (const r of state.colonRemains) {
-      const tr = typeof r.transitPct === "number" ? ` \xB7 ${r.transitPct}%` : "";
-      const icon = r.boneGroup === "skull" ? "\u{1F480}" : "\u{1F9B4}";
-      tags.append(h("span", { className: "bt2-feel-tag", text: `${icon} ${r.name} (${r.volume}L${tr})` }));
+    const ct = computeColonTelemetry(state);
+    lowerCard.append(
+      renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram), giView),
+      h("div", { className: "bt2-grid-2" }, [
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Small Intestine" }),
+          h("div", { className: "bt2-stat-value", text: `${state.smallIntestineL.toFixed(1)}L` }),
+          h("div", { className: "bt2-empty", text: `${settings.massRetentionPct}% retention` })
+        ]),
+        h("div", { className: "bt2-stat-tile" }, [
+          h("div", { className: "bt2-stat-label", text: "Colon (Holding)" }),
+          h("div", {
+            className: "bt2-stat-value",
+            text: settings.wasteEngine ? `${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L` : `${state.colonWasteL.toFixed(1)}L`
+          }),
+          h("div", {
+            className: "bt2-empty",
+            text: settings.wasteEngine ? `${ct.urgencyLabel} \xB7 ${colonSub}` : colonSub
+          })
+        ])
+      ])
+    );
+    if (settings.wasteEngine) {
+      lowerCard.append(
+        progressBar(
+          `Colon Fullness \xB7 ${ct.urgencyLabel}`,
+          `${Math.round(ct.fillPct)}%`,
+          ct.fillPct,
+          ct.fillPct >= 100 ? "crit" : ct.fillPct >= 75 ? "warn" : ct.fillPct >= 40 ? "accent" : "safe"
+        ),
+        h("div", { className: "bt2-feel-tags" }, [
+          h("span", { className: "bt2-feel-tag", text: `Consistency: ${ct.consistencyLabel}` }),
+          h("span", { className: "bt2-feel-tag", text: `Waste: ${ct.wasteL.toFixed(1)}L` }),
+          ...(state.colonGasL ?? 0) > 0.05 ? [h("span", { className: "bt2-feel-tag", text: `Gas: ${(state.colonGasL ?? 0).toFixed(1)}L` })] : [],
+          ...settings.ventEngine && (state.lowerSlipRisk ?? 0) >= 60 ? [
+            h("span", {
+              className: `bt2-feel-tag${state.lowerSlipRisk >= 80 ? " crit" : ""}`,
+              text: `\u{1F4A8} ${state.lowerTell || "Risky pressure"} (${state.lowerSlipRisk}%)`
+            })
+          ] : [],
+          ...ct.remainsL > 0 ? [h("span", { className: "bt2-feel-tag", text: `Whole Bones: ${ct.remainsL.toFixed(1)}L` })] : [],
+          ...ct.gearL > 0 ? [h("span", { className: "bt2-feel-tag", text: `Items: ${ct.gearL.toFixed(1)}L` })] : [],
+          ...ct.plugged ? [h("span", { className: "bt2-feel-tag crit", text: "\u{1F512} Plugged (expel blocked)" })] : []
+        ]),
+        switchRow(
+          "Hold / Clench",
+          Boolean(state.colonClenching),
+          (checked) => onSaveState({ ...state, colonClenching: checked })
+        )
+      );
     }
-    for (const g of state.colonGear) {
-      tags.append(h("span", { className: "bt2-feel-tag", text: `\u{1F392} ${g.name} (${g.material} ${g.integrity}%)` }));
+    if (state.smallIntestineGear.length > 0) {
+      const list = h("div", { className: "bt2-gear-list" });
+      list.append(h("div", { className: "bt2-card-title", text: "Transiting Intestines (health locked)" }));
+      for (const tg of state.smallIntestineGear) {
+        list.append(
+          h("div", { className: "bt2-gear-card" }, [
+            h("div", { className: "bt2-gear-head" }, [
+              h("span", { text: `${tg.item.name}` }),
+              h("span", { className: "bt2-gear-tag", text: `${tg.item.material} \xB7 ${tg.item.integrity}% hp` })
+            ]),
+            progressBar("Transit", `${tg.transitPct}%`, tg.transitPct, "accent")
+          ])
+        );
+      }
+      lowerCard.append(list);
     }
-    lowerCard.append(tags);
+    if (state.colonGear.length > 0 || state.colonRemains.length > 0) {
+      const tags = h("div", { className: "bt2-feel-tags" });
+      for (const r of state.colonRemains) {
+        const tr = typeof r.transitPct === "number" ? ` \xB7 ${r.transitPct}%` : "";
+        const icon = r.boneGroup === "skull" ? "\u{1F480}" : "\u{1F9B4}";
+        tags.append(h("span", { className: "bt2-feel-tag", text: `${icon} ${r.name} (${r.volume}L${tr})` }));
+      }
+      for (const g of state.colonGear) {
+        tags.append(h("span", { className: "bt2-feel-tag", text: `\u{1F392} ${g.name} (${g.material} ${g.integrity}%)` }));
+      }
+      lowerCard.append(tags);
+    }
+    wrap.append(lowerCard);
   }
-  wrap.append(lowerCard);
   if (settings.showGfxSandbox) {
     const toggleSandboxBtn = h("button", {
       className: "bt2-btn",
@@ -4898,6 +5164,8 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
     const c = state.character;
     const idTags = h("div", { className: "bt2-feel-tags" });
     if (c.species) idTags.append(h("span", { className: "bt2-feel-tag", text: c.species }));
+    if (c.bodyType && c.bodyType !== "humanoid") idTags.append(h("span", { className: "bt2-feel-tag", text: `Type: ${c.bodyType}` }));
+    if ((c.stomachCount ?? 1) === 2) idTags.append(h("span", { className: "bt2-feel-tag", text: "2 Stomachs" }));
     if (c.gender) idTags.append(h("span", { className: "bt2-feel-tag", text: c.gender }));
     if (c.pronouns) idTags.append(h("span", { className: "bt2-feel-tag", text: c.pronouns }));
     if (c.age) idTags.append(h("span", { className: "bt2-feel-tag", text: `Age ${c.age}` }));
@@ -5191,6 +5459,39 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
       );
     }
     wrap.append(penisCard);
+    wrap.append(
+      h("div", { className: "bt2-card" }, [
+        h("div", { className: "bt2-card-title", text: "Body Archetype & Stomachs" }),
+        h("div", { className: "bt2-mini-field" }, [
+          h("span", { text: "Body Type" }),
+          segmentedControl(
+            [
+              { value: "humanoid", label: "Human" },
+              { value: "feral", label: "Feral" },
+              { value: "serpentine", label: "Snake" },
+              { value: "plant", label: "Plant" },
+              { value: "slime", label: "Slime" }
+            ],
+            c.bodyType ?? "humanoid",
+            (bodyType) => {
+              const autoSkin = bodyType === "plant" ? "leaf" : bodyType === "slime" ? "slime" : bodyType === "feral" ? "tawny" : c.skinTone;
+              updateChar({ bodyType, skinTone: autoSkin });
+            }
+          )
+        ]),
+        h("div", { className: "bt2-mini-field" }, [
+          h("span", { text: "Stomach Chambers (e.g. Centaur = 2)" }),
+          segmentedControl(
+            [
+              { value: "1", label: "1 Stomach" },
+              { value: "2", label: "2 Stomachs (Dual)" }
+            ],
+            String(c.stomachCount ?? 1),
+            (val) => updateChar({ stomachCount: val === "2" ? 2 : 1 })
+          )
+        ])
+      ])
+    );
     wrap.append(
       h("div", { className: "bt2-card" }, [
         h("div", { className: "bt2-card-title", text: "Venting Attitude (Burps & Farts)" }),
@@ -5979,34 +6280,55 @@ function buildCompactPrompt(state, settings) {
   const t = computeBellyTelemetry(state);
   const lines = [base_default.trim()];
   const charName = state.character.name || "Character";
+  const bodyType = state.character.bodyType ?? "humanoid";
+  const isDual = (state.character.stomachCount ?? 1) === 2;
+  const directAbsorb = usesDirectAbsorption(state);
   const speciesStr = state.character.species ? ` ${state.character.species}` : "";
-  const bustLabel = formatEuCup(state.character.breastSize, state.character.bustShape).full;
+  const archStr = bodyType !== "humanoid" ? ` [${bodyType}]` : "";
+  const humanMeas = bodyType === "humanoid" ? ` | Bust: ${formatEuCup(state.character.breastSize, state.character.bustShape).full} | Hips: ${state.character.hipSize}cm` : "";
   const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : "";
   const sleepStateStr = state.sleeping ? " [SLEEPING]" : "";
   lines.push(
-    `State (${charName}${speciesStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
+  const chamberLabel = bodyType === "plant" ? "Pitcher Pod" : bodyType === "slime" ? "Gel Body" : "Stomach";
+  if (isDual) {
+    const ch0 = computeBellyTelemetry(state, 0);
+    const ch1 = computeBellyTelemetry(state, 1);
+    const n0 = state.character.stomachNames?.[0] || "Upper Stomach";
+    const n1 = state.character.stomachNames?.[1] || "Lower Stomach";
+    lines.push(
+      `${n0}: ${ch0.totalBellyL}/${ch0.capacityL}L (${Math.round(ch0.fillPct)}%, acid:${Math.round(state.acid)}%) | ${n1}: ${ch1.totalBellyL}/${ch1.capacityL}L (${Math.round(ch1.fillPct)}%, acid:${Math.round(state.acid2 ?? 35)}%) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}%`
+    );
+  } else {
+    lines.push(
+      `${chamberLabel}: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
+    );
+  }
   lines.push(
-    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
+    `${chamberLabel} Feel: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
   );
-  lines.push(
-    `Belly: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
-  );
-  lines.push(`Stomach items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
+  lines.push(`${chamberLabel} items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
   const smallGearStr = state.smallIntestineGear.length > 0 ? ` + transiting: [${state.smallIntestineGear.map((t2) => `${t2.item.name}(${t2.item.integrity}% @${t2.transitPct}%)`).join(", ")}]` : "";
   const colonRemStr = state.colonRemains.length > 0 ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L${typeof r.transitPct === "number" ? `@${r.transitPct}%` : ""}`).join(", ")}` : "";
   const colonGearStr = state.colonGear.length > 0 ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(", ")}]` : "";
-  let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`;
-  if (settings.wasteEngine) {
-    const ct = computeColonTelemetry(state);
-    const flags = [];
-    if (ct.clenching) flags.push("CLENCHING");
-    if (ct.plugged) flags.push("PLUGGED");
-    colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(", ")}]` : ""}`;
+  if (directAbsorb) {
+    if (colonRemStr || colonGearStr) {
+      lines.push(`Direct Absorption (no colon): ready to eject${colonRemStr}${colonGearStr}`);
+    }
+  } else {
+    let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`;
+    if (settings.wasteEngine) {
+      const ct = computeColonTelemetry(state);
+      const flags = [];
+      if (ct.clenching) flags.push("CLENCHING");
+      if (ct.plugged) flags.push("PLUGGED");
+      colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(", ")}]` : ""}`;
+    }
+    lines.push(
+      `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`
+    );
   }
-  lines.push(
-    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`
-  );
   const extraOrgans = [];
   if (settings.unbirthEngine) {
     extraOrgans.push("womb");

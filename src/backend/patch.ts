@@ -12,6 +12,7 @@ import type {
   ActivityLevel,
   BioPatch,
   BioState,
+  BodyType,
   BustShape,
   ConsumableEffect,
   EntryOrientation,
@@ -43,7 +44,23 @@ const VALID_POSTURE: ReadonlySet<string> = new Set(['curled', 'inverted', 'folde
 const VALID_DEPTH: ReadonlySet<string> = new Set(['bottom', 'middle', 'top'])
 const VALID_GEAR_MAT: ReadonlySet<string> = new Set(['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'])
 const VALID_GEAR_ZONE: ReadonlySet<string> = new Set(['head', 'torso', 'legs', 'accessory', 'internal'])
-const VALID_SKIN: ReadonlySet<string> = new Set(['fair', 'light', 'warm', 'tan', 'olive', 'brown', 'deep', 'pale', 'custom'])
+const VALID_SKIN: ReadonlySet<string> = new Set([
+  'fair',
+  'light',
+  'warm',
+  'tan',
+  'olive',
+  'brown',
+  'deep',
+  'pale',
+  'leaf',
+  'crimson',
+  'tawny',
+  'obsidian',
+  'slime',
+  'custom',
+])
+const VALID_BODY_TYPE: ReadonlySet<string> = new Set(['humanoid', 'feral', 'serpentine', 'plant', 'slime'])
 const VALID_BUST_SHAPE: ReadonlySet<string> = new Set(['auto', 'perky', 'natural', 'heavy', 'pendulous'])
 const VALID_GROWTH: ReadonlySet<string> = new Set(['balanced', 'pear', 'bust', 'all-around'])
 const VALID_VENT_ATT: ReadonlySet<string> = new Set(['prim', 'neutral', 'shameless'])
@@ -68,6 +85,7 @@ const VALID_ACTIONS: ReadonlySet<string> = new Set([
   'flex',
   'crush',
   'expelColon',
+  'passChamber',
   'thrash',
   'pushUp',
   'settle',
@@ -229,6 +247,15 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     const out: BioPatch['character'] = {}
     if (typeof c.name === 'string') out.name = c.name.trim().slice(0, 80)
     if (typeof c.species === 'string') out.species = c.species.trim().slice(0, 40)
+    const btRaw = typeof c.bodyType === 'string' ? c.bodyType.trim().toLowerCase() : ''
+    if (VALID_BODY_TYPE.has(btRaw)) out.bodyType = btRaw as BodyType
+    const sc = parseNum(c.stomachCount)
+    if (sc === 1 || sc === 2) out.stomachCount = sc
+    if (Array.isArray(c.stomachNames) && c.stomachNames.length >= 2) {
+      const s0 = shortStr(c.stomachNames[0], 30) || 'Upper Stomach'
+      const s1 = shortStr(c.stomachNames[1], 30) || 'Lower Stomach'
+      out.stomachNames = [s0, s1]
+    }
     if (typeof c.gender === 'string') out.gender = c.gender.trim().slice(0, 30)
     if (typeof c.pronouns === 'string') out.pronouns = c.pronouns.trim().slice(0, 30)
     if (typeof c.age === 'string' || typeof c.age === 'number') out.age = String(c.age).trim().slice(0, 20)
@@ -306,6 +333,8 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
       const volume = parsedVol !== null && parsedVol > 0 ? parsedVol : DEFAULT_VOL[itemType ?? 'Food']
 
       const item: PatchAddItem = { organ, name, volume }
+      const ch = parseNum(e.chamber)
+      if (ch === 0 || ch === 1) item.chamber = ch
       if (itemType) item.type = itemType
       const effRaw = typeof e.effect === 'string' ? e.effect.trim().toLowerCase() : ''
       if (VALID_EFFECTS.has(effRaw)) item.effect = effRaw as ConsumableEffect
@@ -359,6 +388,8 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
       if (!id) continue
       const upd: PatchUpdateItem = { id }
       if (typeof e.organ === 'string' && VALID_ORGANS.has(e.organ)) upd.organ = e.organ as Organ
+      const uch = parseNum(e.chamber)
+      if (uch === 0 || uch === 1) upd.chamber = uch
       const name = shortStr(e.name, 80)
       if (name) upd.name = name
       if (typeof e.type === 'string' && VALID_TYPES.has(e.type)) upd.type = e.type as ItemType
@@ -478,6 +509,7 @@ export function applyPatch(
       return {
         ...item,
         organ: upd.organ ?? item.organ,
+        chamber: upd.chamber ?? item.chamber,
         name: upd.name ?? item.name,
         type: upd.type ?? item.type,
         volume: upd.volume ?? item.volume,
@@ -544,6 +576,7 @@ export function applyPatch(
       next.items.push({
         id,
         organ: add.organ,
+        chamber: add.chamber ?? 0,
         name: add.name,
         type,
         initialVolume: vol,

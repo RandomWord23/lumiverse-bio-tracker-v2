@@ -2,7 +2,7 @@ import basePrompt from '../prompts/base.txt'
 import toolsPrompt from '../prompts/protocol-tools.txt'
 import jsonPrompt from '../prompts/protocol-json.txt'
 import organsPrompt from '../prompts/organs.txt'
-import { formatEuCup, formatPenisSummary, switchActiveActor } from '../shared/defaults.ts'
+import { formatEuCup, formatPenisSummary, switchActiveActor, usesDirectAbsorption } from '../shared/defaults.ts'
 import {
   computeBellyTelemetry,
   computeColonTelemetry,
@@ -79,20 +79,38 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
   const lines: string[] = [basePrompt.trim()]
 
   const charName = state.character.name || 'Character'
+  const bodyType = state.character.bodyType ?? 'humanoid'
+  const isDual = (state.character.stomachCount ?? 1) === 2
+  const directAbsorb = usesDirectAbsorption(state)
   const speciesStr = state.character.species ? ` ${state.character.species}` : ''
-  const bustLabel = formatEuCup(state.character.breastSize, state.character.bustShape).full
+  const archStr = bodyType !== 'humanoid' ? ` [${bodyType}]` : ''
+  const humanMeas =
+    bodyType === 'humanoid'
+      ? ` | Bust: ${formatEuCup(state.character.breastSize, state.character.bustShape).full} | Hips: ${state.character.hipSize}cm`
+      : ''
   const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : ''
   const sleepStateStr = state.sleeping ? ' [SLEEPING]' : ''
   lines.push(
-    `State (${charName}${speciesStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
+    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
+  const chamberLabel = bodyType === 'plant' ? 'Pitcher Pod' : bodyType === 'slime' ? 'Gel Body' : 'Stomach'
+  if (isDual) {
+    const ch0 = computeBellyTelemetry(state, 0)
+    const ch1 = computeBellyTelemetry(state, 1)
+    const n0 = state.character.stomachNames?.[0] || 'Upper Stomach'
+    const n1 = state.character.stomachNames?.[1] || 'Lower Stomach'
+    lines.push(
+      `${n0}: ${ch0.totalBellyL}/${ch0.capacityL}L (${Math.round(ch0.fillPct)}%, acid:${Math.round(state.acid)}%) | ${n1}: ${ch1.totalBellyL}/${ch1.capacityL}L (${Math.round(ch1.fillPct)}%, acid:${Math.round(state.acid2 ?? 35)}%) | Temp: ${t.tempC}°C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}%`,
+    )
+  } else {
+    lines.push(
+      `${chamberLabel}: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}°C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,
+    )
+  }
   lines.push(
-    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}°C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,
+    `${chamberLabel} Feel: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`,
   )
-  lines.push(
-    `Belly: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`,
-  )
-  lines.push(`Stomach items: ${formatOrganList(state, 'stomach', settings.includePreyAppearance)}`)
+  lines.push(`${chamberLabel} items: ${formatOrganList(state, 'stomach', settings.includePreyAppearance)}`)
 
   const smallGearStr =
     state.smallIntestineGear.length > 0
@@ -106,17 +124,23 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     state.colonGear.length > 0
       ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(', ')}]`
       : ''
-  let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`
-  if (settings.wasteEngine) {
-    const ct = computeColonTelemetry(state)
-    const flags: string[] = []
-    if (ct.clenching) flags.push('CLENCHING')
-    if (ct.plugged) flags.push('PLUGGED')
-    colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(', ')}]` : ''}`
+  if (directAbsorb) {
+    if (colonRemStr || colonGearStr) {
+      lines.push(`Direct Absorption (no colon): ready to eject${colonRemStr}${colonGearStr}`)
+    }
+  } else {
+    let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`
+    if (settings.wasteEngine) {
+      const ct = computeColonTelemetry(state)
+      const flags: string[] = []
+      if (ct.clenching) flags.push('CLENCHING')
+      if (ct.plugged) flags.push('PLUGGED')
+      colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(', ')}]` : ''}`
+    }
+    lines.push(
+      `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`,
+    )
   }
-  lines.push(
-    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`,
-  )
 
   const extraOrgans: string[] = []
   if (settings.unbirthEngine) {

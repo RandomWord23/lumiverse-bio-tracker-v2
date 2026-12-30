@@ -149,6 +149,31 @@ function runSingleAction(
     return
   }
 
+  if (kind === 'passChamber') {
+    if ((state.character.stomachCount ?? 1) !== 2) return
+    const ch2Name = state.character.stomachNames?.[1] || 'Lower Stomach'
+    let movedCount = 0
+    for (const item of state.items) {
+      if (item.organ === 'stomach' && (item.chamber ?? 0) === 0) {
+        item.chamber = 1
+        movedCount++
+      }
+    }
+    let movedSlurry = 0
+    if (state.slurryL > 0.05) {
+      movedSlurry = Number((state.slurryL * 0.45).toFixed(2))
+      state.slurryL = Math.max(0, Number((state.slurryL - movedSlurry).toFixed(2)))
+      state.slurry2L = Number(((state.slurry2L ?? 0) + movedSlurry).toFixed(2))
+    }
+    if (movedCount > 0 || movedSlurry > 0) {
+      events.push({
+        category: 'digestion',
+        message: `Pushed ${movedCount > 0 ? `${movedCount} item(s)` : ''}${movedCount > 0 && movedSlurry > 0 ? ' + ' : ''}${movedSlurry > 0 ? `${movedSlurry.toFixed(1)}L slurry` : ''} down into ${ch2Name}.`,
+      })
+    }
+    return
+  }
+
   if (kind === 'expelColon') {
     const ct = computeColonTelemetry(state)
     if (ct.plugged) {

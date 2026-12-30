@@ -18,6 +18,9 @@ function createDefaultCharacter(name = "") {
   return {
     name,
     species: "Human",
+    bodyType: "humanoid",
+    stomachCount: 1,
+    stomachNames: ["Upper Stomach", "Lower Stomach"],
     gender: "",
     pronouns: "",
     age: "",
@@ -54,8 +57,10 @@ function createDefaultActor(id, role, name = "") {
     capacityRatio: 1.2,
     acid: 25,
     acidPotency: 1,
+    acid2: 35,
     tempC: 37,
     slurryL: 0,
+    slurry2L: 0,
     gasL: 0,
     airL: 0,
     oxygenPct: 100,
@@ -170,8 +175,10 @@ function extractActorFields(a) {
     capacityRatio: a.capacityRatio,
     acid: a.acid,
     acidPotency: a.acidPotency,
+    acid2: typeof a.acid2 === "number" ? a.acid2 : 35,
     tempC: typeof a.tempC === "number" ? a.tempC : 37,
     slurryL: a.slurryL,
+    slurry2L: typeof a.slurry2L === "number" ? a.slurry2L : 0,
     gasL: a.gasL,
     airL: a.airL,
     oxygenPct: a.oxygenPct,
@@ -231,8 +238,10 @@ function syncActiveActorToRoster(state) {
       capacityRatio: next.capacityRatio,
       acid: next.acid,
       acidPotency: next.acidPotency,
+      acid2: next.acid2,
       tempC: next.tempC,
       slurryL: next.slurryL,
+      slurry2L: next.slurry2L,
       gasL: next.gasL,
       airL: next.airL,
       oxygenPct: next.oxygenPct,
@@ -302,6 +311,15 @@ function getStomachCapacity(state) {
   const ratio = Math.max(0.1, state.capacityRatio || 1.2);
   return Number((wt * ratio).toFixed(2));
 }
+function getChamberCapacity(state, chamber) {
+  const total = getStomachCapacity(state);
+  if ((state.character.stomachCount ?? 1) !== 2) return total;
+  return Number((total * (chamber === 0 ? 0.35 : 0.65)).toFixed(2));
+}
+function usesDirectAbsorption(state) {
+  const bt = state.character.bodyType ?? "humanoid";
+  return bt === "plant" || bt === "slime";
+}
 function hydrateItems(rawItems) {
   if (!Array.isArray(rawItems)) return [];
   return rawItems.map((i) => {
@@ -362,6 +380,8 @@ function hydrateState(raw) {
       smallIntestineGear: Array.isArray(a.smallIntestineGear) ? a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [],
       colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
       colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : [],
+      acid2: typeof a.acid2 === "number" ? a.acid2 : 35,
+      slurry2L: typeof a.slurry2L === "number" ? a.slurry2L : 0,
       tempC: typeof a.tempC === "number" ? a.tempC : 37,
       digestedLog: Array.isArray(a.digestedLog) ? a.digestedLog.map((d) => ({ ...d })) : [],
       colonClenching: Boolean(a.colonClenching),
@@ -576,7 +596,23 @@ var VALID_POSTURE = /* @__PURE__ */ new Set(["curled", "inverted", "folded", "cr
 var VALID_DEPTH = /* @__PURE__ */ new Set(["bottom", "middle", "top"]);
 var VALID_GEAR_MAT = /* @__PURE__ */ new Set(["cloth", "leather", "metal", "plastic", "silicone", "magic"]);
 var VALID_GEAR_ZONE = /* @__PURE__ */ new Set(["head", "torso", "legs", "accessory", "internal"]);
-var VALID_SKIN = /* @__PURE__ */ new Set(["fair", "light", "warm", "tan", "olive", "brown", "deep", "pale", "custom"]);
+var VALID_SKIN = /* @__PURE__ */ new Set([
+  "fair",
+  "light",
+  "warm",
+  "tan",
+  "olive",
+  "brown",
+  "deep",
+  "pale",
+  "leaf",
+  "crimson",
+  "tawny",
+  "obsidian",
+  "slime",
+  "custom"
+]);
+var VALID_BODY_TYPE = /* @__PURE__ */ new Set(["humanoid", "feral", "serpentine", "plant", "slime"]);
 var VALID_BUST_SHAPE = /* @__PURE__ */ new Set(["auto", "perky", "natural", "heavy", "pendulous"]);
 var VALID_GROWTH = /* @__PURE__ */ new Set(["balanced", "pear", "bust", "all-around"]);
 var VALID_VENT_ATT = /* @__PURE__ */ new Set(["prim", "neutral", "shameless"]);
@@ -601,6 +637,7 @@ var VALID_ACTIONS = /* @__PURE__ */ new Set([
   "flex",
   "crush",
   "expelColon",
+  "passChamber",
   "thrash",
   "pushUp",
   "settle",
@@ -736,6 +773,15 @@ function normalizePatch(raw) {
     const out = {};
     if (typeof c.name === "string") out.name = c.name.trim().slice(0, 80);
     if (typeof c.species === "string") out.species = c.species.trim().slice(0, 40);
+    const btRaw = typeof c.bodyType === "string" ? c.bodyType.trim().toLowerCase() : "";
+    if (VALID_BODY_TYPE.has(btRaw)) out.bodyType = btRaw;
+    const sc = parseNum(c.stomachCount);
+    if (sc === 1 || sc === 2) out.stomachCount = sc;
+    if (Array.isArray(c.stomachNames) && c.stomachNames.length >= 2) {
+      const s0 = shortStr(c.stomachNames[0], 30) || "Upper Stomach";
+      const s1 = shortStr(c.stomachNames[1], 30) || "Lower Stomach";
+      out.stomachNames = [s0, s1];
+    }
     if (typeof c.gender === "string") out.gender = c.gender.trim().slice(0, 30);
     if (typeof c.pronouns === "string") out.pronouns = c.pronouns.trim().slice(0, 30);
     if (typeof c.age === "string" || typeof c.age === "number") out.age = String(c.age).trim().slice(0, 20);
@@ -809,6 +855,8 @@ function normalizePatch(raw) {
       const parsedVol = parseNum(e.volume) ?? parseNum(e.weightKg) ?? parseNum(e.weight);
       const volume = parsedVol !== null && parsedVol > 0 ? parsedVol : DEFAULT_VOL[itemType ?? "Food"];
       const item = { organ, name, volume };
+      const ch = parseNum(e.chamber);
+      if (ch === 0 || ch === 1) item.chamber = ch;
       if (itemType) item.type = itemType;
       const effRaw = typeof e.effect === "string" ? e.effect.trim().toLowerCase() : "";
       if (VALID_EFFECTS.has(effRaw)) item.effect = effRaw;
@@ -861,6 +909,8 @@ function normalizePatch(raw) {
       if (!id) continue;
       const upd = { id };
       if (typeof e.organ === "string" && VALID_ORGANS.has(e.organ)) upd.organ = e.organ;
+      const uch = parseNum(e.chamber);
+      if (uch === 0 || uch === 1) upd.chamber = uch;
       const name = shortStr(e.name, 80);
       if (name) upd.name = name;
       if (typeof e.type === "string" && VALID_TYPES.has(e.type)) upd.type = e.type;
@@ -959,6 +1009,7 @@ function applyPatch(base, patch) {
       return {
         ...item,
         organ: upd.organ ?? item.organ,
+        chamber: upd.chamber ?? item.chamber,
         name: upd.name ?? item.name,
         type: upd.type ?? item.type,
         volume: upd.volume ?? item.volume,
@@ -1020,6 +1071,7 @@ function applyPatch(base, patch) {
       next.items.push({
         id,
         organ: add.organ,
+        chamber: add.chamber ?? 0,
         name: add.name,
         type,
         initialVolume: vol,
@@ -1130,12 +1182,13 @@ var ACTIVITY_SLOSH = {
   active: 1.35,
   strenuous: 1.75
 };
-function computeBellyTelemetry(state) {
-  const capacityL = getStomachCapacity(state);
-  const solidL = state.items.filter((i) => i.organ === "stomach").reduce((acc, i) => acc + i.volume, 0);
-  const slurryL = Math.max(0, state.slurryL);
-  const gasL = Math.max(0, state.gasL);
-  const airL = Math.max(0, state.airL);
+function computeBellyTelemetry(state, chamber) {
+  const isDual = (state.character.stomachCount ?? 1) === 2;
+  const capacityL = isDual && chamber !== void 0 ? getChamberCapacity(state, chamber) : getStomachCapacity(state);
+  const solidL = state.items.filter((i) => i.organ === "stomach" && (!isDual || chamber === void 0 || (i.chamber ?? 0) === chamber)).reduce((acc, i) => acc + i.volume, 0);
+  const slurryL = !isDual ? Math.max(0, state.slurryL) : chamber === 0 ? Math.max(0, state.slurryL) : chamber === 1 ? Math.max(0, state.slurry2L ?? 0) : Math.max(0, state.slurryL) + Math.max(0, state.slurry2L ?? 0);
+  const gasL = chamber === 1 ? 0 : Math.max(0, state.gasL);
+  const airL = chamber === 1 ? 0 : Math.max(0, state.airL);
   const totalBellyL = Number((solidL + slurryL + gasL + airL).toFixed(2));
   const fillPct = capacityL > 0 ? totalBellyL / capacityL * 100 : 0;
   const contentsL = solidL + slurryL;
@@ -1329,34 +1382,55 @@ function buildCompactPrompt(state, settings) {
   const t = computeBellyTelemetry(state);
   const lines = [base_default.trim()];
   const charName = state.character.name || "Character";
+  const bodyType = state.character.bodyType ?? "humanoid";
+  const isDual = (state.character.stomachCount ?? 1) === 2;
+  const directAbsorb = usesDirectAbsorption(state);
   const speciesStr = state.character.species ? ` ${state.character.species}` : "";
-  const bustLabel = formatEuCup(state.character.breastSize, state.character.bustShape).full;
+  const archStr = bodyType !== "humanoid" ? ` [${bodyType}]` : "";
+  const humanMeas = bodyType === "humanoid" ? ` | Bust: ${formatEuCup(state.character.breastSize, state.character.bustShape).full} | Hips: ${state.character.hipSize}cm` : "";
   const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : "";
   const sleepStateStr = state.sleeping ? " [SLEEPING]" : "";
   lines.push(
-    `State (${charName}${speciesStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg | Bust: ${bustLabel} | Hips: ${state.character.hipSize}cm${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
+  const chamberLabel = bodyType === "plant" ? "Pitcher Pod" : bodyType === "slime" ? "Gel Body" : "Stomach";
+  if (isDual) {
+    const ch0 = computeBellyTelemetry(state, 0);
+    const ch1 = computeBellyTelemetry(state, 1);
+    const n0 = state.character.stomachNames?.[0] || "Upper Stomach";
+    const n1 = state.character.stomachNames?.[1] || "Lower Stomach";
+    lines.push(
+      `${n0}: ${ch0.totalBellyL}/${ch0.capacityL}L (${Math.round(ch0.fillPct)}%, acid:${Math.round(state.acid)}%) | ${n1}: ${ch1.totalBellyL}/${ch1.capacityL}L (${Math.round(ch1.fillPct)}%, acid:${Math.round(state.acid2 ?? 35)}%) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}%`
+    );
+  } else {
+    lines.push(
+      `${chamberLabel}: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
+    );
+  }
   lines.push(
-    `Stomach: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
+    `${chamberLabel} Feel: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
   );
-  lines.push(
-    `Belly: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
-  );
-  lines.push(`Stomach items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
+  lines.push(`${chamberLabel} items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
   const smallGearStr = state.smallIntestineGear.length > 0 ? ` + transiting: [${state.smallIntestineGear.map((t2) => `${t2.item.name}(${t2.item.integrity}% @${t2.transitPct}%)`).join(", ")}]` : "";
   const colonRemStr = state.colonRemains.length > 0 ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L${typeof r.transitPct === "number" ? `@${r.transitPct}%` : ""}`).join(", ")}` : "";
   const colonGearStr = state.colonGear.length > 0 ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(", ")}]` : "";
-  let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`;
-  if (settings.wasteEngine) {
-    const ct = computeColonTelemetry(state);
-    const flags = [];
-    if (ct.clenching) flags.push("CLENCHING");
-    if (ct.plugged) flags.push("PLUGGED");
-    colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(", ")}]` : ""}`;
+  if (directAbsorb) {
+    if (colonRemStr || colonGearStr) {
+      lines.push(`Direct Absorption (no colon): ready to eject${colonRemStr}${colonGearStr}`);
+    }
+  } else {
+    let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`;
+    if (settings.wasteEngine) {
+      const ct = computeColonTelemetry(state);
+      const flags = [];
+      if (ct.clenching) flags.push("CLENCHING");
+      if (ct.plugged) flags.push("PLUGGED");
+      colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(", ")}]` : ""}`;
+    }
+    lines.push(
+      `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`
+    );
   }
-  lines.push(
-    `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`
-  );
   const extraOrgans = [];
   if (settings.unbirthEngine) {
     extraOrgans.push("womb");
@@ -1554,6 +1628,30 @@ function runSingleAction(state, kind, targetId, volume, events) {
       message: `Crushed belly hard \u2014 forced out ${lostAir.toFixed(1)}L air and drained prey (+18% indigestion).`
     });
     tryWakeSleepingPrey(state, 0.95, "the heavy crush", events);
+    return;
+  }
+  if (kind === "passChamber") {
+    if ((state.character.stomachCount ?? 1) !== 2) return;
+    const ch2Name = state.character.stomachNames?.[1] || "Lower Stomach";
+    let movedCount = 0;
+    for (const item of state.items) {
+      if (item.organ === "stomach" && (item.chamber ?? 0) === 0) {
+        item.chamber = 1;
+        movedCount++;
+      }
+    }
+    let movedSlurry = 0;
+    if (state.slurryL > 0.05) {
+      movedSlurry = Number((state.slurryL * 0.45).toFixed(2));
+      state.slurryL = Math.max(0, Number((state.slurryL - movedSlurry).toFixed(2)));
+      state.slurry2L = Number(((state.slurry2L ?? 0) + movedSlurry).toFixed(2));
+    }
+    if (movedCount > 0 || movedSlurry > 0) {
+      events.push({
+        category: "digestion",
+        message: `Pushed ${movedCount > 0 ? `${movedCount} item(s)` : ""}${movedCount > 0 && movedSlurry > 0 ? " + " : ""}${movedSlurry > 0 ? `${movedSlurry.toFixed(1)}L slurry` : ""} down into ${ch2Name}.`
+      });
+    }
     return;
   }
   if (kind === "expelColon") {
@@ -1832,6 +1930,9 @@ function updateSubmersion(state) {
 function runGiPipeline(state, settings, elapsedHours) {
   const events = [];
   const cap = getStomachCapacity(state);
+  const isDual = (state.character.stomachCount ?? 1) === 2;
+  const directAbsorb = usesDirectAbsorption(state);
+  const isPlant = state.character.bodyType === "plant";
   const actMult = ACTIVITY_DIGEST_MULT[state.activity] ?? 1;
   const metaMult = clamp(state.character.metabolismMult || 1, 0.25, 4);
   const speedMult = clamp((settings.digestionSpeed || 1) * metaMult, 0.25, 6);
@@ -1860,6 +1961,10 @@ function runGiPipeline(state, settings, elapsedHours) {
     state.acid = clamp(state.acid + (8 + fillRatio * 14 + boost) * elapsedHours, 15, 100);
   } else {
     state.acid = clamp(state.acid - 10 * elapsedHours, 20, 100);
+  }
+  if (isDual) {
+    const hasCh2 = stomachItems.some((i) => (i.chamber ?? 0) === 1) || (state.slurry2L ?? 0) > 0.2;
+    state.acid2 = hasCh2 ? clamp((state.acid2 ?? 35) + 16 * elapsedHours, 25, 100) : clamp((state.acid2 ?? 35) - 10 * elapsedHours, 30, 100);
   }
   let targetPotency = 1 + state.alcoholBoost / 100 * 0.35 + (hasSpicy ? 0.15 : 0);
   if (hasWater) targetPotency -= 0.25;
@@ -1987,7 +2092,9 @@ function runGiPipeline(state, settings, elapsedHours) {
       }
     }
     const staminaGate = item.type === "Prey" && item.lifeState !== "dead" && item.stamina > 50 && item.willingness !== "eager" ? 0.75 : 1;
-    const deltaProg = BASE_BREAKDOWN_PER_HOUR * acidMult * subMult * sizeMult * typeMult * willMult * gearGate * staminaGate * actMult * speedMult * elapsedHours;
+    const itemChamber = isDual ? item.chamber ?? 0 : 0;
+    const chamberSpeedMult = isDual ? itemChamber === 0 ? 0.78 : 1.18 : 1;
+    const deltaProg = BASE_BREAKDOWN_PER_HOUR * acidMult * chamberSpeedMult * subMult * sizeMult * typeMult * willMult * gearGate * staminaGate * actMult * speedMult * elapsedHours;
     const prevProg = item.progress;
     const nextProg = clamp(prevProg + deltaProg, 0, 100);
     const deltaFrac = (nextProg - prevProg) / 100;
@@ -1996,7 +2103,22 @@ function runGiPipeline(state, settings, elapsedHours) {
     newlyLiquefied += liquefiedNow;
     item.progress = Number(nextProg.toFixed(1));
     item.volume = Math.max(0, Number((item.initialVolume * (1 - nextProg / 100 * (1 - item.remainsFraction))).toFixed(2)));
-    state.slurryL = Number((state.slurryL + liquefiedNow).toFixed(2));
+    if (isDual && itemChamber === 1) {
+      state.slurry2L = Number(((state.slurry2L ?? 0) + liquefiedNow).toFixed(2));
+    } else {
+      state.slurryL = Number((state.slurryL + liquefiedNow).toFixed(2));
+    }
+    if (isPlant && item.type === "Prey" && item.lifeState !== "dead") {
+      item.arousal = Math.round(clamp((item.arousal ?? 0) + 12 * elapsedHours, 0, 100));
+    }
+    if (isDual && itemChamber === 0 && nextProg >= 35 && nextProg < 100) {
+      item.chamber = 1;
+      const ch2Name = state.character.stomachNames?.[1] || "Lower Stomach";
+      events.push({
+        category: "digestion",
+        message: `${item.name} softened and slid down into ${ch2Name}!`
+      });
+    }
     if (item.type === "Prey") {
       item.zones = computePreyZones(item);
     }
@@ -2066,9 +2188,36 @@ function runGiPipeline(state, settings, elapsedHours) {
   }
   const passiveVent = (state.activity === "resting" ? 0.8 : 0.3) * elapsedHours;
   state.gasL = Math.max(0, Number((state.gasL - passiveVent).toFixed(2)));
-  if (state.slurryL > 0) {
-    const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8);
-    const fattyMult = hasFatty ? 0.7 : 1;
+  const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8);
+  const fattyMult = hasFatty ? 0.7 : 1;
+  if (directAbsorb) {
+    if (state.slurryL > 0) {
+      const absFrac = clamp(0.18 * actMult * speedMult * elapsedHours, 0, 0.75);
+      const absorbed = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * absFrac).toFixed(2));
+      state.slurryL = Math.max(0, Number((state.slurryL - absorbed).toFixed(2)));
+      state.totalDigestedVol = Number((state.totalDigestedVol + absorbed).toFixed(2));
+      if (settings.nutrientAbsorption && absorbed > 0) {
+        const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1);
+        const weightGain = Number((absorbed * retention).toFixed(3));
+        if (weightGain > 1e-3) {
+          state.character.weightKg = Number((state.character.weightKg + weightGain).toFixed(2));
+        }
+      }
+    }
+  } else if (isDual) {
+    if (state.slurryL > 0) {
+      const passFrac = clamp(0.22 * actMult * speedMult * elapsedHours, 0, 0.85);
+      const passed = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * passFrac).toFixed(2));
+      state.slurryL = Math.max(0, Number((state.slurryL - passed).toFixed(2)));
+      state.slurry2L = Number(((state.slurry2L ?? 0) + passed).toFixed(2));
+    }
+    if ((state.slurry2L ?? 0) > 0) {
+      const drainedFrac = clamp(emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours, 0, 0.85);
+      const drained = (state.slurry2L ?? 0) < 0.08 ? state.slurry2L ?? 0 : Number(((state.slurry2L ?? 0) * drainedFrac).toFixed(2));
+      state.slurry2L = Math.max(0, Number(((state.slurry2L ?? 0) - drained).toFixed(2)));
+      state.smallIntestineL = Number((state.smallIntestineL + drained).toFixed(2));
+    }
+  } else if (state.slurryL > 0) {
     const drainedFrac = clamp(emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours, 0, 0.85);
     const drained = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * drainedFrac).toFixed(2));
     state.slurryL = Math.max(0, Number((state.slurryL - drained).toFixed(2)));
@@ -2567,7 +2716,7 @@ function runVenting(state, settings, elapsedHours, executedKinds, climaxedThisTu
   state.lastVentSummary = void 0;
   state.upperTell = void 0;
   state.lowerTell = void 0;
-  if (!settings.ventEngine) {
+  if (!settings.ventEngine || usesDirectAbsorption(state)) {
     state.upperSlipRisk = 0;
     state.lowerSlipRisk = 0;
     return events;
@@ -3093,10 +3242,15 @@ var CHARACTER_SCHEMA = {
   properties: {
     name: { type: "string" },
     species: { type: "string" },
+    bodyType: { type: "string", enum: ["humanoid", "feral", "serpentine", "plant", "slime"] },
+    stomachCount: { type: "number", enum: [1, 2], description: "1 = normal stomach, 2 = dual-chamber (e.g. Centaur Upper -> Lower)." },
     gender: { type: "string" },
     pronouns: { type: "string" },
     age: { type: "string" },
-    skinTone: { type: "string", enum: ["fair", "light", "warm", "tan", "olive", "brown", "deep", "pale"] },
+    skinTone: {
+      type: "string",
+      enum: ["fair", "light", "warm", "tan", "olive", "brown", "deep", "pale", "leaf", "crimson", "tawny", "obsidian", "slime"]
+    },
     hair: { type: "string" },
     eyes: { type: "string" },
     build: { type: "string" },
@@ -3133,6 +3287,7 @@ var ACTIONS_SCHEMA = {
           "flex",
           "crush",
           "expelColon",
+          "passChamber",
           "thrash",
           "pushUp",
           "flip",
@@ -3156,6 +3311,7 @@ var ADD_SCHEMA = {
     required: ["organ", "name"],
     properties: {
       organ: { type: "string", enum: ["stomach", "womb", "balls"] },
+      chamber: { type: "number", enum: [0, 1], description: "For dual-stomach preds: 0 = Upper/1st, 1 = Lower/2nd." },
       name: { type: "string" },
       type: { type: "string", enum: ["Food", "Drink", "Prey", "Object", "Fluid"] },
       volume: { type: "number", description: "Volume in liters (1 kg \u2248 1 L)." },

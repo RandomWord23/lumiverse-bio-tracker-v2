@@ -70,10 +70,15 @@ const CHARACTER_SCHEMA = {
   properties: {
     name: { type: 'string' },
     species: { type: 'string' },
+    bodyType: { type: 'string', enum: ['humanoid', 'feral', 'serpentine', 'plant', 'slime'] },
+    stomachCount: { type: 'number', enum: [1, 2], description: '1 = normal stomach, 2 = dual-chamber (e.g. Centaur Upper -> Lower).' },
     gender: { type: 'string' },
     pronouns: { type: 'string' },
     age: { type: 'string' },
-    skinTone: { type: 'string', enum: ['fair', 'light', 'warm', 'tan', 'olive', 'brown', 'deep', 'pale'] },
+    skinTone: {
+      type: 'string',
+      enum: ['fair', 'light', 'warm', 'tan', 'olive', 'brown', 'deep', 'pale', 'leaf', 'crimson', 'tawny', 'obsidian', 'slime'],
+    },
     hair: { type: 'string' },
     eyes: { type: 'string' },
     build: { type: 'string' },
@@ -111,6 +116,7 @@ const ACTIONS_SCHEMA = {
           'flex',
           'crush',
           'expelColon',
+          'passChamber',
           'thrash',
           'pushUp',
           'flip',
@@ -135,6 +141,7 @@ const ADD_SCHEMA = {
     required: ['organ', 'name'],
     properties: {
       organ: { type: 'string', enum: ['stomach', 'womb', 'balls'] },
+      chamber: { type: 'number', enum: [0, 1], description: 'For dual-stomach preds: 0 = Upper/1st, 1 = Lower/2nd.' },
       name: { type: 'string' },
       type: { type: 'string', enum: ['Food', 'Drink', 'Prey', 'Object', 'Fluid'] },
       volume: { type: 'number', description: 'Volume in liters (1 kg ≈ 1 L).' },

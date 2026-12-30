@@ -1,4 +1,4 @@
-import { clamp, getStomachCapacity } from './defaults.ts'
+import { clamp, getChamberCapacity, getStomachCapacity } from './defaults.ts'
 import type {
   BellyTelemetry,
   BioSettings,
@@ -48,14 +48,22 @@ const ACTIVITY_SLOSH: Record<BioState['activity'], number> = {
  * (strictly above 100%), dynamic belly shape, feel, and loudness.
  * Shared by both backend prompt-builder and frontend UI.
  */
-export function computeBellyTelemetry(state: BioState): BellyTelemetry {
-  const capacityL = getStomachCapacity(state)
+export function computeBellyTelemetry(state: BioState, chamber?: 0 | 1): BellyTelemetry {
+  const isDual = (state.character.stomachCount ?? 1) === 2
+  const capacityL = isDual && chamber !== undefined ? getChamberCapacity(state, chamber) : getStomachCapacity(state)
   const solidL = state.items
-    .filter((i) => i.organ === 'stomach')
+    .filter((i) => i.organ === 'stomach' && (!isDual || chamber === undefined || (i.chamber ?? 0) === chamber))
     .reduce((acc, i) => acc + i.volume, 0)
-  const slurryL = Math.max(0, state.slurryL)
-  const gasL = Math.max(0, state.gasL)
-  const airL = Math.max(0, state.airL)
+  const slurryL =
+    !isDual
+      ? Math.max(0, state.slurryL)
+      : chamber === 0
+        ? Math.max(0, state.slurryL)
+        : chamber === 1
+          ? Math.max(0, state.slurry2L ?? 0)
+          : Math.max(0, state.slurryL) + Math.max(0, state.slurry2L ?? 0)
+  const gasL = chamber === 1 ? 0 : Math.max(0, state.gasL)
+  const airL = chamber === 1 ? 0 : Math.max(0, state.airL)
 
   const totalBellyL = Number((solidL + slurryL + gasL + airL).toFixed(2))
   const fillPct = capacityL > 0 ? (totalBellyL / capacityL) * 100 : 0

@@ -29,6 +29,9 @@ export function createDefaultCharacter(name = ''): CharacterStats {
   return {
     name,
     species: 'Human',
+    bodyType: 'humanoid',
+    stomachCount: 1,
+    stomachNames: ['Upper Stomach', 'Lower Stomach'],
     gender: '',
     pronouns: '',
     age: '',
@@ -66,8 +69,10 @@ export function createDefaultActor(id: string, role: 'player' | 'npc', name = ''
     capacityRatio: 1.2,
     acid: 25,
     acidPotency: 1.0,
+    acid2: 35,
     tempC: 37.0,
     slurryL: 0,
+    slurry2L: 0,
     gasL: 0,
     airL: 0,
     oxygenPct: 100,
@@ -186,8 +191,10 @@ function extractActorFields(a: ActorSlot) {
     capacityRatio: a.capacityRatio,
     acid: a.acid,
     acidPotency: a.acidPotency,
+    acid2: typeof a.acid2 === 'number' ? a.acid2 : 35,
     tempC: typeof a.tempC === 'number' ? a.tempC : 37.0,
     slurryL: a.slurryL,
+    slurry2L: typeof a.slurry2L === 'number' ? a.slurry2L : 0,
     gasL: a.gasL,
     airL: a.airL,
     oxygenPct: a.oxygenPct,
@@ -249,8 +256,10 @@ export function syncActiveActorToRoster(state: BioState): BioState {
       capacityRatio: next.capacityRatio,
       acid: next.acid,
       acidPotency: next.acidPotency,
+      acid2: next.acid2,
       tempC: next.tempC,
       slurryL: next.slurryL,
+      slurry2L: next.slurry2L,
       gasL: next.gasL,
       airL: next.airL,
       oxygenPct: next.oxygenPct,
@@ -338,6 +347,22 @@ export function getStomachCapacity(state: Pick<BioState, 'character' | 'capacity
   return Number((wt * ratio).toFixed(2))
 }
 
+/** Per-chamber capacity when `stomachCount === 2` (35% Upper, 65% Lower). */
+export function getChamberCapacity(
+  state: Pick<BioState, 'character' | 'capacityRatio'>,
+  chamber: 0 | 1,
+): number {
+  const total = getStomachCapacity(state)
+  if ((state.character.stomachCount ?? 1) !== 2) return total
+  return Number((total * (chamber === 0 ? 0.35 : 0.65)).toFixed(2))
+}
+
+/** True for plants & slimes that absorb directly through walls/gel without a human GI colon. */
+export function usesDirectAbsorption(state: Pick<BioState, 'character'>): boolean {
+  const bt = state.character.bodyType ?? 'humanoid'
+  return bt === 'plant' || bt === 'slime'
+}
+
 function hydrateItems(rawItems: unknown): OrganItem[] {
   if (!Array.isArray(rawItems)) return []
   return rawItems.map((i) => {
@@ -418,6 +443,8 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
         : [],
       colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
       colonGear: Array.isArray(a.colonGear) ? a.colonGear.map((g) => ({ ...g })) : [],
+      acid2: typeof a.acid2 === 'number' ? a.acid2 : 35,
+      slurry2L: typeof a.slurry2L === 'number' ? a.slurry2L : 0,
       tempC: typeof a.tempC === 'number' ? a.tempC : 37.0,
       digestedLog: Array.isArray(a.digestedLog) ? a.digestedLog.map((d) => ({ ...d })) : [],
       colonClenching: Boolean(a.colonClenching),

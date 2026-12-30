@@ -16,6 +16,7 @@ import { computeBellyTelemetry } from '../../shared/telemetry.ts'
 import type {
   BioSettings,
   BioState,
+  BodyType,
   BustShape,
   GrowthProfile,
   PenisCut,
@@ -69,6 +70,8 @@ export function renderCharacterTab(
     const c = state.character
     const idTags = h('div', { className: 'bt2-feel-tags' })
     if (c.species) idTags.append(h('span', { className: 'bt2-feel-tag', text: c.species }))
+    if (c.bodyType && c.bodyType !== 'humanoid') idTags.append(h('span', { className: 'bt2-feel-tag', text: `Type: ${c.bodyType}` }))
+    if ((c.stomachCount ?? 1) === 2) idTags.append(h('span', { className: 'bt2-feel-tag', text: '2 Stomachs' }))
     if (c.gender) idTags.append(h('span', { className: 'bt2-feel-tag', text: c.gender }))
     if (c.pronouns) idTags.append(h('span', { className: 'bt2-feel-tag', text: c.pronouns }))
     if (c.age) idTags.append(h('span', { className: 'bt2-feel-tag', text: `Age ${c.age}` }))
@@ -362,6 +365,47 @@ export function renderCharacterTab(
       )
     }
     wrap.append(penisCard)
+
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Body Archetype & Stomachs' }),
+        h('div', { className: 'bt2-mini-field' }, [
+          h('span', { text: 'Body Type' }),
+          segmentedControl<BodyType>(
+            [
+              { value: 'humanoid', label: 'Human' },
+              { value: 'feral', label: 'Feral' },
+              { value: 'serpentine', label: 'Snake' },
+              { value: 'plant', label: 'Plant' },
+              { value: 'slime', label: 'Slime' },
+            ],
+            c.bodyType ?? 'humanoid',
+            (bodyType) => {
+              const autoSkin =
+                bodyType === 'plant'
+                  ? 'leaf'
+                  : bodyType === 'slime'
+                    ? 'slime'
+                    : bodyType === 'feral'
+                      ? 'tawny'
+                      : c.skinTone
+              updateChar({ bodyType, skinTone: autoSkin })
+            },
+          ),
+        ]),
+        h('div', { className: 'bt2-mini-field' }, [
+          h('span', { text: 'Stomach Chambers (e.g. Centaur = 2)' }),
+          segmentedControl<'1' | '2'>(
+            [
+              { value: '1', label: '1 Stomach' },
+              { value: '2', label: '2 Stomachs (Dual)' },
+            ],
+            String(c.stomachCount ?? 1) as '1' | '2',
+            (val) => updateChar({ stomachCount: val === '2' ? 2 : 1 }),
+          ),
+        ]),
+      ]),
+    )
 
     wrap.append(
       h('div', { className: 'bt2-card' }, [

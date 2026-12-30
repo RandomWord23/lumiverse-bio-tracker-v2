@@ -8,9 +8,14 @@ export const SKIN_TONE_PRESETS: Record<Exclude<SkinTonePreset, 'custom'>, { labe
   warm:  { label: 'Warm',  swatch: '#dfa078', stops: ['#f7cfb0', '#dfa078', '#b5714c', '#7a4227', '#4f2614'] },
   tan:   { label: 'Tan',   swatch: '#c8865c', stops: ['#e6b18a', '#c8865c', '#9c5d39', '#69391f', '#422110'] },
   olive: { label: 'Olive', swatch: '#c79a6b', stops: ['#e8c499', '#c79a6b', '#966c44', '#634326', '#3d2815'] },
-  brown: { label: 'Brown', swatch: '#8f593c', stops: ['#b57d5d', '#8f593c', '#693b24', '#472515', '#2b150b'] },
-  deep:  { label: 'Deep',  swatch: '#593424', stops: ['#7d4e39', '#593424', '#3f2216', '#29140c', '#170a06'] },
-  pale:  { label: 'Pale',  swatch: '#d6d4e6', stops: ['#f2f1fa', '#d6d4e6', '#a8a3bf', '#6d6785', '#423d57'] },
+  brown:    { label: 'Brown',    swatch: '#8f593c', stops: ['#b57d5d', '#8f593c', '#693b24', '#472515', '#2b150b'] },
+  deep:     { label: 'Deep',     swatch: '#593424', stops: ['#7d4e39', '#593424', '#3f2216', '#29140c', '#170a06'] },
+  pale:     { label: 'Pale',     swatch: '#d6d4e6', stops: ['#f2f1fa', '#d6d4e6', '#a8a3bf', '#6d6785', '#423d57'] },
+  leaf:     { label: 'Leaf',     swatch: '#5ea35c', stops: ['#9be090', '#5ea35c', '#3c7a3e', '#245228', '#143318'] },
+  crimson:  { label: 'Crimson',  swatch: '#b83c48', stops: ['#e87b84', '#b83c48', '#8a2530', '#5c141d', '#380a10'] },
+  tawny:    { label: 'Tawny',    swatch: '#c28b52', stops: ['#e8bb84', '#c28b52', '#946232', '#633e1c', '#3d240e'] },
+  obsidian: { label: 'Obsidian', swatch: '#3d4154', stops: ['#6c728f', '#3d4154', '#292c3b', '#1a1c26', '#0e0f17'] },
+  slime:    { label: 'Slime',    swatch: '#4fd1c5', stops: ['#a7f3eb', '#4fd1c5', '#2aa198', '#186b66', '#0d4240'] },
 }
 
 function hexToRgb(hex: string): [number, number, number] | null {

@@ -1,4 +1,4 @@
-import { clamp, getStomachCapacity, pctToDepth } from '../../shared/defaults.ts'
+import { clamp, getStomachCapacity, pctToDepth, usesDirectAbsorption } from '../../shared/defaults.ts'
 import { POSTURE_HEIGHTS } from '../../shared/telemetry.ts'
 import type {
   BioSettings,
@@ -117,6 +117,9 @@ export function runGiPipeline(
 ): TickEvent[] {
   const events: TickEvent[] = []
   const cap = getStomachCapacity(state)
+  const isDual = (state.character.stomachCount ?? 1) === 2
+  const directAbsorb = usesDirectAbsorption(state)
+  const isPlant = state.character.bodyType === 'plant'
   const actMult = ACTIVITY_DIGEST_MULT[state.activity] ?? 1.0
   const metaMult = clamp(state.character.metabolismMult || 1.0, 0.25, 4.0)
   const speedMult = clamp((settings.digestionSpeed || 1.0) * metaMult, 0.25, 6.0)
@@ -151,6 +154,12 @@ export function runGiPipeline(
     state.acid = clamp(state.acid + (8 + fillRatio * 14 + boost) * elapsedHours, 15, 100)
   } else {
     state.acid = clamp(state.acid - 10 * elapsedHours, 20, 100)
+  }
+  if (isDual) {
+    const hasCh2 = stomachItems.some((i) => (i.chamber ?? 0) === 1) || (state.slurry2L ?? 0) > 0.2
+    state.acid2 = hasCh2
+      ? clamp((state.acid2 ?? 35) + 16 * elapsedHours, 25, 100)
+      : clamp((state.acid2 ?? 35) - 10 * elapsedHours, 30, 100)
   }
 
   // Acid potency: water/soothing dilute briefly; glands rebuild toward 1.0..1.4
@@ -315,9 +324,12 @@ export function runGiPipeline(
         ? 0.75
         : 1.0
 
+    const itemChamber: 0 | 1 = isDual ? ((item.chamber ?? 0) as 0 | 1) : 0
+    const chamberSpeedMult = isDual ? (itemChamber === 0 ? 0.78 : 1.18) : 1.0
     const deltaProg =
       BASE_BREAKDOWN_PER_HOUR *
       acidMult *
+      chamberSpeedMult *
       subMult *
       sizeMult *
       typeMult *
@@ -339,7 +351,26 @@ export function runGiPipeline(
 
     item.progress = Number(nextProg.toFixed(1))
     item.volume = Math.max(0, Number((item.initialVolume * (1 - (nextProg / 100) * (1 - item.remainsFraction))).toFixed(2)))
-    state.slurryL = Number((state.slurryL + liquefiedNow).toFixed(2))
+    if (isDual && itemChamber === 1) {
+      state.slurry2L = Number(((state.slurry2L ?? 0) + liquefiedNow).toFixed(2))
+    } else {
+      state.slurryL = Number((state.slurryL + liquefiedNow).toFixed(2))
+    }
+
+    // Plant nectar subtly intoxicates & arouses live prey
+    if (isPlant && item.type === 'Prey' && item.lifeState !== 'dead') {
+      item.arousal = Math.round(clamp((item.arousal ?? 0) + 12 * elapsedHours, 0, 100))
+    }
+
+    // Dual-stomach auto-handoff: once softened past 35% in Chamber 1, slides down into Chamber 2!
+    if (isDual && itemChamber === 0 && nextProg >= 35 && nextProg < 100) {
+      item.chamber = 1
+      const ch2Name = state.character.stomachNames?.[1] || 'Lower Stomach'
+      events.push({
+        category: 'digestion',
+        message: `${item.name} softened and slid down into ${ch2Name}!`,
+      })
+    }
 
     if (item.type === 'Prey') {
       item.zones = computePreyZones(item)
@@ -422,12 +453,40 @@ export function runGiPipeline(
   const passiveVent = (state.activity === 'resting' ? 0.8 : 0.3) * elapsedHours
   state.gasL = Math.max(0, Number((state.gasL - passiveVent).toFixed(2)))
 
-  // ── 3. Stage 2: Gastric Emptying (drains emptyingRatePct% of CURRENT slurryL per hour) ──
-  // Using proportional drain lets slurry genuinely pool & slosh in the stomach while digesting,
-  // then empty smoothly over several hours once liquefaction slows down.
-  if (state.slurryL > 0) {
-    const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8)
-    const fattyMult = hasFatty ? 0.7 : 1.0
+  // ── 3. Stage 2: Gastric Emptying (or Direct Absorption for Plants/Slimes) ──
+  const emptyRateFrac = clamp((settings.emptyingRatePct || 15) / 100, 0.02, 0.8)
+  const fattyMult = hasFatty ? 0.7 : 1.0
+
+  if (directAbsorb) {
+    // Plants & Slimes absorb slurry directly through pod walls / gel (no intestines or colon waste!)
+    if (state.slurryL > 0) {
+      const absFrac = clamp(0.18 * actMult * speedMult * elapsedHours, 0, 0.75)
+      const absorbed = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * absFrac).toFixed(2))
+      state.slurryL = Math.max(0, Number((state.slurryL - absorbed).toFixed(2)))
+      state.totalDigestedVol = Number((state.totalDigestedVol + absorbed).toFixed(2))
+      if (settings.nutrientAbsorption && absorbed > 0) {
+        const retention = clamp((settings.massRetentionPct ?? 5) / 100, 0, 1)
+        const weightGain = Number((absorbed * retention).toFixed(3))
+        if (weightGain > 0.001) {
+          state.character.weightKg = Number((state.character.weightKg + weightGain).toFixed(2))
+        }
+      }
+    }
+  } else if (isDual) {
+    // Dual-stomach chain: Chamber 1 slurryL -> Chamber 2 slurry2L -> Small Intestine
+    if (state.slurryL > 0) {
+      const passFrac = clamp(0.22 * actMult * speedMult * elapsedHours, 0, 0.85)
+      const passed = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * passFrac).toFixed(2))
+      state.slurryL = Math.max(0, Number((state.slurryL - passed).toFixed(2)))
+      state.slurry2L = Number(((state.slurry2L ?? 0) + passed).toFixed(2))
+    }
+    if ((state.slurry2L ?? 0) > 0) {
+      const drainedFrac = clamp(emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours, 0, 0.85)
+      const drained = (state.slurry2L ?? 0) < 0.08 ? (state.slurry2L ?? 0) : Number(((state.slurry2L ?? 0) * drainedFrac).toFixed(2))
+      state.slurry2L = Math.max(0, Number(((state.slurry2L ?? 0) - drained).toFixed(2)))
+      state.smallIntestineL = Number((state.smallIntestineL + drained).toFixed(2))
+    }
+  } else if (state.slurryL > 0) {
     const drainedFrac = clamp(emptyRateFrac * actMult * fattyMult * speedMult * elapsedHours, 0, 0.85)
     const drained = state.slurryL < 0.08 ? state.slurryL : Number((state.slurryL * drainedFrac).toFixed(2))
     state.slurryL = Math.max(0, Number((state.slurryL - drained).toFixed(2)))

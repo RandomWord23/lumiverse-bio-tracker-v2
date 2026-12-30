@@ -209,9 +209,136 @@ export function renderStomachGfx(
   const wrap = document.createElement('div')
   wrap.className = 'bt2-gfx-box'
 
-  const g = getBellyGeometry(t)
+  const bodyType = state.character.bodyType ?? 'humanoid'
   const motionCls = getMotionClass(state, t)
   const isOver = t.fillPct > 100
+
+  // Non-human archetype Belly SVGs (Plant Pitcher, Slime Core, Serpentine Bulge, Feral Underbelly)
+  if (bodyType !== 'humanoid') {
+    const fillFrac = clamp(t.fillPct / 115, 0.08, 1.05)
+    const bulgeScale = (0.74 + fillFrac * 0.4).toFixed(2)
+    const fluidY = (205 - clamp((state.acid / 100) * 0.35 + fillFrac * 0.65, 0.1, 0.94) * 155).toFixed(1)
+    const waveSpeed = Math.max(2.4, 6.2 - (t.loudnessPct / 100) * 3.4).toFixed(2)
+    const strokeCol = isOver ? '#f43f5e' : 'var(--bt2-skin-4, #334155)'
+
+    if (bodyType === 'plant') {
+      const podPath = `M 84,36 C 68,54 46,94 52,146 C 58,192 88,216 122,216 C 156,216 186,192 192,146 C 198,94 176,54 160,36 Z`
+      wrap.innerHTML = `
+        <div class="bt2-stage">
+          <svg viewBox="0 0 244 230" class="bt2-svg-belly ${motionCls}">
+            <defs>
+              <radialGradient id="btPodSkin" cx="38%" cy="32%" r="70%">
+                <stop offset="0%" stop-color="var(--bt2-skin-0, #9be090)"/>
+                <stop offset="50%" stop-color="var(--bt2-skin-1, #5ea35c)"/>
+                <stop offset="100%" stop-color="var(--bt2-skin-3, #245228)"/>
+              </radialGradient>
+              <linearGradient id="btNectar" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="rgba(217, 249, 157, 0.78)"/>
+                <stop offset="100%" stop-color="rgba(101, 163, 13, 0.92)"/>
+              </linearGradient>
+              <clipPath id="btPodClip"><path d="${podPath}"/></clipPath>
+            </defs>
+            <g transform="translate(122,126) scale(${bulgeScale},1) translate(-122,-126)">
+              <path d="${podPath}" fill="url(#btPodSkin)" fill-opacity="${mode === 'xray' ? '0.42' : '0.88'}" stroke="${strokeCol}" stroke-width="2"/>
+              <g clip-path="url(#btPodClip)">
+                <g class="bt2-wave" style="animation-duration:${waveSpeed}s">
+                  <path d="M -40 ${fluidY} Q 15 ${(Number(fluidY) - 6).toFixed(1)} 70 ${fluidY} T 180 ${fluidY} T 290 ${fluidY} T 400 ${fluidY} L 400 240 L -40 240 Z" fill="url(#btNectar)" opacity="${mode === 'xray' ? '0.92' : '0.46'}"/>
+                </g>
+                <path d="M 122,42 L 122,212 M 86,78 C 98,108 106,144 104,196 M 158,78 C 146,108 138,144 140,196" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1.3"/>
+                <circle cx="102" cy="186" r="3" fill="rgba(255,255,255,0.55)" class="bt2-bubble" style="animation-duration:2.8s"/>
+                <circle cx="142" cy="194" r="2.4" fill="rgba(255,255,255,0.5)" class="bt2-bubble" style="animation-duration:3.4s;animation-delay:-1.2s"/>
+              </g>
+              <ellipse cx="122" cy="36" rx="42" ry="12" fill="var(--bt2-skin-2, #3c7a3e)" stroke="${strokeCol}" stroke-width="1.8"/>
+              <ellipse cx="122" cy="36" rx="30" ry="7" fill="#182e18" opacity="0.85"/>
+            </g>
+          </svg>
+        </div>
+      `
+      return wrap
+    }
+
+    if (bodyType === 'slime') {
+      const rx = (56 + fillFrac * 36).toFixed(1)
+      const ry = (50 + fillFrac * 32).toFixed(1)
+      wrap.innerHTML = `
+        <div class="bt2-stage">
+          <svg viewBox="0 0 244 230" class="bt2-svg-belly ${motionCls}">
+            <defs>
+              <radialGradient id="btSlimeGrad" cx="38%" cy="30%" r="68%">
+                <stop offset="0%" stop-color="var(--bt2-skin-0, #a7f3eb)" stop-opacity="0.92"/>
+                <stop offset="55%" stop-color="var(--bt2-skin-1, #4fd1c5)" stop-opacity="0.72"/>
+                <stop offset="100%" stop-color="var(--bt2-skin-3, #186b66)" stop-opacity="0.88"/>
+              </radialGradient>
+            </defs>
+            <ellipse cx="122" cy="128" rx="${rx}" ry="${ry}" fill="url(#btSlimeGrad)" stroke="${isOver ? '#f43f5e' : 'rgba(255,255,255,0.45)'}" stroke-width="2"/>
+            <ellipse cx="122" cy="134" rx="${(Number(rx) * 0.52).toFixed(1)}" ry="${(Number(ry) * 0.45).toFixed(1)}" fill="var(--bt2-skin-0, #a7f3eb)" opacity="${mode === 'xray' ? '0.42' : '0.22'}"/>
+            <ellipse cx="96" cy="96" rx="22" ry="11" transform="rotate(-24 96 96)" fill="rgba(255,255,255,0.48)"/>
+            <circle cx="88" cy="148" r="4" fill="rgba(255,255,255,0.5)" class="bt2-bubble" style="animation-duration:3.2s"/>
+            <circle cx="148" cy="158" r="3" fill="rgba(255,255,255,0.45)" class="bt2-bubble" style="animation-duration:2.6s;animation-delay:-1s"/>
+          </svg>
+        </div>
+      `
+      return wrap
+    }
+
+    if (bodyType === 'serpentine') {
+      const lumpRx = (26 + fillFrac * 34).toFixed(1)
+      const lumpRy = (20 + fillFrac * 26).toFixed(1)
+      wrap.innerHTML = `
+        <div class="bt2-stage">
+          <svg viewBox="0 0 244 230" class="bt2-svg-belly ${motionCls}">
+            <defs>
+              <linearGradient id="btSerpGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--bt2-skin-0, #9be090)"/>
+                <stop offset="52%" stop-color="var(--bt2-skin-1, #5ea35c)"/>
+                <stop offset="100%" stop-color="var(--bt2-skin-4, #143318)"/>
+              </linearGradient>
+            </defs>
+            <path d="M 36,64 C 84,38 176,42 204,76 C 224,102 184,128 122,124 C 58,120 26,150 56,180 C 86,210 172,204 208,184" fill="none" stroke="var(--bt2-skin-4, #143318)" stroke-width="26" stroke-linecap="round"/>
+            <path d="M 36,64 C 84,38 176,42 204,76 C 224,102 184,128 122,124 C 58,120 26,150 56,180 C 86,210 172,204 208,184" fill="none" stroke="url(#btSerpGrad)" stroke-width="22" stroke-linecap="round"/>
+            <ellipse cx="122" cy="124" rx="${lumpRx}" ry="${lumpRy}" fill="url(#btSerpGrad)" fill-opacity="${mode === 'xray' ? '0.45' : '0.96'}" stroke="${strokeCol}" stroke-width="2"/>
+            ${
+              mode === 'xray'
+                ? `<ellipse cx="122" cy="128" rx="${(Number(lumpRx) * 0.72).toFixed(1)}" ry="${(Number(lumpRy) * 0.62).toFixed(1)}" fill="rgba(52, 211, 153, 0.45)"/>`
+                : `<ellipse cx="112" cy="112" rx="${(Number(lumpRx) * 0.45).toFixed(1)}" ry="7" fill="rgba(255,255,255,0.28)"/>`
+            }
+          </svg>
+        </div>
+      `
+      return wrap
+    }
+
+    // Feral / Quadruped hanging underbelly
+    const sagY = (132 + fillFrac * 66).toFixed(1)
+    const feralPath = `M 34,68 C 72,56 172,56 210,68 C 216,118 198,${sagY} 122,${sagY} C 46,${sagY} 28,118 34,68 Z`
+    wrap.innerHTML = `
+      <div class="bt2-stage">
+        <svg viewBox="0 0 244 230" class="bt2-svg-belly ${motionCls}">
+          <defs>
+            <radialGradient id="btFeralSkin" cx="44%" cy="32%" r="68%">
+              <stop offset="0%" stop-color="var(--bt2-skin-0, #e8bb84)"/>
+              <stop offset="52%" stop-color="var(--bt2-skin-1, #c28b52)"/>
+              <stop offset="100%" stop-color="var(--bt2-skin-4, #3d240e)"/>
+            </radialGradient>
+            <clipPath id="btFeralClip"><path d="${feralPath}"/></clipPath>
+          </defs>
+          <path d="${feralPath}" fill="url(#btFeralSkin)" fill-opacity="${mode === 'xray' ? '0.35' : '0.95'}" stroke="${strokeCol}" stroke-width="2"/>
+          ${
+            mode === 'xray'
+              ? `<g clip-path="url(#btFeralClip)">
+                   <g class="bt2-wave" style="animation-duration:${waveSpeed}s">
+                     <path d="M -40 ${fluidY} Q 15 ${(Number(fluidY) - 6).toFixed(1)} 70 ${fluidY} T 180 ${fluidY} T 290 ${fluidY} T 400 ${fluidY} L 400 240 L -40 240 Z" fill="rgba(52, 211, 153, 0.52)"/>
+                   </g>
+                 </g>`
+              : `<ellipse cx="116" cy="108" rx="46" ry="18" fill="rgba(255,244,232,0.2)"/>`
+          }
+        </svg>
+      </div>
+    `
+    return wrap
+  }
+
+  const g = getBellyGeometry(t)
   const showSubsurface =
     (motionCls === 'bt2-m-twitch' || motionCls === 'bt2-m-active' || motionCls === 'bt2-m-frantic') &&
     t.fillPct >= 10

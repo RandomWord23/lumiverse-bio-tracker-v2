@@ -1,4 +1,4 @@
-import { clamp, pctToDepth } from '../../shared/defaults.ts'
+import { clamp, pctToDepth, usesDirectAbsorption } from '../../shared/defaults.ts'
 import { computeBellyTelemetry, computeColonTelemetry } from '../../shared/telemetry.ts'
 import type { BioSettings, BioState, PatchAction, TickEvent } from '../../shared/schema'
 
@@ -59,7 +59,7 @@ export function runVenting(
   state.upperTell = undefined
   state.lowerTell = undefined
 
-  if (!settings.ventEngine) {
+  if (!settings.ventEngine || usesDirectAbsorption(state)) {
     state.upperSlipRisk = 0
     state.lowerSlipRisk = 0
     return events

@@ -408,3 +408,31 @@ test('ventEngine deterministically handles tight-headspace burps, air drain, and
   assert.ok(popRes.state.lowerSlipRisk >= 97)
   assert.equal(popRes.state.anatomy.plugged, false)
 })
+
+test('plant direct absorption skips colon waste and centaur dual-stomach hands off prey from Upper to Lower', () => {
+  const settings = createDefaultSettings()
+
+  // 1. Plant pitcher pod absorbs directly without creating colon waste
+  const plant = createDefaultState()
+  plant.character.bodyType = 'plant'
+  plant.character.species = 'Pitcher Plant'
+  plant.slurryL = 20
+  const plantTick = runTick(plant, '15:00', settings)
+  assert.ok(plantTick.state.slurryL < 20)
+  assert.equal(plantTick.state.smallIntestineL, 0)
+  assert.equal(plantTick.state.colonWasteL, 0)
+
+  // 2. Centaur dual-stomach auto-passes softened prey from Chamber 0 -> Chamber 1
+  const centaur = createDefaultState()
+  centaur.character.species = 'Centaur'
+  centaur.character.stomachCount = 2
+  centaur.character.weightKg = 140
+  centaur.acid = 80
+  const { state: withPrey } = applyPatch(centaur, {
+    add: [{ organ: 'stomach', chamber: 0, name: 'Traveler', type: 'Prey', weightKg: 50 }],
+  })
+  assert.equal(withPrey.items[0].chamber, 0)
+  const after5h = runTick(withPrey, '17:00', settings)
+  assert.equal(after5h.state.items[0].chamber, 1, 'softened prey should slide into Lower Stomach (chamber 1)')
+  assert.ok(after5h.state.slurry2L > 0, 'slurry should drain from Upper into Lower Stomach')
+})

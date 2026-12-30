@@ -1,5 +1,5 @@
 import { runTick } from '../../backend/sim/tick.ts'
-import { createDefaultState, getStomachCapacity, parseClock } from '../../shared/defaults.ts'
+import { createDefaultState, getStomachCapacity, parseClock, usesDirectAbsorption } from '../../shared/defaults.ts'
 import { computeBellyTelemetry, computeColonTelemetry } from '../../shared/telemetry.ts'
 import type { ActivityLevel, BioSettings, BioState, PredActionKind } from '../../shared/schema'
 import { h, progressBar, rangeRow, segmentedControl, switchRow } from '../components'
@@ -8,6 +8,7 @@ import { renderGiFlowGfx, renderStomachGfx, type BellyViewMode, type GiViewMode 
 let sandboxOpen = false
 let bellyView: BellyViewMode = 'front'
 let giView: GiViewMode = 'xray'
+let activeChamber: 'both' | '0' | '1' = 'both'
 
 function advanceClockOneHour(clock: string): string {
   const cur = parseClock(clock) ?? 12
@@ -40,8 +41,21 @@ export function renderBellyTab(
   onRerender: () => void,
 ): HTMLElement {
   const wrap = h('div', { className: 'bt2-body' })
-  const t = computeBellyTelemetry(state)
-  const cap = getStomachCapacity(state)
+  const isDual = (state.character.stomachCount ?? 1) === 2
+  const directAbsorb = usesDirectAbsorption(state)
+  const bodyType = state.character.bodyType ?? 'humanoid'
+  if (!isDual) activeChamber = 'both'
+  const chIdx = activeChamber === '0' ? 0 : activeChamber === '1' ? 1 : undefined
+  const t = computeBellyTelemetry(state, isDual ? chIdx : undefined)
+  const cap = t.capacityL
+  const stomTitle =
+    bodyType === 'plant'
+      ? '🪴 Pitcher Pod Capacity'
+      : bodyType === 'slime'
+        ? '🫧 Gel Core Capacity'
+        : isDual && chIdx !== undefined
+          ? `🫃 ${state.character.stomachNames?.[chIdx] || (chIdx === 0 ? 'Upper Stomach' : 'Lower Stomach')}`
+          : '🫃 Stomach Capacity'
 
   // Queued Actions Tray
   if (state.pendingActions.length > 0) {
@@ -63,51 +77,75 @@ export function renderBellyTab(
   }
 
   // Hero Stomach Capacity Card + 3-Mode Belly Viewer (Front | Side | X-Ray)
-  wrap.append(
-    h('div', { className: 'bt2-card' }, [
-      h('div', { className: 'bt2-card-head' }, [
-        h('div', { className: 'bt2-card-title', text: '🫃 Stomach Capacity' }),
-        h('span', { className: 'bt2-count-badge', text: `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)} L` }),
-      ]),
-      segmentedControl<BellyViewMode>(
+  const heroChildren: (HTMLElement | string)[] = [
+    h('div', { className: 'bt2-card-head' }, [
+      h('div', { className: 'bt2-card-title', text: stomTitle }),
+      h('span', { className: 'bt2-count-badge', text: `${t.totalBellyL.toFixed(1)} / ${cap.toFixed(1)} L` }),
+    ]),
+  ]
+  if (isDual) {
+    const n0 = state.character.stomachNames?.[0] || 'Upper'
+    const n1 = state.character.stomachNames?.[1] || 'Lower'
+    heroChildren.push(
+      segmentedControl<'both' | '0' | '1'>(
         [
-          { value: 'front', label: 'Front' },
-          { value: 'side', label: 'Side' },
-          { value: 'xray', label: 'X-Ray' },
+          { value: 'both', label: 'Both' },
+          { value: '0', label: n0 },
+          { value: '1', label: n1 },
         ],
-        bellyView,
+        activeChamber,
         (next) => {
-          bellyView = next
+          activeChamber = next
           onRerender()
         },
       ),
-      renderStomachGfx(state, t, bellyView),
-      progressBar(
-        t.fillPct > 100 ? `${t.sizeLabel} · ${t.mobilityLabel}` : t.sizeLabel,
-        `${Math.round(t.fillPct)}%`,
-        t.fillPct,
-        t.fillPct > 100 ? 'crit' : t.fillPct >= 75 ? 'warn' : 'accent',
-      ),
-      h('div', { className: 'bt2-metric-grid' }, [
-        h('div', { className: 'bt2-mini-stat' }, [
-          h('span', { className: 'bt2-stat-label', text: 'Solid' }),
-          h('span', { className: 'bt2-mini-val', text: `${t.solidL.toFixed(1)}L` }),
-        ]),
-        h('div', { className: 'bt2-mini-stat' }, [
-          h('span', { className: 'bt2-stat-label', text: 'Slurry' }),
-          h('span', { className: 'bt2-mini-val', text: `${t.slurryL.toFixed(1)}L` }),
-        ]),
-        h('div', { className: 'bt2-mini-stat' }, [
-          h('span', { className: 'bt2-stat-label', text: 'Gas' }),
-          h('span', { className: 'bt2-mini-val', text: `${t.gasL.toFixed(1)}L` }),
-        ]),
-        h('div', { className: 'bt2-mini-stat' }, [
-          h('span', { className: 'bt2-stat-label', text: `Air (O₂ ${Math.round(state.oxygenPct)}%)` }),
-          h('span', { className: 'bt2-mini-val', text: `${t.airL.toFixed(1)}L` }),
-        ]),
+    )
+  }
+  heroChildren.push(
+    segmentedControl<BellyViewMode>(
+      bodyType === 'humanoid'
+        ? [
+            { value: 'front', label: 'Front' },
+            { value: 'side', label: 'Side' },
+            { value: 'xray', label: 'X-Ray' },
+          ]
+        : [
+            { value: 'front', label: 'Exterior' },
+            { value: 'xray', label: 'X-Ray' },
+          ],
+      bodyType !== 'humanoid' && bellyView === 'side' ? 'front' : bellyView,
+      (next) => {
+        bellyView = next
+        onRerender()
+      },
+    ),
+    renderStomachGfx(state, t, bodyType !== 'humanoid' && bellyView === 'side' ? 'front' : bellyView),
+    progressBar(
+      t.fillPct > 100 ? `${t.sizeLabel} · ${t.mobilityLabel}` : t.sizeLabel,
+      `${Math.round(t.fillPct)}%`,
+      t.fillPct,
+      t.fillPct > 100 ? 'crit' : t.fillPct >= 75 ? 'warn' : 'accent',
+    ),
+    h('div', { className: 'bt2-metric-grid' }, [
+      h('div', { className: 'bt2-mini-stat' }, [
+        h('span', { className: 'bt2-stat-label', text: 'Solid' }),
+        h('span', { className: 'bt2-mini-val', text: `${t.solidL.toFixed(1)}L` }),
+      ]),
+      h('div', { className: 'bt2-mini-stat' }, [
+        h('span', { className: 'bt2-stat-label', text: 'Slurry' }),
+        h('span', { className: 'bt2-mini-val', text: `${t.slurryL.toFixed(1)}L` }),
+      ]),
+      h('div', { className: 'bt2-mini-stat' }, [
+        h('span', { className: 'bt2-stat-label', text: 'Gas' }),
+        h('span', { className: 'bt2-mini-val', text: `${t.gasL.toFixed(1)}L` }),
+      ]),
+      h('div', { className: 'bt2-mini-stat' }, [
+        h('span', { className: 'bt2-stat-label', text: `Air (O₂ ${Math.round(state.oxygenPct)}%)` }),
+        h('span', { className: 'bt2-mini-val', text: `${t.airL.toFixed(1)}L` }),
       ]),
     ]),
   )
+  wrap.append(h('div', { className: 'bt2-card' }, heroChildren))
 
   // Vitals + Feel Card
   wrap.append(
@@ -169,6 +207,9 @@ export function renderBellyTab(
     { kind: 'swallowAir', label: '🌬️ +Air' },
     { kind: 'crush', label: '💥 Crush', cls: 'danger' },
   ]
+  if (isDual) {
+    predActs.push({ kind: 'passChamber', label: `⬇️ To ${state.character.stomachNames?.[1] || 'Lower'}` })
+  }
   for (const act of predActs) {
     const btn = h('button', { className: `bt2-btn${act.cls ? ` ${act.cls}` : ''}`, text: act.label })
     btn.addEventListener('click', () => queuePredAction(state, act.kind, act.label, onSaveState))
@@ -202,124 +243,148 @@ export function renderBellyTab(
     ]),
   )
 
-  // Lower GI Card (Small Intestine + Colon + Transiting/Held Gear)
-  const expelBtn = h('button', { className: 'bt2-btn', text: 'Queue Expel' })
-  expelBtn.addEventListener('click', () => queuePredAction(state, 'expelColon', 'Expel Colon', onSaveState))
+  // Lower GI Card (or Direct Absorption Remains card for Plants/Slimes)
+  const expelBtn = h('button', {
+    className: 'bt2-btn',
+    text: directAbsorb ? 'Eject Remains' : 'Queue Expel',
+  })
+  expelBtn.addEventListener('click', () => queuePredAction(state, 'expelColon', directAbsorb ? 'Eject Remains' : 'Expel Colon', onSaveState))
 
-  const colonExtras: string[] = []
-  if (state.colonRemains.length > 0) colonExtras.push(`${state.colonRemains.length} remains`)
-  if (state.colonGear.length > 0) colonExtras.push(`${state.colonGear.length} item(s)`)
-  const colonSub = colonExtras.length ? `+ ${colonExtras.join(', ')}` : 'waste only'
-
-  const lowerCard = h('div', { className: 'bt2-card' }, [
-    h('div', { className: 'bt2-card-head' }, [
-      h('div', { className: 'bt2-card-title', text: '🌀 Lower GI Pipeline' }),
-      expelBtn,
-    ]),
-  ])
-
-  if (!settings.simpleGiDiagram) {
-    lowerCard.append(
-      segmentedControl<GiViewMode>(
-        [
-          { value: 'exterior', label: 'Exterior' },
-          { value: 'xray', label: 'X-Ray' },
-        ],
-        giView,
-        (next) => {
-          giView = next
-          onRerender()
-        },
-      ),
-    )
-  }
-
-  const ct = computeColonTelemetry(state)
-  lowerCard.append(
-    renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram), giView),
-    h('div', { className: 'bt2-grid-2' }, [
-      h('div', { className: 'bt2-stat-tile' }, [
-        h('div', { className: 'bt2-stat-label', text: 'Small Intestine' }),
-        h('div', { className: 'bt2-stat-value', text: `${state.smallIntestineL.toFixed(1)}L` }),
-        h('div', { className: 'bt2-empty', text: `${settings.massRetentionPct}% retention` }),
+  if (directAbsorb) {
+    const directCard = h('div', { className: 'bt2-card' }, [
+      h('div', { className: 'bt2-card-head' }, [
+        h('div', { className: 'bt2-card-title', text: bodyType === 'plant' ? '🪴 Direct Pod Absorption' : '🫧 Direct Gel Absorption' }),
+        expelBtn,
       ]),
-      h('div', { className: 'bt2-stat-tile' }, [
-        h('div', { className: 'bt2-stat-label', text: 'Colon (Holding)' }),
-        h('div', {
-          className: 'bt2-stat-value',
-          text: settings.wasteEngine ? `${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L` : `${state.colonWasteL.toFixed(1)}L`,
-        }),
-        h('div', {
-          className: 'bt2-empty',
-          text: settings.wasteEngine ? `${ct.urgencyLabel} · ${colonSub}` : colonSub,
-        }),
-      ]),
-    ]),
-  )
+      h('div', { className: 'bt2-empty', text: `Absorbing directly through walls (${settings.massRetentionPct}% retention, no colon waste).` }),
+    ])
+    if (state.colonGear.length > 0 || state.colonRemains.length > 0) {
+      const tags = h('div', { className: 'bt2-feel-tags' })
+      for (const r of state.colonRemains) {
+        tags.append(h('span', { className: 'bt2-feel-tag', text: `🦴 ${r.name} (${r.volume}L)` }))
+      }
+      for (const g of state.colonGear) {
+        tags.append(h('span', { className: 'bt2-feel-tag', text: `🎒 ${g.name} (${g.material} ${g.integrity}%)` }))
+      }
+      directCard.append(tags)
+    }
+    wrap.append(directCard)
+  } else {
+    const colonExtras: string[] = []
+    if (state.colonRemains.length > 0) colonExtras.push(`${state.colonRemains.length} remains`)
+    if (state.colonGear.length > 0) colonExtras.push(`${state.colonGear.length} item(s)`)
+    const colonSub = colonExtras.length ? `+ ${colonExtras.join(', ')}` : 'waste only'
 
-  if (settings.wasteEngine) {
-    lowerCard.append(
-      progressBar(
-        `Colon Fullness · ${ct.urgencyLabel}`,
-        `${Math.round(ct.fillPct)}%`,
-        ct.fillPct,
-        ct.fillPct >= 100 ? 'crit' : ct.fillPct >= 75 ? 'warn' : ct.fillPct >= 40 ? 'accent' : 'safe',
-      ),
-      h('div', { className: 'bt2-feel-tags' }, [
-        h('span', { className: 'bt2-feel-tag', text: `Consistency: ${ct.consistencyLabel}` }),
-        h('span', { className: 'bt2-feel-tag', text: `Waste: ${ct.wasteL.toFixed(1)}L` }),
-        ...((state.colonGasL ?? 0) > 0.05
-          ? [h('span', { className: 'bt2-feel-tag', text: `Gas: ${(state.colonGasL ?? 0).toFixed(1)}L` })]
-          : []),
-        ...(settings.ventEngine && (state.lowerSlipRisk ?? 0) >= 60
-          ? [
-              h('span', {
-                className: `bt2-feel-tag${state.lowerSlipRisk >= 80 ? ' crit' : ''}`,
-                text: `💨 ${state.lowerTell || 'Risky pressure'} (${state.lowerSlipRisk}%)`,
-              }),
-            ]
-          : []),
-        ...(ct.remainsL > 0 ? [h('span', { className: 'bt2-feel-tag', text: `Whole Bones: ${ct.remainsL.toFixed(1)}L` })] : []),
-        ...(ct.gearL > 0 ? [h('span', { className: 'bt2-feel-tag', text: `Items: ${ct.gearL.toFixed(1)}L` })] : []),
-        ...(ct.plugged ? [h('span', { className: 'bt2-feel-tag crit', text: '🔒 Plugged (expel blocked)' })] : []),
+    const lowerCard = h('div', { className: 'bt2-card' }, [
+      h('div', { className: 'bt2-card-head' }, [
+        h('div', { className: 'bt2-card-title', text: '🌀 Lower GI Pipeline' }),
+        expelBtn,
       ]),
-      switchRow('Hold / Clench', Boolean(state.colonClenching), (checked) =>
-        onSaveState({ ...state, colonClenching: checked }),
-      ),
-    )
-  }
+    ])
 
-  if (state.smallIntestineGear.length > 0) {
-    const list = h('div', { className: 'bt2-gear-list' })
-    list.append(h('div', { className: 'bt2-card-title', text: 'Transiting Intestines (health locked)' }))
-    for (const tg of state.smallIntestineGear) {
-      list.append(
-        h('div', { className: 'bt2-gear-card' }, [
-          h('div', { className: 'bt2-gear-head' }, [
-            h('span', { text: `${tg.item.name}` }),
-            h('span', { className: 'bt2-gear-tag', text: `${tg.item.material} · ${tg.item.integrity}% hp` }),
-          ]),
-          progressBar('Transit', `${tg.transitPct}%`, tg.transitPct, 'accent'),
-        ]),
+    if (!settings.simpleGiDiagram) {
+      lowerCard.append(
+        segmentedControl<GiViewMode>(
+          [
+            { value: 'exterior', label: 'Exterior' },
+            { value: 'xray', label: 'X-Ray' },
+          ],
+          giView,
+          (next) => {
+            giView = next
+            onRerender()
+          },
+        ),
       )
     }
-    lowerCard.append(list)
-  }
 
-  if (state.colonGear.length > 0 || state.colonRemains.length > 0) {
-    const tags = h('div', { className: 'bt2-feel-tags' })
-    for (const r of state.colonRemains) {
-      const tr = typeof r.transitPct === 'number' ? ` · ${r.transitPct}%` : ''
-      const icon = r.boneGroup === 'skull' ? '💀' : '🦴'
-      tags.append(h('span', { className: 'bt2-feel-tag', text: `${icon} ${r.name} (${r.volume}L${tr})` }))
-    }
-    for (const g of state.colonGear) {
-      tags.append(h('span', { className: 'bt2-feel-tag', text: `🎒 ${g.name} (${g.material} ${g.integrity}%)` }))
-    }
-    lowerCard.append(tags)
-  }
+    const ct = computeColonTelemetry(state)
+    lowerCard.append(
+      renderGiFlowGfx(state, Boolean(settings.simpleGiDiagram), giView),
+      h('div', { className: 'bt2-grid-2' }, [
+        h('div', { className: 'bt2-stat-tile' }, [
+          h('div', { className: 'bt2-stat-label', text: 'Small Intestine' }),
+          h('div', { className: 'bt2-stat-value', text: `${state.smallIntestineL.toFixed(1)}L` }),
+          h('div', { className: 'bt2-empty', text: `${settings.massRetentionPct}% retention` }),
+        ]),
+        h('div', { className: 'bt2-stat-tile' }, [
+          h('div', { className: 'bt2-stat-label', text: 'Colon (Holding)' }),
+          h('div', {
+            className: 'bt2-stat-value',
+            text: settings.wasteEngine ? `${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L` : `${state.colonWasteL.toFixed(1)}L`,
+          }),
+          h('div', {
+            className: 'bt2-empty',
+            text: settings.wasteEngine ? `${ct.urgencyLabel} · ${colonSub}` : colonSub,
+          }),
+        ]),
+      ]),
+    )
 
-  wrap.append(lowerCard)
+    if (settings.wasteEngine) {
+      lowerCard.append(
+        progressBar(
+          `Colon Fullness · ${ct.urgencyLabel}`,
+          `${Math.round(ct.fillPct)}%`,
+          ct.fillPct,
+          ct.fillPct >= 100 ? 'crit' : ct.fillPct >= 75 ? 'warn' : ct.fillPct >= 40 ? 'accent' : 'safe',
+        ),
+        h('div', { className: 'bt2-feel-tags' }, [
+          h('span', { className: 'bt2-feel-tag', text: `Consistency: ${ct.consistencyLabel}` }),
+          h('span', { className: 'bt2-feel-tag', text: `Waste: ${ct.wasteL.toFixed(1)}L` }),
+          ...((state.colonGasL ?? 0) > 0.05
+            ? [h('span', { className: 'bt2-feel-tag', text: `Gas: ${(state.colonGasL ?? 0).toFixed(1)}L` })]
+            : []),
+          ...(settings.ventEngine && (state.lowerSlipRisk ?? 0) >= 60
+            ? [
+                h('span', {
+                  className: `bt2-feel-tag${state.lowerSlipRisk >= 80 ? ' crit' : ''}`,
+                  text: `💨 ${state.lowerTell || 'Risky pressure'} (${state.lowerSlipRisk}%)`,
+                }),
+              ]
+            : []),
+          ...(ct.remainsL > 0 ? [h('span', { className: 'bt2-feel-tag', text: `Whole Bones: ${ct.remainsL.toFixed(1)}L` })] : []),
+          ...(ct.gearL > 0 ? [h('span', { className: 'bt2-feel-tag', text: `Items: ${ct.gearL.toFixed(1)}L` })] : []),
+          ...(ct.plugged ? [h('span', { className: 'bt2-feel-tag crit', text: '🔒 Plugged (expel blocked)' })] : []),
+        ]),
+        switchRow('Hold / Clench', Boolean(state.colonClenching), (checked) =>
+          onSaveState({ ...state, colonClenching: checked }),
+        ),
+      )
+    }
+
+    if (state.smallIntestineGear.length > 0) {
+      const list = h('div', { className: 'bt2-gear-list' })
+      list.append(h('div', { className: 'bt2-card-title', text: 'Transiting Intestines (health locked)' }))
+      for (const tg of state.smallIntestineGear) {
+        list.append(
+          h('div', { className: 'bt2-gear-card' }, [
+            h('div', { className: 'bt2-gear-head' }, [
+              h('span', { text: `${tg.item.name}` }),
+              h('span', { className: 'bt2-gear-tag', text: `${tg.item.material} · ${tg.item.integrity}% hp` }),
+            ]),
+            progressBar('Transit', `${tg.transitPct}%`, tg.transitPct, 'accent'),
+          ]),
+        )
+      }
+      lowerCard.append(list)
+    }
+
+    if (state.colonGear.length > 0 || state.colonRemains.length > 0) {
+      const tags = h('div', { className: 'bt2-feel-tags' })
+      for (const r of state.colonRemains) {
+        const tr = typeof r.transitPct === 'number' ? ` · ${r.transitPct}%` : ''
+        const icon = r.boneGroup === 'skull' ? '💀' : '🦴'
+        tags.append(h('span', { className: 'bt2-feel-tag', text: `${icon} ${r.name} (${r.volume}L${tr})` }))
+      }
+      for (const g of state.colonGear) {
+        tags.append(h('span', { className: 'bt2-feel-tag', text: `🎒 ${g.name} (${g.material} ${g.integrity}%)` }))
+      }
+      lowerCard.append(tags)
+    }
+
+    wrap.append(lowerCard)
+  }
 
   // Optional GFX Sandbox (hidden behind Settings -> Show GFX Preview Sandbox)
   if (settings.showGfxSandbox) {

@@ -30,7 +30,15 @@ export type WasteConsistency = 'firm' | 'normal' | 'soft' | 'churning'
 export type VentAttitude = 'prim' | 'neutral' | 'shameless'
 export type ProtocolMode = 'auto' | 'tools' | 'json'
 
-export type PredActionKind = 'rub' | 'squeeze' | 'burp' | 'swallowAir' | 'flex' | 'crush' | 'expelColon'
+export type PredActionKind =
+  | 'rub'
+  | 'squeeze'
+  | 'burp'
+  | 'swallowAir'
+  | 'flex'
+  | 'crush'
+  | 'expelColon'
+  | 'passChamber'
 export type PreyActionKind =
   | 'thrash'
   | 'pushUp'
@@ -51,6 +59,8 @@ export interface QueuedAction {
   volume?: number
 }
 
+export type BodyType = 'humanoid' | 'feral' | 'serpentine' | 'plant' | 'slime'
+
 export type SkinTonePreset =
   | 'fair'
   | 'light'
@@ -60,6 +70,11 @@ export type SkinTonePreset =
   | 'brown'
   | 'deep'
   | 'pale'
+  | 'leaf'
+  | 'crimson'
+  | 'tawny'
+  | 'obsidian'
+  | 'slime'
   | 'custom'
 
 export type GrowthProfile = 'balanced' | 'pear' | 'bust' | 'all-around'
@@ -71,6 +86,12 @@ export type PenisType = 'human' | 'canine' | 'equine' | 'feline' | 'draconic' | 
 export interface CharacterStats {
   name: string
   species: string
+  /** Body archetype: adapts UI fields, Belly SVG, and digestion mechanics (e.g. direct absorption for plants/slimes). */
+  bodyType: BodyType
+  /** Number of stomach chambers (1 = normal, 2 = dual-chamber like Centaur Upper -> Lower). */
+  stomachCount: 1 | 2
+  /** Optional custom labels for dual chambers (default: ['Upper Stomach', 'Lower Stomach']). */
+  stomachNames: [string, string]
   gender: string
   pronouns: string
   age: string
@@ -111,8 +132,10 @@ export interface ActorSlot {
   capacityRatio: number
   acid: number
   acidPotency: number
+  acid2: number
   tempC: number
   slurryL: number
+  slurry2L: number
   gasL: number
   airL: number
   oxygenPct: number
@@ -177,6 +200,8 @@ export interface PreyZones {
 export interface OrganItem {
   id: string
   organ: Organ
+  /** Stomach chamber index when character.stomachCount === 2 (0 = Upper/1st, 1 = Lower/2nd). */
+  chamber?: 0 | 1
   name: string
   type: ItemType
   /** Original volume when swallowed (liters, 1 kg ≈ 1 L). */
@@ -354,10 +379,14 @@ export interface BioState {
   acid: number
   /** Current stomach acid potency multiplier (0.3..2.0). */
   acidPotency: number
+  /** Secondary stomach chamber acid (0..100, used when stomachCount === 2). */
+  acid2: number
   /** Internal stomach temperature in °C (baseline 37.0°C; heat slows prey stamina recovery). */
   tempC: number
   /** Liquefied slurry still occupying stomach space (liters). */
   slurryL: number
+  /** Liquefied slurry in the 2nd stomach chamber (liters, used when stomachCount === 2). */
+  slurry2L: number
   /** Trapped fermentation gas occupying stomach space (liters). */
   gasL: number
   /** Shared trapped air pocket occupying stomach space (liters). */
@@ -479,6 +508,7 @@ export interface PatchGearInput {
 
 export interface PatchAddItem {
   organ: Organ
+  chamber?: 0 | 1
   name: string
   type?: ItemType
   volume?: number
@@ -506,6 +536,7 @@ export interface PatchAddItem {
 export interface PatchUpdateItem {
   id: string
   organ?: Organ
+  chamber?: 0 | 1
   name?: string
   type?: ItemType
   volume?: number
