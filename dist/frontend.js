@@ -4221,123 +4221,110 @@ float sdEllipsoid(vec3 p, vec3 r) {
   return k0 * (k0 - 1.0) / max(k1, 1e-4);
 }
 
-// Heavy, gravity-weighted teardrop belly SDF (no awkward floating bowling-pin torso!)
+// Heavy, smooth, gravity-weighted teardrop belly (clean silhouette, zero back-hump seam!)
 float mapBellyBase(vec3 p, out vec3 bCenter, out vec3 bRad) {
   float f = clamp(uFill, 0.0, 1.45);
-  float breath = sin(uTime * 1.85) * 0.01;
-  float jig = uJiggle * sin(uTime * 13.5) * 0.04;
-  p.y -= jig * smoothstep(-0.35, 0.55, p.z);
+  float breath = sin(uTime * 1.85) * 0.008;
+  float jig = uJiggle * sin(uTime * 13.5) * 0.035;
+  p.y -= jig * smoothstep(-0.3, 0.5, p.z);
 
-  float sag = f * (0.14 + uSlurry * 0.14);
-  bCenter = vec3(0.0, -0.06 - sag * 0.55, 0.04 + f * 0.12);
-  bRad = vec3(0.46 + f * 0.24, 0.50 + f * 0.24, 0.30 + f * 0.36 + breath);
+  float sag = f * (0.12 + uSlurry * 0.12);
+  bCenter = vec3(0.0, -0.05 - sag * 0.45, 0.0);
+  bRad = vec3(0.48 + f * 0.20, 0.50 + f * 0.20, 0.34 + f * 0.32 + breath);
 
   vec3 bp = p - bCenter;
-  // Teardrop gravity shaping: narrower where it meets the upper ribs, heavier & fuller at the bottom
-  float topTaper = 1.0 - 0.34 * smoothstep(0.08, bRad.y * 0.95, bp.y);
-  float botHeavy = 1.0 + (0.16 + f * 0.12) * smoothstep(0.15, -bRad.y * 0.75, bp.y);
+  // Gentle teardrop: slightly narrower at top, fuller & rounder at bottom
+  float topTaper = 1.0 - 0.18 * smoothstep(0.10, bRad.y, bp.y);
+  float botFull  = 1.0 + (0.12 + f * 0.08) * smoothstep(0.10, -bRad.y * 0.8, bp.y);
   vec3 shaped = bp;
-  shaped.x /= (topTaper * botHeavy);
-  // Subtle lower overhang sag forward/downward when full
-  shaped.z -= (0.06 + uSlurry * 0.07) * f * smoothstep(0.15, -bRad.y * 0.65, bp.y);
+  shaped.x /= (topTaper * botFull);
+  // Natural forward gravity hang toward the bottom of the dome
+  shaped.z -= (0.05 + uSlurry * 0.06) * f * smoothstep(0.10, -bRad.y * 0.75, bp.y);
 
-  float dBelly = sdEllipsoid(shaped, bRad);
-
-  // Subtle soft back-waist / lower-hip grounding behind the belly so side rotation feels anchored
-  float dAnchor = sdEllipsoid(p - vec3(0.0, 0.04, -0.34), vec3(0.50, 0.76, 0.30));
-  return smin(dBelly, dAnchor, 0.20);
+  return sdEllipsoid(shaped, bRad);
 }
 
-// Articulated 3D capsule-skeleton prey SDF positioned from real stomach posture!
-float mapPreyBody(vec3 p, vec3 bCenter, vec3 bRad) {
-  // Normalize into belly-local coordinates (-1 .. +1)
-  vec3 q = (p - bCenter) / max(bRad, vec3(0.15));
-  q.y -= uDepthY;
+// Helper: places a point right near the front curved surface of the belly ellipsoid
+// so limbs create sweeping anatomical ridges INSTEAD of poking out like frog eyes!
+vec3 surfPt(float nx, float ny, float push) {
+  float r2 = clamp(nx * nx + ny * ny, 0.0, 0.88);
+  float nz = sqrt(max(0.05, 1.0 - r2)) * push;
+  return vec3(nx, ny, nz);
+}
 
-  // Subtle living squirming / shifting motion
-  float m = uStruggle * 0.06;
-  q.x += sin(uTime * 2.1 + q.y * 2.2) * m;
-  q.y += cos(uTime * 1.7 + q.x * 1.8) * m * 0.8;
+// Articulated 3D capsule prey draped tightly INSIDE the front belly curve!
+float mapPreyBody(vec3 p, vec3 bCenter, vec3 bRad) {
+  vec3 q = (p - bCenter) / max(bRad, vec3(0.15));
+  q.y -= uDepthY * 0.65;
+
+  float m = uStruggle * 0.045;
+  q.x += sin(uTime * 2.0 + q.y * 2.0) * m;
+  q.y += cos(uTime * 1.6 + q.x * 1.8) * m * 0.7;
 
   float d = 10.0;
   float torsoD = 10.0;
 
   if (uPosture < 0.5) {
-    // 0: CURLED / FETAL \u2014 sweeping curved back on left, head tucked high, long thigh & shin pressing front-right!
-    float dHead  = length(q - vec3(-0.14, 0.44, 0.56)) - 0.25;
-    float dBack  = sdCapsule(q, vec3(-0.26, 0.32, 0.46), vec3(-0.34, -0.38, 0.44), 0.24);
-    float dButt  = sdEllipsoid(q - vec3(-0.12, -0.52, 0.48), vec3(0.32, 0.24, 0.24));
-    float dThigh = sdCapsule(q, vec3(0.04, -0.44, 0.52), vec3(0.46, 0.14, 0.62), 0.20);
-    float dShin  = sdCapsule(q, vec3(0.46, 0.14, 0.62), vec3(0.14, -0.42, 0.68), 0.15);
-    float dArm   = sdCapsule(q, vec3(-0.10, 0.24, 0.64), vec3(0.28, -0.02, 0.72), 0.12);
+    // 0: CURLED / FETAL \u2014 sweeping back along left, long diagonal thigh & shin sweeping across front-right
+    float dHead  = length(q - surfPt(-0.14, 0.44, 0.76)) - 0.28;
+    float dBack  = sdCapsule(q, surfPt(-0.22, 0.34, 0.72), surfPt(-0.34, -0.36, 0.72), 0.29);
+    float dButt  = length(q - surfPt(-0.10, -0.46, 0.76)) - 0.31;
+    float dThigh = sdCapsule(q, surfPt(0.04, -0.42, 0.78), surfPt(0.46, 0.14, 0.80), 0.23);
+    float dShin  = sdCapsule(q, surfPt(0.46, 0.14, 0.80), surfPt(0.12, -0.36, 0.84), 0.18);
     torsoD = dBack;
-    d = smin(dHead, dBack, 0.10);
-    d = smin(d, dButt, 0.12);
-    d = smin(d, dThigh, 0.08);
-    d = smin(d, dShin, 0.06);
-    d = smin(d, dArm, 0.06);
+    d = smin(dHead, dBack, 0.16);
+    d = smin(d, dButt, 0.16);
+    d = smin(d, dThigh, 0.14);
+    d = smin(d, dShin, 0.12);
   } else if (uPosture < 1.5) {
-    // 1: INVERTED / HEAD-DOWN \u2014 head dome pressing low, curved torso, two long legs angling up-left & up-right
-    float dHead   = length(q - vec3(0.02, -0.54, 0.56)) - 0.25;
-    float dTorso  = sdCapsule(q, vec3(0.0, -0.30, 0.50), vec3(0.04, 0.24, 0.52), 0.25);
-    float dLegL   = sdCapsule(q, vec3(-0.12, 0.18, 0.54), vec3(-0.46, 0.56, 0.62), 0.17);
-    float dLegR   = sdCapsule(q, vec3(0.16, 0.18, 0.54), vec3(0.44, 0.54, 0.62), 0.17);
-    float dFootL  = length(q - vec3(-0.48, 0.60, 0.68)) - 0.13;
-    float dFootR  = length(q - vec3(0.46, 0.58, 0.68)) - 0.13;
+    // 1: INVERTED / HEAD-DOWN \u2014 broad head/shoulders pressing low, two long sweeping legs along left & right flanks!
+    float dHead  = length(q - surfPt(0.02, -0.48, 0.80)) - 0.30;
+    float dTorso = sdCapsule(q, surfPt(0.0, -0.26, 0.78), surfPt(0.02, 0.22, 0.76), 0.30);
+    float dLegL  = sdCapsule(q, surfPt(-0.16, 0.14, 0.80), surfPt(-0.42, 0.50, 0.74), 0.22);
+    float dLegR  = sdCapsule(q, surfPt(0.18, 0.14, 0.80), surfPt(0.42, 0.48, 0.74), 0.22);
     torsoD = dTorso;
-    d = smin(dHead, dTorso, 0.10);
-    d = smin(d, dLegL, 0.08);
-    d = smin(d, dLegR, 0.08);
-    d = smin(d, dFootL, 0.05);
-    d = smin(d, dFootR, 0.05);
+    d = smin(dHead, dTorso, 0.16);
+    d = smin(d, dLegL, 0.14);
+    d = smin(d, dLegR, 0.14);
   } else if (uPosture < 2.5) {
-    // 2: FOLDED / JACKKNIFED \u2014 twin-lobe butt pressing heavy at bottom, torso+head up-left, long legs up-right!
-    float dButtL = length(q - vec3(-0.20, -0.52, 0.58)) - 0.26;
-    float dButtR = length(q - vec3(0.20, -0.52, 0.58)) - 0.26;
-    float dTorso = sdCapsule(q, vec3(-0.16, -0.36, 0.54), vec3(-0.44, 0.30, 0.60), 0.22);
-    float dHead  = length(q - vec3(-0.42, 0.52, 0.62)) - 0.23;
-    float dLegs  = sdCapsule(q, vec3(0.16, -0.38, 0.56), vec3(0.46, 0.42, 0.64), 0.20);
-    float dFeet  = length(q - vec3(0.48, 0.52, 0.68)) - 0.14;
+    // 2: FOLDED / JACKKNIFED \u2014 broad twin-lobe butt low, diagonal torso up-left, long diagonal legs up-right
+    float dButtL = length(q - surfPt(-0.22, -0.44, 0.80)) - 0.30;
+    float dButtR = length(q - surfPt(0.22, -0.44, 0.80)) - 0.30;
+    float dTorso = sdCapsule(q, surfPt(-0.18, -0.32, 0.78), surfPt(-0.38, 0.36, 0.76), 0.26);
+    float dLegs  = sdCapsule(q, surfPt(0.18, -0.32, 0.78), surfPt(0.40, 0.40, 0.76), 0.23);
     torsoD = dTorso;
-    d = smin(dButtL, dButtR, 0.06);
-    d = smin(d, dTorso, 0.10);
-    d = smin(d, dHead, 0.08);
-    d = smin(d, dLegs, 0.08);
-    d = smin(d, dFeet, 0.05);
+    d = smin(dButtL, dButtR, 0.12);
+    d = smin(d, dTorso, 0.15);
+    d = smin(d, dLegs, 0.15);
   } else if (uPosture < 3.5) {
-    // 3: CROUCHED / UPRIGHT \u2014 head dome pressing high-center, wide angled knees/thighs pressing left & right flanks
-    float dHead  = length(q - vec3(0.02, 0.54, 0.58)) - 0.25;
-    float dTorso = sdCapsule(q, vec3(0.0, 0.32, 0.50), vec3(0.0, -0.26, 0.48), 0.24);
-    float dKneeL = sdCapsule(q, vec3(-0.18, -0.30, 0.54), vec3(-0.50, 0.08, 0.64), 0.19);
-    float dKneeR = sdCapsule(q, vec3(0.18, -0.30, 0.54), vec3(0.50, 0.08, 0.64), 0.19);
-    float dShinL = sdCapsule(q, vec3(-0.50, 0.08, 0.64), vec3(-0.24, -0.54, 0.64), 0.14);
-    float dShinR = sdCapsule(q, vec3(0.50, 0.08, 0.64), vec3(0.24, -0.54, 0.64), 0.14);
+    // 3: CROUCHED / UPRIGHT \u2014 rounded head high-center, broad angled thighs sweeping down left & right sides
+    float dHead  = length(q - surfPt(0.0, 0.46, 0.78)) - 0.29;
+    float dTorso = sdCapsule(q, surfPt(0.0, 0.26, 0.76), surfPt(0.0, -0.26, 0.76), 0.29);
+    float dLegL  = sdCapsule(q, surfPt(-0.16, -0.32, 0.80), surfPt(-0.46, 0.08, 0.80), 0.23);
+    float dLegR  = sdCapsule(q, surfPt(0.16, -0.32, 0.80), surfPt(0.46, 0.08, 0.80), 0.23);
     torsoD = dTorso;
-    d = smin(dHead, dTorso, 0.10);
-    d = smin(d, dKneeL, 0.08);
-    d = smin(d, dKneeR, 0.08);
-    d = smin(d, dShinL, 0.06);
-    d = smin(d, dShinR, 0.06);
+    d = smin(dHead, dTorso, 0.16);
+    d = smin(d, dLegL, 0.14);
+    d = smin(d, dLegR, 0.14);
   } else {
-    // 4: SPRAWLED / HORIZONTAL \u2014 head pressing left flank, torso across center, angled knees/feet pressing right flank
-    float dHead  = length(q - vec3(-0.56, 0.12, 0.56)) - 0.24;
-    float dTorso = sdCapsule(q, vec3(-0.34, 0.06, 0.54), vec3(0.18, -0.06, 0.56), 0.23);
-    float dLegA  = sdCapsule(q, vec3(0.18, -0.06, 0.56), vec3(0.56, 0.24, 0.62), 0.18);
-    float dLegB  = sdCapsule(q, vec3(0.18, -0.14, 0.54), vec3(0.54, -0.36, 0.60), 0.17);
+    // 4: SPRAWLED / HORIZONTAL \u2014 head left flank, broad torso across middle, angled legs right flank
+    float dHead  = length(q - surfPt(-0.48, 0.08, 0.76)) - 0.28;
+    float dTorso = sdCapsule(q, surfPt(-0.30, 0.04, 0.78), surfPt(0.16, -0.06, 0.78), 0.28);
+    float dLegA  = sdCapsule(q, surfPt(0.16, -0.04, 0.80), surfPt(0.48, 0.24, 0.76), 0.21);
+    float dLegB  = sdCapsule(q, surfPt(0.16, -0.14, 0.80), surfPt(0.46, -0.30, 0.76), 0.20);
     torsoD = dTorso;
-    d = smin(dHead, dTorso, 0.10);
-    d = smin(d, dLegA, 0.08);
-    d = smin(d, dLegB, 0.08);
+    d = smin(dHead, dTorso, 0.16);
+    d = smin(d, dLegA, 0.14);
+    d = smin(d, dLegB, 0.14);
   }
 
-  // Late-stage digestion (62..95%): subtle skeletal ribcage ridges along torso before melting away!
+  // Late-stage digestion (62..95%): subtle ribcage ridges along torso before melting
   if (uPreyProg > 0.62 && uPreyProg < 0.96) {
     float ribFade = smoothstep(0.62, 0.76, uPreyProg) * smoothstep(0.96, 0.86, uPreyProg);
-    float ribWave = sin(q.y * 34.0) * 0.018 * ribFade * smoothstep(0.35, 0.0, abs(torsoD));
+    float ribWave = sin(q.y * 32.0) * 0.015 * ribFade * smoothstep(0.32, 0.0, abs(torsoD));
     d += ribWave;
   }
 
-  // Scale distance back into world units
   return d * min(bRad.x, min(bRad.y, bRad.z));
 }
 
@@ -4349,35 +4336,32 @@ vec3 mapScene(vec3 p) {
   float bulgeMask = 0.0;
   float valleyMask = 0.0;
 
-  // Blend articulated prey capsules into the belly skin!
+  // Smoothly drape belly skin over the internal prey contours (broad organic ridges, NEVER frog-eye bumps!)
   float outlineVis = uHasPrey * clamp(1.0 - uPreyProg * 0.92, 0.0, 1.0) * clamp(1.0 - uSlurry * 0.72, 0.15, 1.0);
   if (outlineVis > 0.04 && uFill > 0.05) {
     float dPrey = mapPreyBody(p, bCenter, bRad);
-    // Shrink prey slightly deeper as it softens so outlines naturally melt into a smooth dome
-    float pushOffset = mix(0.055, -0.025, outlineVis);
+    // Keep prey mostly inside the envelope so only broad sweeping contours push the skin out
+    float pushOffset = mix(0.065, 0.008, outlineVis);
     float dPreyAdj = dPrey + pushOffset;
-    // Tight smin when fresh -> distinct diagonal thigh/head/butt ridges; wider smin as slurry rises!
-    float wrapK = mix(0.16, 0.052, outlineVis);
+    float wrapK = mix(0.24, 0.13, outlineVis);
     d = smin(dBelly, dPreyAdj, wrapK);
-    bulgeMask = clamp((dBelly - d) * 16.0, 0.0, 1.0);
-    // Detect stretched valleys right alongside limb ridges for realistic soft crease shadows
-    valleyMask = clamp(exp(-abs(dBelly - dPreyAdj) * 18.0) * outlineVis, 0.0, 1.0);
+    bulgeMask = clamp((dBelly - d) * 10.0, 0.0, 1.0);
+    valleyMask = clamp(exp(-abs(dBelly - dPreyAdj) * 14.0) * outlineVis * 0.75, 0.0, 1.0);
   }
 
-  // Anatomical vertical stretched navel (dimple when <85%, gently pops outward like Ref #1 & #8 when >90%!)
+  // Delicate, shallow anatomical navel (small & natural, never a dark cavern!)
   float f = clamp(uFill, 0.0, 1.45);
-  float navY = bCenter.y - bRad.y * 0.16;
-  float navZ = bCenter.z + bRad.z * 0.97;
+  float navY = bCenter.y - bRad.y * 0.12;
+  float navZ = bCenter.z + bRad.z * 0.99;
   vec3 np = p - vec3(0.0, navY, navZ);
   if (f < 0.88) {
-    float dNav = sdEllipsoid(np, vec3(0.022 + f * 0.01, 0.058 + f * 0.02, 0.042));
-    d = smax(d, -dNav, 0.018);
+    float dNav = sdEllipsoid(np, vec3(0.015, 0.036, 0.014));
+    d = smax(d, -dNav, 0.016);
   } else {
-    // Stretched vertical crease + slightly popped-out navel button
-    float dSlit = sdEllipsoid(np, vec3(0.016, 0.075, 0.026));
-    float dOutie = sdEllipsoid(np - vec3(0.0, 0.0, 0.008), vec3(0.028, 0.036, 0.022));
-    d = smax(d, -dSlit, 0.014);
-    d = smin(d, dOutie, 0.016);
+    float dSlit = sdEllipsoid(np, vec3(0.012, 0.044, 0.010));
+    float dOutie = sdEllipsoid(np - vec3(0.0, 0.0, 0.004), vec3(0.020, 0.024, 0.012));
+    d = smax(d, -dSlit, 0.012);
+    d = smin(d, dOutie, 0.014);
   }
 
   return vec3(d, bulgeMask, valleyMask);
@@ -4396,8 +4380,8 @@ vec3 calcNormal(vec3 p) {
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
 
-  // Orbit camera smoothly around the belly
-  vec3 ro = vec3(0.0, -0.06, 2.52);
+  // Orbit camera smoothly around the belly with clean framing
+  vec3 ro = vec3(0.0, -0.05, 2.75);
   vec3 rd = normalize(vec3(uv, -1.78));
   mat2 ry = rot2(uYaw);
   ro.xz = ry * ro.xz;
@@ -4427,8 +4411,8 @@ void main() {
     vec3 n = calcNormal(p);
     vec3 v = -rd;
 
-    // Soft top/back fade so the belly sits naturally in the card with no hard mannequin cutoffs
-    float vFade = smoothstep(0.92, 0.58, abs(p.y)) * smoothstep(-0.62, -0.24, p.z);
+    // Soft outer silhouette (clean teardrop belly, zero hard cutoffs)
+    float vFade = 1.0;
 
     vec3 lKey = normalize(vec3(-0.42, 0.64, 0.82));
     vec3 lFill = normalize(vec3(0.68, -0.18, 0.45));
