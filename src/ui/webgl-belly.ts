@@ -155,8 +155,8 @@ vec3 calcNormal(vec3 p) {
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
 
-  // Camera orbit around Y axis via uYaw
-  vec3 ro = vec3(0.0, -0.04, 2.35);
+  // Camera orbit around Y axis via uYaw (framed comfortably even when overstuffed)
+  vec3 ro = vec3(0.0, -0.06, 2.78);
   vec3 rd = normalize(vec3(uv, -1.65));
   mat2 ry = rot2(uYaw);
   ro.xz = ry * ro.xz;
@@ -513,10 +513,100 @@ export function renderWebglBelly(
   hint.style.marginTop = '4px'
   hint.textContent = '3D WebGL · Drag to rotate · Tap to jiggle'
 
+  const fsBtn = document.createElement('button')
+  fsBtn.type = 'button'
+  fsBtn.className = 'bt2-btn icon'
+  fsBtn.textContent = '⛶'
+  fsBtn.title = 'Fullscreen 3D View'
+  fsBtn.style.position = 'absolute'
+  fsBtn.style.top = '8px'
+  fsBtn.style.right = '8px'
+  fsBtn.style.zIndex = '2'
+  fsBtn.style.background = 'rgba(12, 14, 22, 0.72)'
+  fsBtn.style.backdropFilter = 'blur(6px)'
+
+  let isFullscreen = false
+  let fsOverlay: HTMLDivElement | null = null
+  let curMode: BellyViewMode = mode
+
   const stage = document.createElement('div')
   stage.className = 'bt2-stage'
-  stage.append(canvas)
+  stage.style.position = 'relative'
+  stage.append(canvas, fsBtn)
   wrap.append(stage, hint)
+
+  const exitFullscreen = () => {
+    if (!isFullscreen) return
+    isFullscreen = false
+    canvas.width = 280
+    canvas.height = 264
+    canvas.style.maxWidth = '244px'
+    canvas.style.width = '100%'
+    canvas.style.height = 'auto'
+    canvas.style.borderRadius = '12px'
+    stage.prepend(canvas)
+    fsOverlay?.remove()
+    fsOverlay = null
+  }
+
+  fsBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
+    if (isFullscreen) {
+      exitFullscreen()
+      return
+    }
+    isFullscreen = true
+    const overlay = document.createElement('div')
+    overlay.style.cssText =
+      'position:fixed;inset:0;z-index:999999;background:rgba(9,11,18,0.97);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:12px;'
+
+    const topBar = document.createElement('div')
+    topBar.style.cssText = 'width:100%;max-width:460px;display:flex;align-items:center;justify-content:space-between;gap:8px;'
+
+    const modeBar = document.createElement('div')
+    modeBar.style.cssText = 'display:flex;gap:6px;'
+    const makeModeBtn = (m: BellyViewMode, label: string) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = `bt2-btn${curMode === m ? ' primary' : ''}`
+      b.textContent = label
+      b.addEventListener('click', () => {
+        curMode = m
+        if (m === 'front') targetYaw = 0
+        else if (m === 'side') targetYaw = 1.18
+        for (const child of Array.from(modeBar.children)) {
+          child.classList.toggle('primary', child === b)
+        }
+      })
+      return b
+    }
+    modeBar.append(makeModeBtn('front', 'Front'), makeModeBtn('side', 'Side'), makeModeBtn('xray', 'X-Ray'))
+
+    const closeFs = document.createElement('button')
+    closeFs.type = 'button'
+    closeFs.className = 'bt2-btn'
+    closeFs.textContent = '✕ Close'
+    closeFs.addEventListener('click', exitFullscreen)
+
+    topBar.append(modeBar, closeFs)
+
+    const sidePx = Math.min(Math.floor(window.innerWidth - 24), Math.floor(window.innerHeight - 130), 540)
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    canvas.width = Math.round(sidePx * dpr)
+    canvas.height = Math.round(sidePx * 1.1 * dpr)
+    canvas.style.maxWidth = `${sidePx}px`
+    canvas.style.width = `${sidePx}px`
+    canvas.style.height = `${Math.round(sidePx * 1.1)}px`
+    canvas.style.borderRadius = '16px'
+
+    const fsHint = document.createElement('div')
+    fsHint.style.cssText = 'font-size:12px;color:rgba(255,255,255,0.65);text-align:center;'
+    fsHint.textContent = `${t.sizeLabel} (${Math.round(t.fillPct)}%) · Drag to rotate · Tap to jiggle`
+
+    overlay.append(topBar, canvas, fsHint)
+    document.body.append(overlay)
+    fsOverlay = overlay
+  })
 
   const startMs = performance.now()
   let rafId = 0
@@ -542,7 +632,7 @@ export function renderWebglBelly(
     gl.uniform1f(locO2, clamp(state.oxygenPct / 100, 0, 1))
     gl.uniform1f(locStruggle, struggle)
     gl.uniform1f(locJiggle, jiggle)
-    gl.uniform1f(locXray, mode === 'xray' ? 1.0 : 0.0)
+    gl.uniform1f(locXray, curMode === 'xray' ? 1.0 : 0.0)
     gl.uniform1f(locBulgeStr, strength)
     gl.uniform3f(locSkinL, skinL[0], skinL[1], skinL[2])
     gl.uniform3f(locSkinM, skinM[0], skinM[1], skinM[2])
