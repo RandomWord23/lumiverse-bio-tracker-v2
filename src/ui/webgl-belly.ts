@@ -1,6 +1,6 @@
 import { clamp } from '../shared/defaults.ts'
 import { resolveSkinPalette } from '../shared/skin-tones.ts'
-import type { BellyTelemetry, BioState, OrganItem, PreyPosture } from '../shared/schema'
+import type { BellyTelemetry, BioState, PreyPosture } from '../shared/schema'
 import type { BellyViewMode } from './gfx'
 
 type V3 = [number, number, number]
@@ -49,18 +49,26 @@ function smin(a: number, b: number, k: number): number {
   return b * (1 - h) + a * h - k * h * (1 - h)
 }
 
+function smax(a: number, b: number, k: number): number {
+  return -smin(-a, -b, k)
+}
+
 /**
  * Builds a clean, bilaterally symmetrical, joint-connected 3D human mannequin.
  * Every posture is strictly aligned along the vertical axis (head North +Y or South -Y)
  * and faces strictly forward (+Z) or backward (-Z) — NEVER sideways to the left/right!
  */
-function buildPosedMannequin(posture: PreyPosture | undefined, scale: number, depthShiftY: number): CapsulePart[] {
+function buildPosedMannequin(
+  posture: PreyPosture | undefined,
+  scale: number,
+  offset: V3,
+): CapsulePart[] {
   const p = posture ?? 'curled'
   const parts: CapsulePart[] = []
   const add = (a: V3, b: V3, ra: number, rb = ra) => {
     parts.push({
-      a: [a[0] * scale, a[1] * scale + depthShiftY, a[2] * scale],
-      b: [b[0] * scale, b[1] * scale + depthShiftY, b[2] * scale],
+      a: [a[0] * scale + offset[0], a[1] * scale + offset[1], a[2] * scale + offset[2]],
+      b: [b[0] * scale + offset[0], b[1] * scale + offset[1], b[2] * scale + offset[2]],
       ra: ra * scale,
       rb: rb * scale,
     })
@@ -79,15 +87,14 @@ function buildPosedMannequin(posture: PreyPosture | undefined, scale: number, de
     const waist: V3 = [0, 0.12, -0.10]
     const pelvis: V3 = [0, 0.31, -0.02]
 
-    add(headTop, [0, -0.34, 0.06], 0.135, 0.13) // cranium
-    add(headTop, chin, 0.10, 0.075)              // jaw/face
-    add(neck, chest, 0.065, 0.135)               // neck -> upper chest
-    add(chest, waist, 0.145, 0.11)               // ribcage -> waist
-    add(waist, pelvis, 0.11, 0.145)              // waist -> pelvis
-    addMirror([0.11, 0.34, -0.04], [0.10, 0.36, -0.01], 0.115) // buttocks
-    addMirror([0.14, -0.13, -0.05], [0.14, -0.13, -0.05], 0.082) // shoulders
+    add(headTop, [0, -0.34, 0.06], 0.135, 0.13)
+    add(headTop, chin, 0.10, 0.075)
+    add(neck, chest, 0.065, 0.135)
+    add(chest, waist, 0.145, 0.11)
+    add(waist, pelvis, 0.11, 0.145)
+    addMirror([0.11, 0.34, -0.04], [0.10, 0.36, -0.01], 0.115)
+    addMirror([0.14, -0.13, -0.05], [0.14, -0.13, -0.05], 0.082)
 
-    // Fetal thighs, knees, shins, feet (facing forward +Z)
     const hip: V3 = [0.11, 0.30, 0.04]
     const knee: V3 = [0.15, -0.04, 0.34]
     const ankle: V3 = [0.10, 0.28, 0.20]
@@ -96,7 +103,6 @@ function buildPosedMannequin(posture: PreyPosture | undefined, scale: number, de
     addMirror(knee, ankle, 0.078, 0.052)
     addMirror(ankle, toe, 0.052, 0.042)
 
-    // Arms hugging tucked knees
     const sh: V3 = [0.16, -0.13, -0.02]
     const el: V3 = [0.22, 0.05, 0.14]
     const hand: V3 = [0.12, 0.02, 0.30]
@@ -119,10 +125,9 @@ function buildPosedMannequin(posture: PreyPosture | undefined, scale: number, de
     add(neck, chest, 0.065, 0.135)
     add(chest, waist, 0.145, 0.11)
     add(waist, pelvis, 0.11, 0.145)
-    addMirror([0.12, -0.35, 0.07], [0.12, -0.35, 0.07], 0.125) // twin heavy buttocks low
+    addMirror([0.12, -0.35, 0.07], [0.12, -0.35, 0.07], 0.125)
     addMirror([0.14, 0.15, -0.05], [0.14, 0.15, -0.05], 0.08)
 
-    // Legs folded straight up along the front belly wall (+Z)
     const hip: V3 = [0.12, -0.31, 0.10]
     const knee: V3 = [0.15, 0.03, 0.31]
     const ankle: V3 = [0.13, 0.33, 0.24]
@@ -131,7 +136,6 @@ function buildPosedMannequin(posture: PreyPosture | undefined, scale: number, de
     addMirror(knee, ankle, 0.078, 0.052)
     addMirror(ankle, toe, 0.052, 0.042)
 
-    // Arms wrapping around legs
     const sh: V3 = [0.16, 0.14, -0.02]
     const el: V3 = [0.22, 0.02, 0.15]
     const hand: V3 = [0.14, 0.14, 0.29]
@@ -165,7 +169,6 @@ function buildPosedMannequin(posture: PreyPosture | undefined, scale: number, de
     addMirror(knee, ankle, 0.078, 0.052)
     addMirror(ankle, toe, 0.052, 0.042)
 
-    // Palms pushing against upper front wall
     const sh: V3 = [0.17, 0.14, -0.01]
     const el: V3 = [0.24, 0.09, 0.16]
     const hand: V3 = [0.13, 0.20, 0.32]
@@ -189,8 +192,8 @@ function buildPosedMannequin(posture: PreyPosture | undefined, scale: number, de
     add(neck, chest, 0.065, 0.135)
     add(chest, waist, 0.145, 0.11)
     add(waist, pelvis, 0.11, 0.145)
-    addMirror([0.16, 0.15, 0.17], [0.14, 0.08, 0.19], 0.088) // shoulder blades pressing front
-    addMirror([0.12, -0.30, 0.25], [0.11, -0.26, 0.24], 0.125) // twin rounded buttocks pressing front
+    addMirror([0.16, 0.15, 0.17], [0.14, 0.08, 0.19], 0.088)
+    addMirror([0.12, -0.30, 0.25], [0.11, -0.26, 0.24], 0.125)
 
     const hip: V3 = [0.12, -0.28, 0.14]
     const knee: V3 = [0.21, -0.14, -0.05]
@@ -209,8 +212,6 @@ function buildPosedMannequin(posture: PreyPosture | undefined, scale: number, de
   }
 
   // Default: CURLED / FETAL — Head North (+Y), facing Forward (+Z), strictly bilaterally symmetrical!
-  // Curved spine along back (-Z), chin tucked to chest, twin knees drawn tightly up to front wall (+Z),
-  // calves tucked down to feet under butt, arms hugging across knees/shins.
   const headTop: V3 = [0, 0.37, 0.09]
   const chin: V3 = [0, 0.29, 0.16]
   const neck: V3 = [0, 0.23, -0.02]
@@ -218,68 +219,67 @@ function buildPosedMannequin(posture: PreyPosture | undefined, scale: number, de
   const waist: V3 = [0, -0.12, -0.10]
   const pelvis: V3 = [0, -0.31, -0.02]
 
-  add(headTop, [0, 0.34, 0.06], 0.135, 0.13) // cranium
-  add(headTop, chin, 0.10, 0.075)             // tucked chin/face
-  add(neck, chest, 0.065, 0.135)              // neck -> upper chest
-  add(chest, waist, 0.145, 0.11)              // ribcage -> waist
-  add(waist, pelvis, 0.11, 0.145)             // waist -> pelvis
-  addMirror([0.11, -0.34, -0.04], [0.10, -0.36, -0.01], 0.115) // rounded buttocks
-  addMirror([0.14, 0.13, -0.05], [0.14, 0.13, -0.05], 0.082)   // rounded shoulders
+  add(headTop, [0, 0.34, 0.06], 0.135, 0.13)
+  add(headTop, chin, 0.10, 0.075)
+  add(neck, chest, 0.065, 0.135)
+  add(chest, waist, 0.145, 0.11)
+  add(waist, pelvis, 0.11, 0.145)
+  addMirror([0.11, -0.34, -0.04], [0.10, -0.36, -0.01], 0.115)
+  addMirror([0.14, 0.13, -0.05], [0.14, 0.13, -0.05], 0.082)
 
   const hip: V3 = [0.11, -0.30, 0.04]
-  const knee: V3 = [0.15, 0.04, 0.34]         // iconic twin fetal knees pressing forward (+Z)!
-  const ankle: V3 = [0.10, -0.28, 0.20]       // calves tucked tightly down behind thighs
-  const toe: V3 = [0.10, -0.35, 0.28]         // feet tucked low under knees
-  addMirror(hip, knee, 0.11, 0.082)           // thighs
-  addMirror(knee, ankle, 0.078, 0.052)        // shins
-  addMirror(ankle, toe, 0.052, 0.042)         // feet
+  const knee: V3 = [0.15, 0.04, 0.34]
+  const ankle: V3 = [0.10, -0.28, 0.20]
+  const toe: V3 = [0.10, -0.35, 0.28]
+  addMirror(hip, knee, 0.11, 0.082)
+  addMirror(knee, ankle, 0.078, 0.052)
+  addMirror(ankle, toe, 0.052, 0.042)
 
   const sh: V3 = [0.16, 0.13, -0.02]
   const el: V3 = [0.22, -0.05, 0.14]
-  const hand: V3 = [0.12, -0.02, 0.30]        // hands wrapping gently around knees
-  addMirror(sh, el, 0.064, 0.052)             // upper arms
-  addMirror(el, hand, 0.052, 0.044)           // forearms & hands
+  const hand: V3 = [0.12, -0.02, 0.30]
+  addMirror(sh, el, 0.064, 0.052)
+  addMirror(el, hand, 0.052, 0.044)
   return parts
 }
 
-function evalMannequinDist(p: V3, parts: CapsulePart[]): number {
+function evalMannequinDist(p: V3, parts: CapsulePart[], k = 0.032): number {
   let d = 10.0
   for (let i = 0; i < parts.length; i++) {
     const dc = distCapsule(p, parts[i])
-    d = i === 0 ? dc : smin(d, dc, 0.032)
+    d = i === 0 ? dc : smin(d, dc, k)
   }
   return d
 }
 
-function evalMannequinGrad(p: V3, parts: CapsulePart[]): V3 {
+function evalMannequinGrad(p: V3, parts: CapsulePart[], k = 0.032): V3 {
   const e = 0.008
-  const dx = evalMannequinDist([p[0] + e, p[1], p[2]], parts) - evalMannequinDist([p[0] - e, p[1], p[2]], parts)
-  const dy = evalMannequinDist([p[0], p[1] + e, p[2]], parts) - evalMannequinDist([p[0], p[1] - e, p[2]], parts)
-  const dz = evalMannequinDist([p[0], p[1], p[2] + e], parts) - evalMannequinDist([p[0], p[1], p[2] - e], parts)
+  const dx = evalMannequinDist([p[0] + e, p[1], p[2]], parts, k) - evalMannequinDist([p[0] - e, p[1], p[2]], parts, k)
+  const dy = evalMannequinDist([p[0], p[1] + e, p[2]], parts, k) - evalMannequinDist([p[0], p[1] - e, p[2]], parts, k)
+  const dz = evalMannequinDist([p[0], p[1], p[2] + e], parts, k) - evalMannequinDist([p[0], p[1], p[2] - e], parts, k)
   return vNorm([dx, dy, dz])
 }
 
-/** High-precision raycast inward along `dir` from center `origin` to find exact outer mannequin surface. */
-function findMannequinHitRadius(origin: V3, dir: V3, parts: CapsulePart[], skinPad: number): number {
+/** High-precision raycast inward along `dir` from `origin` to find exact outer surface of mannequin SDF. */
+function findMannequinHitRadius(origin: V3, dir: V3, parts: CapsulePart[], skinPad: number, blendK: number): number {
   const steps = 44
-  const rMax = 1.25
+  const rMax = 1.35
   let rOutside = rMax
   let rInside = -1
   for (let s = steps; s >= 1; s--) {
     const r = (s / steps) * rMax
     const pt: V3 = [origin[0] + dir[0] * r, origin[1] + dir[1] * r, origin[2] + dir[2] * r]
-    if (evalMannequinDist(pt, parts) <= skinPad) {
+    if (evalMannequinDist(pt, parts, blendK) <= skinPad) {
       rInside = r
       break
     }
     rOutside = r
   }
   if (rInside < 0) return 0
-  // 6-step binary search -> sub-millimeter smooth wrap!
   for (let k = 0; k < 6; k++) {
     const mid = (rInside + rOutside) * 0.5
     const pt: V3 = [origin[0] + dir[0] * mid, origin[1] + dir[1] * mid, origin[2] + dir[2] * mid]
-    if (evalMannequinDist(pt, parts) <= skinPad) {
+    if (evalMannequinDist(pt, parts, blendK) <= skinPad) {
       rInside = mid
     } else {
       rOutside = mid
@@ -296,16 +296,29 @@ interface MeshData {
   indices: Uint16Array
 }
 
+interface VolumeBreakdown {
+  /** Non-prey liquid + slurry + soft food volume normalized to stomach ref (0..1.5) */
+  liquidFrac: number
+  /** Gas + air volume normalized to stomach ref (0..1.2) */
+  gasFrac: number
+  /** Total non-prey contents normalized to stomach ref (0..1.5) */
+  nonPreyFrac: number
+  /** Weighted digestion softness of solid prey (0 = fresh/firm, 1 = nearly liquefied) */
+  preyProg: number
+  /** Slurry ratio 0..1 */
+  slurryRatio: number
+}
+
 /**
- * Generates an elastic 3D belly skin mesh shrink-wrapped around the posed human mannequin
- * using a constrained elastic membrane solver (Laplacian cloth tension + mannequin push-out collision)
- * so protruding landmarks stay crisp while gaps between limbs form smooth taut skin bridges!
+ * Generates a volume-true elastic 3D belly skin mesh:
+ * - Solid prey is wrapped directly around its actual volume-scaled posed mannequin(s) via a smooth
+ *   cocoon envelope + constrained elastic cloth relaxation — ZERO unnatural empty side-ballooning!
+ * - Non-prey contents (slurry, liquid, soft food, gas/air) independently inflate the fluid/gas sac
+ *   with gravity pooling at the bottom for liquid/slurry and smooth upper rounding for gas.
  */
 function buildShrinkWrappedBellyMesh(
-  fill: number,
-  slurry: number,
+  vol: VolumeBreakdown,
   parts: CapsulePart[],
-  preyProg: number,
 ): MeshData {
   const segU = 64
   const segV = 48
@@ -313,32 +326,67 @@ function buildShrinkWrappedBellyMesh(
   const rows = segV + 1
   const vCount = cols * rows
 
-  const f = clamp(fill, 0, 1.45)
-  const sag = f * (0.10 + slurry * 0.12)
-  const rx = 0.42 + f * 0.22
-  const ry = 0.46 + f * 0.22
-  const rzFront = 0.26 + f * 0.36
-  const rzBack = 0.18 + f * 0.12 // Flatter back where belly attaches to torso/hips!
-  const cy = -0.03 - sag * 0.35
-  const origin: V3 = [0, cy, -0.04]
+  const hasPrey = parts.length > 0 && vol.preyProg < 0.96
+  const tightness = hasPrey
+    ? clamp(1 - vol.preyProg * 0.84, 0.14, 1) * clamp(1 - vol.slurryRatio * 0.68, 0.22, 1)
+    : 0
+  const skinPad = 0.02 + (1 - tightness) * 0.032
 
-  const hasPrey = parts.length > 0 && preyProg < 0.96
-  const tightness = hasPrey ? clamp(1 - preyProg * 0.85, 0.12, 1) * clamp(1 - slurry * 0.72, 0.18, 1) : 0
-  const skinPad = 0.022 + (1 - tightness) * 0.028
+  // Compute centroid of mannequin parts so shrink-wrap rays radiate cleanly from inside the body!
+  let origin: V3 = [0, -0.02, 0.02]
+  if (hasPrey) {
+    let sx = 0, sy = 0, sz = 0
+    for (const c of parts) {
+      sx += (c.a[0] + c.b[0]) * 0.5
+      sy += (c.a[1] + c.b[1]) * 0.5
+      sz += (c.a[2] + c.b[2]) * 0.5
+    }
+    origin = [sx / parts.length, sy / parts.length, sz / parts.length]
+  }
+
+  // Fluid/gas sac ONLY inflates from non-prey contents (slurry, liquid, food, gas/air) — NEVER double-counting solid prey!
+  const fluidLin = vol.nonPreyFrac > 0.002 ? Math.cbrt(vol.nonPreyFrac) : 0
+  const liqLin = vol.liquidFrac > 0.002 ? Math.cbrt(vol.liquidFrac) : 0
+  const gasLin = vol.gasFrac > 0.002 ? Math.cbrt(vol.gasFrac) : 0
+
+  let sacRx: number
+  let sacRy: number
+  let sacRzFront: number
+  let sacRzBack: number
+  let sacCy: number
+
+  if (hasPrey) {
+    // Minimal core sac when pure solid prey -> expands naturally only as slurry/liquid/gas accumulates!
+    sacRx = 0.15 + fluidLin * 0.44
+    sacRy = 0.17 + fluidLin * 0.42
+    sacRzFront = 0.12 + fluidLin * 0.44
+    sacRzBack = 0.12 + fluidLin * 0.14
+    sacCy = origin[1] - liqLin * 0.10 + gasLin * 0.05
+  } else {
+    // Pure empty / liquid / slurry / gas belly
+    sacRx = 0.28 + fluidLin * 0.36
+    sacRy = 0.30 + fluidLin * 0.36
+    sacRzFront = 0.12 + fluidLin * 0.48
+    sacRzBack = 0.14 + fluidLin * 0.12
+    sacCy = -0.02 - liqLin * 0.10 + gasLin * 0.04
+    origin = [0, sacCy, 0.0]
+  }
 
   const verts: V3[] = new Array(vCount)
-  const baseVerts: V3[] = new Array(vCount)
+  const envRadii = new Float32Array(vCount)
   const frontWeights = new Float32Array(vCount)
+  const envelopeK = 0.13 + (1 - tightness) * 0.07
 
-  // 1. Generate teardrop anatomical base belly + initial shrink-wrap projection
+  // 1. Place vertices by combining volume-true non-prey fluid sac + tight mannequin cocoon wrap!
   for (let iv = 0; iv < rows; iv++) {
     const v = iv / segV
-    const phi = v * Math.PI // 0 (top/North) .. PI (bottom/South)
+    const phi = v * Math.PI
     const sinP = Math.sin(phi)
     const cosP = Math.cos(phi)
 
-    const topTaper = 1 - 0.15 * clamp((cosP - 0.15) / 0.85, 0, 1)
-    const botFull = 1 + (0.10 + f * 0.08) * clamp((-cosP - 0.05) / 0.85, 0, 1)
+    // Gravity pooling: liquid/slurry widens & sags bottom; gas rounds upper dome
+    const topShape = 1 - 0.16 * clamp((cosP - 0.15) / 0.85, 0, 1) + gasLin * 0.10 * clamp(cosP, 0, 1)
+    const botShape = 1 + (0.08 + liqLin * 0.18) * clamp((-cosP - 0.05) / 0.85, 0, 1)
 
     for (let iu = 0; iu < cols; iu++) {
       const u = iu / segU
@@ -346,51 +394,62 @@ function buildShrinkWrappedBellyMesh(
       const sinT = Math.sin(theta)
       const cosT = Math.cos(theta)
 
-      const rz = cosT >= 0 ? rzFront : rzBack
-      const bx = sinP * sinT * rx * topTaper * botFull
-      const by = cosP * ry + cy
-      const droop = (0.04 + slurry * 0.06) * f * clamp(-cosP, 0, 1) * Math.max(0, cosT)
-      const bz = sinP * cosT * rz + droop
-
+      const dir: V3 = [sinP * sinT, cosP, sinP * cosT]
       const idx = iv * cols + iu
-      baseVerts[idx] = [bx, by, bz]
-
-      const rel: V3 = [bx - origin[0], by - origin[1], bz - origin[2]]
-      const rBase = vLen(rel)
-      const fw = clamp((cosT + 0.35) / 0.85, 0, 1)
+      const fw = clamp((cosT + 0.40) / 0.85, 0, 1)
       frontWeights[idx] = fw
 
-      let px = bx
-      let py = by
-      let pz = bz
+      // Base fluid/gas sac point along this direction
+      const rz = cosT >= 0 ? sacRzFront : sacRzBack
+      const droop = liqLin * 0.08 * clamp(-cosP, 0, 1) * Math.max(0, cosT)
+      const bx = sinP * sinT * sacRx * topShape * botShape
+      const by = cosP * sacRy + sacCy
+      const bz = sinP * cosT * rz + droop
+      const rBase = vLen([bx - origin[0], by - origin[1], bz - origin[2]])
 
-      if (tightness > 0.04 && rBase > 1e-4 && fw > 0.01) {
-        const dir: V3 = [rel[0] / rBase, rel[1] / rBase, rel[2] / rBase]
-        const rHit = findMannequinHitRadius(origin, dir, parts, skinPad)
-        if (rHit > 0) {
-          // Protruding parts push skin straight outward; recessed parts pull skin gently inward
-          const targetR = rHit > rBase ? rHit : rBase * (1 - 0.18 * tightness) + rHit * (0.18 * tightness)
-          const finalR = rBase + (targetR - rBase) * tightness * fw
-          px = origin[0] + dir[0] * finalR
-          py = origin[1] + dir[1] * finalR
-          pz = origin[2] + dir[2] * finalR
+      let finalR = rBase
+      let rEnvOut = rBase
+
+      if (hasPrey) {
+        const rEnv = findMannequinHitRadius(origin, dir, parts, skinPad * 0.92, envelopeK)
+        const rCrisp = findMannequinHitRadius(origin, dir, parts, skinPad, 0.032)
+        rEnvOut = rEnv > 0 ? rEnv : rBase
+
+        if (rEnv > 0) {
+          // On the front/sides, follow crisp sculpted limbs; in crevices between limbs,
+          // cocoon envelope prevents holes while letting tight skin dip organically!
+          let rMan = rEnv
+          if (rCrisp > 0) {
+            const valleyPull = tightness * fw * 0.65
+            rMan = rEnv + (rCrisp - rEnv) * valleyPull
+          } else {
+            // Tiny gap between limbs: slight inward elastic dip, never a cliff
+            rMan = rEnv * (1 - 0.08 * tightness * fw)
+          }
+          // Smoothly flatten back side (-Z) slightly so Side view attaches naturally to torso
+          if (cosT < -0.15) {
+            const backBlend = clamp((-cosT - 0.15) / 0.65, 0, 1)
+            rMan = rMan * (1 - backBlend * 0.18)
+          }
+          // Smooth union with non-prey fluid/gas sac (ZERO side-ballooning when fluid sac is small!)
+          finalR = smax(rMan, rBase, 0.065)
         } else {
-          // Soft elastic dip in gaps (no harsh cliffs!)
-          const dipR = rBase * (1 - 0.09 * tightness * fw)
-          px = origin[0] + dir[0] * dipR
-          py = origin[1] + dir[1] * dipR
-          pz = origin[2] + dir[2] * dipR
+          finalR = rBase
         }
       }
 
-      verts[idx] = [px, py, pz]
+      envRadii[idx] = rEnvOut
+      verts[idx] = [
+        origin[0] + dir[0] * finalR,
+        origin[1] + dir[1] * finalR,
+        origin[2] + dir[2] * finalR,
+      ]
     }
   }
 
-  // 2. Constrained Elastic Membrane Relaxation:
-  //    Smooths neighboring vertices like stretched elastic skin, then pushes any vertex
-  //    that sinks inside the mannequin back out onto its exact surface!
-  const relaxPasses = hasPrey ? Math.round(7 + (1 - tightness) * 6) : 3
+  // 2. Constrained Elastic Cloth Relaxation:
+  //    Bridges valleys smoothly like taut elastic skin while mannequin collision keeps knees/head/butt crisp!
+  const relaxPasses = hasPrey ? Math.round(6 + (1 - tightness) * 6) : 3
   const tmp: V3[] = new Array(vCount)
   for (let pass = 0; pass < relaxPasses; pass++) {
     for (let iv = 0; iv < rows; iv++) {
@@ -416,12 +475,11 @@ function buildShrinkWrappedBellyMesh(
         let ny = cur[1] + (avg[1] - cur[1]) * 0.42
         let nz = cur[2] + (avg[2] - cur[2]) * 0.42
 
-        // Mannequin collision constraint keeps knees/head/butt crisp while gaps bridge smoothly!
-        if (hasPrey && tightness > 0.12 && frontWeights[idx] > 0.15) {
-          const dist = evalMannequinDist([nx, ny, nz], parts)
+        if (hasPrey && tightness > 0.12 && frontWeights[idx] > 0.12) {
+          const dist = evalMannequinDist([nx, ny, nz], parts, 0.032)
           if (dist < skinPad) {
-            const g = evalMannequinGrad([nx, ny, nz], parts)
-            const push = (skinPad - dist) * tightness * frontWeights[idx]
+            const g = evalMannequinGrad([nx, ny, nz], parts, 0.032)
+            const push = (skinPad - dist) * clamp(tightness * 1.15, 0, 1) * frontWeights[idx]
             nx += g[0] * push
             ny += g[1] * push
             nz += g[2] * push
@@ -434,16 +492,16 @@ function buildShrinkWrappedBellyMesh(
   }
 
   // 3. Delicate anatomical navel dimple on front (+Z)
-  const navY = cy - ry * 0.16
+  const navY = origin[1] - 0.10
   for (let i = 0; i < vCount; i++) {
     const pt = verts[i]
-    if (pt[2] > 0.1) {
-      const nx = pt[0] / 0.022
-      const ny = (pt[1] - navY) / 0.042
+    if (pt[2] > origin[2] + 0.08) {
+      const nx = pt[0] / 0.02
+      const ny = (pt[1] - navY) / 0.036
       const r2 = nx * nx + ny * ny
       if (r2 < 1.5) {
-        const fall = Math.exp(-r2 * 2.6)
-        pt[2] += f >= 0.9 ? fall * 0.009 : -fall * 0.013
+        const fall = Math.exp(-r2 * 2.8)
+        pt[2] += vol.nonPreyFrac > 0.9 ? fall * 0.008 : -fall * 0.011
       }
     }
   }
@@ -475,8 +533,15 @@ function buildShrinkWrappedBellyMesh(
     positions[i * 3] = verts[i][0]
     positions[i * 3 + 1] = verts[i][1]
     positions[i * 3 + 2] = verts[i][2]
-    const outPush = vLen(vSub(verts[i], origin)) - vLen(vSub(baseVerts[i], origin))
-    stretch[i] = clamp(outPush * 6.5, 0, 1)
+    if (hasPrey) {
+      const dCrisp = evalMannequinDist(verts[i], parts, 0.032)
+      const nearPeak = clamp(1 - (dCrisp - skinPad) / 0.045, 0, 1)
+      const rCur = vLen(vSub(verts[i], origin))
+      const convexLift = clamp((rCur - envRadii[i] * 0.95) * 8.0, 0, 1)
+      stretch[i] = clamp(nearPeak * convexLift * tightness * frontWeights[i], 0, 1)
+    } else {
+      stretch[i] = 0
+    }
   }
 
   for (let i = 0; i < indices.length; i += 3) {
@@ -493,7 +558,6 @@ function buildShrinkWrappedBellyMesh(
     }
   }
 
-  // Stitch seam normals cleanly
   for (let iv = 0; iv < rows; iv++) {
     const i0 = iv * cols
     const i1 = iv * cols + segU
@@ -522,7 +586,7 @@ function buildShrinkWrappedBellyMesh(
         ]
         const lap = vSub(avg, verts[idx])
         const concavity = Math.max(0, vDot(lap, n))
-        ao[idx] = clamp(1.0 - concavity * 32.0, 0.56, 1.0)
+        ao[idx] = clamp(1.0 - concavity * 36.0, 0.48, 1.0)
       } else {
         ao[idx] = 1.0
       }
@@ -532,7 +596,7 @@ function buildShrinkWrappedBellyMesh(
   return { positions, normals, ao, stretch, indices }
 }
 
-/** Builds a smooth, outward-wound (CCW) 3D capsule mesh for the posed mannequin inside X-Ray mode. */
+/** Builds a smooth, outward-wound (CCW) 3D capsule mesh for the posed mannequin(s) inside X-Ray mode. */
 function buildMannequinMesh(parts: CapsulePart[]): MeshData {
   const posList: number[] = []
   const normList: number[] = []
@@ -587,7 +651,6 @@ function buildMannequinMesh(parts: CapsulePart[]): MeshData {
       }
     }
 
-    // Outward CCW winding: (b - a) x (c - a) = (+t2) x (+dir) = +t1 = outward!
     const stride = segR + 1
     for (let ih = 0; ih < segH; ih++) {
       for (let ir = 0; ir < segR; ir++) {
@@ -645,7 +708,6 @@ void main() {
   vAo = aAo;
   vStretch = aStretch;
 
-  // Proper WebGL perspective projection: depth = camZ - rp.z (smaller depth -> closer -> smaller NDC z!)
   float camZ = 2.65;
   float nearP = 0.5;
   float farP = 6.0;
@@ -675,58 +737,70 @@ uniform float uPassMode; // 0 = opaque skin, 1 = X-Ray mannequin, 2 = X-Ray shel
 
 void main() {
   vec3 n = normalize(vNorm);
-  if (uPassMode > 1.5 && uPassMode < 2.5) n = -n; // flip normal for inner shell back-pass
+  if (uPassMode > 1.5 && uPassMode < 2.5) n = -n;
   vec3 v = vec3(0.0, 0.0, 1.0);
-  vec3 lKey = normalize(vec3(-0.42, 0.65, 0.82));
-  vec3 lFill = normalize(vec3(0.65, -0.22, 0.48));
 
-  float diff = clamp(dot(n, lKey), 0.0, 1.0);
-  float wrapDiff = clamp((dot(n, lKey) + 0.55) / 1.55, 0.0, 1.0);
-  float fillDiff = clamp((dot(n, lFill) + 0.42) / 1.42, 0.0, 1.0);
-  float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.3);
+  // Raking high side-top sculptural key light (low Z!) + opposite cool-warm back-rim light
+  // so every knee, thigh, head, butt, and crease pops in crisp 3D relief!
+  vec3 lKey = normalize(vec3(-0.78, 0.62, 0.28));
+  vec3 lRim = normalize(vec3(0.84, -0.18, -0.22));
+  vec3 lBounce = normalize(vec3(0.25, -0.85, 0.35));
+
+  float nDotL = dot(n, lKey);
+  float diff = clamp(nDotL, 0.0, 1.0);
+  float wrapDiff = clamp((nDotL + 0.24) / 1.24, 0.0, 1.0);
+  float rimDiff = pow(clamp(dot(n, lRim), 0.0, 1.0), 1.6);
+  float bounceDiff = clamp(dot(n, lBounce), 0.0, 1.0);
+  float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
 
   if (uPassMode > 0.5 && uPassMode < 1.5) {
-    // Pass 1: Clear 3D Posed Mannequin inside X-Ray!
-    float depthShade = clamp(0.75 + vWorldPos.z * 0.55, 0.5, 1.15);
-    vec3 mBase = mix(vec3(0.28, 0.22, 0.34), vec3(0.90, 0.76, 0.82), wrapDiff);
-    mBase += vec3(0.32, 0.24, 0.38) * fillDiff * 0.35;
+    // Pass 1: Crisp sculptural 3D Posed Mannequin inside X-Ray
+    float depthShade = clamp(0.76 + vWorldPos.z * 0.52, 0.52, 1.15);
+    vec3 mBase = mix(vec3(0.22, 0.17, 0.28), vec3(0.92, 0.78, 0.84), wrapDiff);
+    mBase += vec3(0.36, 0.28, 0.44) * rimDiff * 0.45;
+    mBase += vec3(0.18, 0.14, 0.22) * bounceDiff * 0.22;
     mBase *= depthShade;
-    mBase += vec3(0.98, 0.88, 0.94) * fresnel * 0.32;
+    mBase += vec3(0.98, 0.90, 0.95) * fresnel * 0.28;
     gl_FragColor = vec4(mBase, 1.0);
     return;
   }
 
-  // Soft matte-satin human skin shading with warm valley shadow & peak tension sheen
-  vec3 valleyTint = mix(uSkinDark * vec3(0.88, 0.76, 0.74), vec3(1.0), vAo);
-  vec3 skin = mix(uSkinDark, uSkinMid, smoothstep(0.0, 0.54, wrapDiff));
-  skin = mix(skin, uSkinLight, smoothstep(0.40, 1.0, diff) * 0.84);
-  skin += uSkinMid * fillDiff * 0.14;
-  // Subtle warm taut highlight on stretched peaks over knees/head/butt
-  skin = mix(skin, uSkinLight * 1.05, vStretch * 0.22);
-  float sss = pow(1.0 - diff, 2.0) * wrapDiff * 0.22;
-  vec3 shaded = skin * valleyTint + vec3(0.92, 0.34, 0.26) * sss;
+  // Sculptural human skin shading: raking key light + warm terminator SSS + crease AO
+  vec3 valleyTint = mix(uSkinDark * vec3(0.84, 0.68, 0.66), vec3(1.0), vAo);
+  vec3 deepShadow = uSkinDark * vec3(0.78, 0.68, 0.68);
+  vec3 skin = mix(deepShadow, uSkinMid, smoothstep(0.0, 0.52, wrapDiff));
+  skin = mix(skin, uSkinLight, smoothstep(0.36, 0.98, diff) * 0.90);
+  // Subtle warm subsurface scattering right along the shadow terminator band
+  float sssBand = exp(-nDotL * nDotL * 7.2) * 0.24;
+  // Soft stretch blush/sheen on taut peaks over knees/head/butt
+  skin = mix(skin, uSkinLight * 1.06, vStretch * 0.20);
+  vec3 shaded = skin * valleyTint + vec3(0.92, 0.32, 0.24) * sssBand * vAo;
+  // Opposite rim & soft ground bounce so dark side stays readable against dark UI
+  shaded += uSkinMid * rimDiff * 0.22 * vAo;
+  shaded += uSkinDark * bounceDiff * 0.14;
 
-  float spec = pow(clamp(dot(reflect(-lKey, n), v), 0.0, 1.0), 22.0);
-  shaded += vec3(1.0, 0.96, 0.92) * spec * (0.05 + clamp(uFill, 0.0, 1.2) * 0.06 + vStretch * 0.06);
-  shaded += uSkinLight * fresnel * 0.12;
+  // Grazing matte-satin specular highlight (follows raking key light!)
+  vec3 halfV = normalize(lKey + v);
+  float spec = pow(clamp(dot(n, halfV), 0.0, 1.0), 26.0);
+  shaded += vec3(1.0, 0.96, 0.92) * spec * (0.07 + clamp(uFill, 0.0, 1.2) * 0.06 + vStretch * 0.08);
+  shaded += uSkinLight * fresnel * 0.10;
 
   if (uFill > 1.0) {
     shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.28;
   }
 
   if (uPassMode > 1.5) {
-    // Pass 2 (inner wall) & Pass 3 (outer shell) for translucent X-Ray + sloshing fluid
     float wave = sin(vWorldPos.x * 10.0 + uTime * 3.0) * 0.016 + cos(vWorldPos.z * 8.0 - uTime * 2.2) * 0.012;
-    float liqY = mix(-0.52, 0.44, clamp(uAcid * 0.42 + clamp(uFill, 0.0, 1.1) * 0.48, 0.12, 0.90)) + wave;
+    float liqY = mix(-0.52, 0.44, clamp(uAcid * 0.40 + clamp(uFill, 0.0, 1.1) * 0.48, 0.10, 0.90)) + wave;
     vec3 acidCol = mix(vec3(0.16, 0.84, 0.56), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
     bool isBack = uPassMode < 2.5;
     if (vWorldPos.y < liqY) {
       float surf = exp(-abs(vWorldPos.y - liqY) * 28.0);
       vec3 liq = mix(acidCol, shaded, fresnel * 0.35) + vec3(0.68, 0.98, 0.84) * surf * 0.42;
-      gl_FragColor = vec4(liq, isBack ? 0.22 : (0.36 + fresnel * 0.30));
+      gl_FragColor = vec4(liq, isBack ? 0.20 : (0.34 + fresnel * 0.30));
     } else {
       vec3 rimCol = mix(shaded, uSkinLight, 0.35);
-      gl_FragColor = vec4(rimCol, isBack ? 0.08 : (0.10 + fresnel * 0.52));
+      gl_FragColor = vec4(rimCol, isBack ? 0.07 : (0.09 + fresnel * 0.50));
     }
     return;
   }
@@ -787,11 +861,11 @@ let savedYaw = 0
 let lastMode: BellyViewMode = 'front'
 
 /**
- * WebGL 3D Posed Mannequin + Elastic Shrink-Wrap Belly Renderer:
- * Poses a symmetrical, North/South-aligned articulated 3D human mannequin into the prey's
- * stomach posture (Curled/Fetal, Inverted, Folded, Crouched, Sprawled), shrink-wraps an
- * elastic 3D belly skin mesh around it using constrained cloth relaxation, and renders
- * the actual posed mannequin cleanly inside the translucent belly in X-Ray mode.
+ * WebGL 3D Posed Mannequin + Volume-True Elastic Shrink-Wrap Belly Renderer:
+ * - Scales each solid prey mannequin by cbrt(remaining prey volume) and packs multiple prey side-by-side.
+ * - Keeps the fluid/gas belly sac strictly driven by non-prey contents (slurry, liquid, food, gas/air),
+ *   so solid prey never causes artificial empty side-ballooning.
+ * - Lit with a raking high side-top key light + back-rim accent so surface bulges read in crisp 3D relief.
  */
 export function renderWebglBelly(
   state: BioState,
@@ -849,19 +923,66 @@ export function renderWebglBelly(
   const locPass = u('uPassMode')
 
   const stomachPrey = state.items.filter((i) => i.organ === 'stomach' && i.type === 'Prey')
-  const primary: OrganItem | undefined = stomachPrey[0]
-  const fillFrac = clamp(t.fillPct / 100, 0, 1.45)
-  const preyProg = primary ? clamp(primary.progress / 100, 0, 1) : 1
-  const struggle =
-    !primary || primary.lifeState === 'dead' || primary.sleeping || primary.hold
-      ? 0
-      : clamp(0.25 + primary.struggleRate / 18, 0.2, 1)
-  const depthShiftY = primary ? ((primary.depthPct ?? 50) - 50) / 220 : 0
-  const mannequinScale = clamp(0.92 + fillFrac * 0.34, 0.86, 1.32)
+  const activePrey = stomachPrey
+    .map((item) => ({
+      item,
+      remL: Math.max(0, item.volume * (1 - clamp(item.progress / 100, 0, 1))),
+    }))
+    .filter((entry) => entry.remL >= 0.4)
+    .slice(0, 3)
 
-  const mannequinParts =
-    primary && t.solidL >= 0.5 ? buildPosedMannequin(primary.posture, mannequinScale, depthShiftY) : []
-  const bellyMeshData = buildShrinkWrappedBellyMesh(fillFrac, t.slurryRatio, mannequinParts, preyProg)
+  const refL = Math.max(45, t.capacityL * 0.85)
+  const fillFrac = clamp(t.fillPct / 100, 0, 1.45)
+
+  // Build volume-scaled mannequin(s) packed naturally inside the stomach
+  const mannequinParts: CapsulePart[] = []
+  let totalPreySolidL = 0
+  let weightedProgSum = 0
+  let maxStruggle = 0
+
+  const scales = activePrey.map((e) => clamp(Math.cbrt(e.remL / refL) * 1.12, 0.38, 1.35))
+  const avgScale = scales.length ? scales.reduce((a, b) => a + b, 0) / scales.length : 1
+
+  activePrey.forEach((entry, idx) => {
+    const { item, remL } = entry
+    const sc = scales[idx]
+    totalPreySolidL += remL
+    weightedProgSum += clamp(item.progress / 100, 0, 1) * remL
+
+    if (item.lifeState !== 'dead' && !item.sleeping && !item.hold) {
+      maxStruggle = Math.max(maxStruggle, clamp(0.25 + item.struggleRate / 18, 0.2, 1))
+    }
+
+    const depthY = ((item.depthPct ?? 50) - 50) / 260
+    let offset: V3 = [0, depthY, 0]
+    if (activePrey.length === 2) {
+      const spreadX = 0.20 * avgScale
+      offset = [idx === 0 ? -spreadX : spreadX, depthY, idx === 0 ? 0.03 : -0.02]
+    } else if (activePrey.length >= 3) {
+      const spreadX = 0.23 * avgScale
+      if (idx === 0) offset = [0, depthY + 0.11 * avgScale, 0.06]
+      else if (idx === 1) offset = [-spreadX, depthY - 0.06 * avgScale, -0.02]
+      else offset = [spreadX, depthY - 0.06 * avgScale, -0.02]
+    }
+
+    mannequinParts.push(...buildPosedMannequin(item.posture, sc, offset))
+  })
+
+  const preyProg = totalPreySolidL > 0 ? weightedProgSum / totalPreySolidL : 1
+  const nonPreySolidL = Math.max(0, t.solidL - totalPreySolidL)
+  const liquidPoolL = Math.max(0, t.slurryL + nonPreySolidL)
+  const gasDomeL = Math.max(0, t.gasL + t.airL)
+  const nonPreyL = liquidPoolL + gasDomeL
+
+  const volBreakdown: VolumeBreakdown = {
+    liquidFrac: clamp(liquidPoolL / refL, 0, 1.45),
+    gasFrac: clamp(gasDomeL / refL, 0, 1.2),
+    nonPreyFrac: clamp(nonPreyL / refL, 0, 1.5),
+    preyProg,
+    slurryRatio: clamp(t.slurryRatio, 0, 1),
+  }
+
+  const bellyMeshData = buildShrinkWrappedBellyMesh(volBreakdown, mannequinParts)
   const bellyGl = uploadMesh(gl, bellyMeshData)
   if (!bellyGl) return null
 
@@ -1050,7 +1171,7 @@ export function renderWebglBelly(
     gl.uniform1f(locAspect, canvas.width / Math.max(1, canvas.height))
     gl.uniform1f(locTime, sec)
     gl.uniform1f(locJiggle, jiggle)
-    gl.uniform1f(locStruggle, struggle)
+    gl.uniform1f(locStruggle, maxStruggle)
     gl.uniform3f(locSkinL, skinL[0], skinL[1], skinL[2])
     gl.uniform3f(locSkinM, skinM[0], skinM[1], skinM[2])
     gl.uniform3f(locSkinD, skinD[0], skinD[1], skinD[2])
@@ -1059,7 +1180,6 @@ export function renderWebglBelly(
     gl.uniform1f(locAcid, clamp(state.acid / 100, 0, 1))
 
     if (curMode === 'xray') {
-      // 1. Opaque outward-wound 3D posed human mannequin inside
       if (mannequinGl) {
         gl.disable(gl.BLEND)
         gl.depthMask(true)
@@ -1067,7 +1187,6 @@ export function renderWebglBelly(
         gl.uniform1f(locPass, 1.0)
         drawMesh(mannequinGl)
       }
-      // 2. Translucent outer belly shell (inner wall pass, then outer rim pass) + fluid waterline
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
       gl.depthMask(false)
