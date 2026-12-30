@@ -376,3 +376,35 @@ test('batched bio_patch actors array creates and populates multiple preds in a s
   assert.equal(kira.items.length, 1)
   assert.equal(kira.items[0].name, 'Bard')
 })
+
+test('ventEngine deterministically handles tight-headspace burps, air drain, and plug synergy', () => {
+  const settings = createDefaultSettings()
+  settings.ventEngine = true
+  settings.wasteEngine = true
+
+  // 1. Calm empty stomach -> 0 risk, no vent event
+  const calm = runTick(createDefaultState(), '12:30', settings)
+  assert.equal(calm.state.upperSlipRisk, 0)
+  assert.equal(calm.state.lastVentSummary, undefined)
+
+  // 2. Tight headspace (overfull stomach + gas + air) -> deterministic burp drains airL
+  const full = createDefaultState()
+  full.slurryL = 74
+  full.gasL = 4.0
+  full.airL = 2.0
+  const r1 = runTick(full, '12:30', settings)
+  const r2 = runTick(full, '12:30', settings)
+  assert.ok(r1.state.upperSlipRisk >= 80)
+  assert.ok(r1.state.airL < 2.0, 'involuntary burp should drain trapped airL')
+  assert.equal(r1.state.lastVentSummary, r2.state.lastVentSummary, 'vent RNG should be deterministic by default')
+
+  // 3. Extreme plugged colon pressure -> plug pops out!
+  const plugged = createDefaultState()
+  plugged.colonWasteL = 7.5
+  plugged.colonGasL = 2.8
+  plugged.wasteConsistency = 'churning'
+  plugged.anatomy.plugged = true
+  const popRes = runTick(plugged, '12:30', settings)
+  assert.ok(popRes.state.lowerSlipRisk >= 97)
+  assert.equal(popRes.state.anatomy.plugged, false)
+})

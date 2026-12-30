@@ -22,6 +22,7 @@ import type {
   PenisState,
   PenisType,
   SkinTonePreset,
+  VentAttitude,
 } from '../../shared/schema'
 import { h, numberRow, progressBar, segmentedControl, statTileInput, switchRow } from '../components'
 
@@ -73,6 +74,9 @@ export function renderCharacterTab(
     if (c.age) idTags.append(h('span', { className: 'bt2-feel-tag', text: `Age ${c.age}` }))
     idTags.append(h('span', { className: 'bt2-feel-tag', text: `Skin: ${c.skinTone}` }))
     idTags.append(h('span', { className: 'bt2-feel-tag', text: `Growth: ${c.growthProfile}` }))
+    if (c.ventAttitude && c.ventAttitude !== 'neutral') {
+      idTags.append(h('span', { className: 'bt2-feel-tag', text: `Venting: ${c.ventAttitude}` }))
+    }
 
     const profileCard = h('div', { className: 'bt2-card' }, [
       h('div', { className: 'bt2-card-head' }, [
@@ -358,6 +362,21 @@ export function renderCharacterTab(
       )
     }
     wrap.append(penisCard)
+
+    wrap.append(
+      h('div', { className: 'bt2-card' }, [
+        h('div', { className: 'bt2-card-title', text: 'Venting Attitude (Burps & Farts)' }),
+        segmentedControl<VentAttitude>(
+          [
+            { value: 'prim', label: 'Prim' },
+            { value: 'neutral', label: 'Neutral' },
+            { value: 'shameless', label: 'Shameless' },
+          ],
+          c.ventAttitude ?? 'neutral',
+          (ventAttitude) => updateChar({ ventAttitude }),
+        ),
+      ]),
+    )
 
     if (settings.unbirthEngine || settings.cockVoreEngine) {
       const orgCard = h('div', { className: 'bt2-card' }, [

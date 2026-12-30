@@ -5,13 +5,16 @@ import { runGiPipeline, updateSubmersion } from './digestion.ts'
 import { runNsfwModules } from './nsfw.ts'
 import { runExtraOrgans } from './organs.ts'
 import { runStruggleAndVitality } from './struggle.ts'
+import { runVenting } from './venting.ts'
 
 function tickSingleActive(
   state: BioState,
   elapsedHours: number,
   settings: BioSettings,
   events: TickEvent[],
+  executedKinds: ReadonlySet<PatchAction['kind']>,
 ): void {
+  const prevClimax = state.climaxCount
   if (elapsedHours > 0) {
     if (settings.digestionEngine) {
       events.push(...runGiPipeline(state, settings, elapsedHours))
@@ -34,6 +37,8 @@ function tickSingleActive(
   } else {
     updateSubmersion(state)
   }
+  const climaxedThisTurn = state.climaxCount > prevClimax
+  events.push(...runVenting(state, settings, elapsedHours, executedKinds, climaxedThisTurn))
 }
 
 /**
@@ -55,13 +60,18 @@ export function runTick(
   if (newTime) state.time = newTime
   state.turn += 1
 
+  const executedKinds = new Set<PatchAction['kind']>([
+    ...state.pendingActions.map((a) => a.kind),
+    ...patchActions.map((a) => a.kind),
+  ])
+
   if (state.pendingActions.length > 0 || patchActions.length > 0) {
     events.push(...runActions(state, state.pendingActions, patchActions))
   }
 
   // Tick active character
   const primaryId = state.activeActorId
-  tickSingleActive(state, elapsedHours, settings, events)
+  tickSingleActive(state, elapsedHours, settings, events, executedKinds)
   state = syncActiveActorToRoster(state)
 
   // Tick any other in-scene NPCs so their bellies progress on the same clock
@@ -73,7 +83,7 @@ export function runTick(
     for (const npcId of otherIds) {
       state = switchActiveActor(state, npcId)
       const npcEvents: TickEvent[] = []
-      tickSingleActive(state, elapsedHours, settings, npcEvents)
+      tickSingleActive(state, elapsedHours, settings, npcEvents, new Set())
       const npcLabel = state.character.name || npcId
       for (const e of npcEvents) {
         events.push({ category: e.category, message: `[${npcLabel}] ${e.message}` })

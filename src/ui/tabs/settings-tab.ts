@@ -96,6 +96,12 @@ export function renderSettingsTab(
       switchRow('Waste / Colon Urgency', Boolean(settings.wasteEngine), (wasteEngine) =>
         onSaveSettings({ ...settings, wasteEngine }),
       ),
+      switchRow('Involuntary Venting (Burps & Farts)', settings.ventEngine !== false, (ventEngine) =>
+        onSaveSettings({ ...settings, ventEngine }),
+      ),
+      switchRow('Re-roll Vent RNG on Swipe', Boolean(settings.ventRerollOnSwipe), (ventRerollOnSwipe) =>
+        onSaveSettings({ ...settings, ventRerollOnSwipe }),
+      ),
     ]),
   )
 

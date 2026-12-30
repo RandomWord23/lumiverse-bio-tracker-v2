@@ -163,9 +163,11 @@ function runSingleAction(
     const gearCount = state.colonGear.length
     const consLabel = ct.consistencyLabel.toLowerCase()
     state.colonWasteL = 0
+    state.colonGasL = 0
     state.colonRemains = []
     state.colonGear = []
     state.colonClenching = false
+    state.holdStrain = 0
     state.wasteConsistency = 'normal'
     for (const entry of state.digestedLog) {
       if (entry.fate === 'colon') entry.fate = 'expelled'

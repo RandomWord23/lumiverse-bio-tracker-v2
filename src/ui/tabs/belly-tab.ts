@@ -143,6 +143,14 @@ export function renderBellyTab(
         ...(t.etaEmptyHours !== null
           ? [h('span', { className: 'bt2-feel-tag', text: `⏱️ Est. empty ~${t.etaEmptyHours}h` })]
           : []),
+        ...(settings.ventEngine && (state.upperSlipRisk ?? 0) >= 60
+          ? [
+              h('span', {
+                className: `bt2-feel-tag${state.upperSlipRisk >= 80 ? ' crit' : ''}`,
+                text: `💨 ${state.upperTell || 'Rising pressure'} (${state.upperSlipRisk}%)`,
+              }),
+            ]
+          : []),
         h('span', {
           className: `bt2-feel-tag${t.fillPct > 100 ? ' crit' : ''}`,
           text: `Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
@@ -260,6 +268,17 @@ export function renderBellyTab(
       h('div', { className: 'bt2-feel-tags' }, [
         h('span', { className: 'bt2-feel-tag', text: `Consistency: ${ct.consistencyLabel}` }),
         h('span', { className: 'bt2-feel-tag', text: `Waste: ${ct.wasteL.toFixed(1)}L` }),
+        ...((state.colonGasL ?? 0) > 0.05
+          ? [h('span', { className: 'bt2-feel-tag', text: `Gas: ${(state.colonGasL ?? 0).toFixed(1)}L` })]
+          : []),
+        ...(settings.ventEngine && (state.lowerSlipRisk ?? 0) >= 60
+          ? [
+              h('span', {
+                className: `bt2-feel-tag${state.lowerSlipRisk >= 80 ? ' crit' : ''}`,
+                text: `💨 ${state.lowerTell || 'Risky pressure'} (${state.lowerSlipRisk}%)`,
+              }),
+            ]
+          : []),
         ...(ct.remainsL > 0 ? [h('span', { className: 'bt2-feel-tag', text: `Whole Bones: ${ct.remainsL.toFixed(1)}L` })] : []),
         ...(ct.gearL > 0 ? [h('span', { className: 'bt2-feel-tag', text: `Items: ${ct.gearL.toFixed(1)}L` })] : []),
         ...(ct.plugged ? [h('span', { className: 'bt2-feel-tag crit', text: '🔒 Plugged (expel blocked)' })] : []),

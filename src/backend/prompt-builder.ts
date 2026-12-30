@@ -152,6 +152,23 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     lines.push(nsfwBits.join(' | '))
   }
 
+  // Involuntary Venting (silent on calm turns; 1 lean line only when high risk or triggered)
+  if (settings.ventEngine) {
+    const tells: string[] = []
+    if ((state.upperSlipRisk ?? 0) >= 60 && state.upperTell) {
+      tells.push(`Upper ${state.upperSlipRisk}% (${state.upperTell})`)
+    }
+    if (settings.wasteEngine && (state.lowerSlipRisk ?? 0) >= 60 && state.lowerTell) {
+      tells.push(`Lower ${state.lowerSlipRisk}% (${state.lowerTell})`)
+    }
+    if (tells.length > 0) {
+      lines.push(`Gas Tell: ${tells.join(' | ')}`)
+    }
+    if (state.lastVentSummary) {
+      lines.push(`Vent Event: ${state.lastVentSummary}`)
+    }
+  }
+
   // Compact 1-line summaries ONLY for other in-scene NPCs (0 tokens for off-screen NPCs!)
   const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene)
   if (otherNpcs.length > 0) {

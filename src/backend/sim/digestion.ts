@@ -446,9 +446,12 @@ export function runGiPipeline(
     state.smallIntestineL = Math.max(0, Number((state.smallIntestineL - processed).toFixed(2)))
     state.totalDigestedVol = Number((state.totalDigestedVol + processed).toFixed(2))
 
-    // ~12% becomes colon waste; water/energy burn off naturally
+    // ~12% becomes colon waste; fermentation also produces subtle colon gas
     const wasteAdded = Number((processed * 0.12).toFixed(2))
     state.colonWasteL = Number((state.colonWasteL + wasteAdded).toFixed(2))
+    const gasFactor = hasSpicy || hasAlcohol || state.alcoholBoost > 20 ? 0.14 : 0.06
+    const colonGasAdded = Number((processed * gasFactor).toFixed(2))
+    state.colonGasL = Number(clamp((state.colonGasL ?? 0) + colonGasAdded, 0, Math.max(2, cap * 0.2)).toFixed(2))
 
     // Derive waste consistency from active stomach composition
     if (wasteAdded > 0) {

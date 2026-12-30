@@ -31,6 +31,7 @@ import type {
   PreyPosture,
   SkinTonePreset,
   StackDepth,
+  VentAttitude,
   Willingness,
 } from '../shared/schema'
 
@@ -45,6 +46,7 @@ const VALID_GEAR_ZONE: ReadonlySet<string> = new Set(['head', 'torso', 'legs', '
 const VALID_SKIN: ReadonlySet<string> = new Set(['fair', 'light', 'warm', 'tan', 'olive', 'brown', 'deep', 'pale', 'custom'])
 const VALID_BUST_SHAPE: ReadonlySet<string> = new Set(['auto', 'perky', 'natural', 'heavy', 'pendulous'])
 const VALID_GROWTH: ReadonlySet<string> = new Set(['balanced', 'pear', 'bust', 'all-around'])
+const VALID_VENT_ATT: ReadonlySet<string> = new Set(['prim', 'neutral', 'shameless'])
 const VALID_PENIS_TYPE: ReadonlySet<string> = new Set(['human', 'canine', 'equine', 'feline', 'draconic', 'demonic', 'tentacle'])
 const VALID_PENIS_STATE: ReadonlySet<string> = new Set(['soft', 'half-hard', 'hard', 'engorged'])
 const VALID_PENIS_CUT: ReadonlySet<string> = new Set(['uncut', 'cut'])
@@ -249,6 +251,8 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     if (VALID_BUST_SHAPE.has(bustRaw)) out.bustShape = bustRaw as BustShape
     const growRaw = typeof c.growthProfile === 'string' ? c.growthProfile.trim().toLowerCase() : ''
     if (VALID_GROWTH.has(growRaw)) out.growthProfile = growRaw as GrowthProfile
+    const ventRaw = typeof c.ventAttitude === 'string' ? c.ventAttitude.trim().toLowerCase() : ''
+    if (VALID_VENT_ATT.has(ventRaw)) out.ventAttitude = ventRaw as VentAttitude
     if (typeof c.hasPenis === 'boolean') out.hasPenis = c.hasPenis
     const ptRaw = typeof c.penisType === 'string' ? c.penisType.trim().toLowerCase() : ''
     if (VALID_PENIS_TYPE.has(ptRaw)) out.penisType = ptRaw as PenisType

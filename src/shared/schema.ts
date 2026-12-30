@@ -27,6 +27,7 @@ export type LifeState = 'alert' | 'dazed' | 'unconscious' | 'dead'
 export type ConsumableEffect = 'none' | 'alcohol' | 'water' | 'spicy' | 'soothing' | 'fatty' | 'sedative'
 export type ActivityLevel = 'resting' | 'normal' | 'active' | 'strenuous'
 export type WasteConsistency = 'firm' | 'normal' | 'soft' | 'churning'
+export type VentAttitude = 'prim' | 'neutral' | 'shameless'
 export type ProtocolMode = 'auto' | 'tools' | 'json'
 
 export type PredActionKind = 'rub' | 'squeeze' | 'burp' | 'swallowAir' | 'flex' | 'crush' | 'expelColon'
@@ -96,6 +97,8 @@ export interface CharacterStats {
   growthProfile: GrowthProfile
   /** Per-character digestion speed multiplier (default 1.0). */
   metabolismMult: number
+  /** Attitude toward involuntary burps/farts (tints embarrassment vs relief/arousal). */
+  ventAttitude: VentAttitude
 }
 
 /** Per-character body & GI state snapshot stored for Player + each NPC. */
@@ -120,10 +123,17 @@ export interface ActorSlot {
   smallIntestineL: number
   smallIntestineGear: TransitingGear[]
   colonWasteL: number
+  colonGasL: number
   colonRemains: ColonRemains[]
   colonGear: GearItem[]
   colonClenching: boolean
+  holdStrain: number
   wasteConsistency: WasteConsistency
+  upperSlipRisk: number
+  lowerSlipRisk: number
+  upperTell?: string
+  lowerTell?: string
+  lastVentSummary?: string
   wombCapacity: number
   ballsCapacity: number
   ballsFluidL: number
@@ -300,6 +310,10 @@ export interface BioSettings {
   ovipositionEngine: boolean
   inflationEngine: boolean
   wasteEngine: boolean
+  /** Involuntary burping (and farting when wasteEngine is enabled). */
+  ventEngine: boolean
+  /** When false (default), vent RNG is deterministic per turn/state; when true, swiping re-rolls. */
+  ventRerollOnSwipe: boolean
   /** Percentage of absorbed slurry retained as permanent body mass (default 5%). */
   massRetentionPct: number
   /** Percentage of stomach capacity drained into small intestine per hour (default 15%). */
@@ -365,10 +379,17 @@ export interface BioState {
 
   // ── Colon / Large Intestine (Stage 3: Holding) ──
   colonWasteL: number
+  colonGasL: number
   colonRemains: ColonRemains[]
   colonGear: GearItem[]
   colonClenching: boolean
+  holdStrain: number
   wasteConsistency: WasteConsistency
+  upperSlipRisk: number
+  lowerSlipRisk: number
+  upperTell?: string
+  lowerTell?: string
+  lastVentSummary?: string
 
   // ── Optional Extra Organs & NSFW Modules ──
   wombCapacity: number
