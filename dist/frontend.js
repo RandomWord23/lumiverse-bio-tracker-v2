@@ -4164,352 +4164,549 @@ function renderGiFlowGfx(state, simple = false, mode = "xray") {
 }
 
 // src/ui/webgl-belly.ts
-var VERT_SRC = `
-attribute vec2 aPos;
-varying vec2 vUv;
+var vAdd = (u, v) => [u[0] + v[0], u[1] + v[1], u[2] + v[2]];
+var vSub = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
+var vScale = (u, s) => [u[0] * s, u[1] * s, u[2] * s];
+var vDot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+var vCross = (u, v) => [
+  u[1] * v[2] - u[2] * v[1],
+  u[2] * v[0] - u[0] * v[2],
+  u[0] * v[1] - u[1] * v[0]
+];
+var vLen = (u) => Math.hypot(u[0], u[1], u[2]);
+var vNorm = (u) => {
+  const l = vLen(u) || 1;
+  return [u[0] / l, u[1] / l, u[2] / l];
+};
+function distCapsule(p, c) {
+  const pax = p[0] - c.a[0];
+  const pay = p[1] - c.a[1];
+  const paz = p[2] - c.a[2];
+  const bax = c.b[0] - c.a[0];
+  const bay = c.b[1] - c.a[1];
+  const baz = c.b[2] - c.a[2];
+  const denom = bax * bax + bay * bay + baz * baz;
+  const h2 = denom > 1e-6 ? clamp((pax * bax + pay * bay + paz * baz) / denom, 0, 1) : 0;
+  const dx = pax - bax * h2;
+  const dy = pay - bay * h2;
+  const dz = paz - baz * h2;
+  const r = c.ra + (c.rb - c.ra) * h2;
+  return Math.hypot(dx, dy, dz) - r;
+}
+function smin(a, b, k) {
+  const h2 = clamp(0.5 + 0.5 * (b - a) / k, 0, 1);
+  return b * (1 - h2) + a * h2 - k * h2 * (1 - h2);
+}
+function buildPosedMannequin(posture, scale, depthShiftY) {
+  const p = posture ?? "curled";
+  const parts = [];
+  const add = (a, b, ra, rb = ra) => {
+    parts.push({
+      a: [a[0] * scale, a[1] * scale + depthShiftY, a[2] * scale],
+      b: [b[0] * scale, b[1] * scale + depthShiftY, b[2] * scale],
+      ra: ra * scale,
+      rb: rb * scale
+    });
+  };
+  if (p === "folded") {
+    const pelvis2 = [0.02, -0.34, 0.06];
+    const waist2 = [-0.12, -0.14, 0.04];
+    const chest2 = [-0.26, 0.14, 0.06];
+    const head2 = [-0.3, 0.4, 0.12];
+    const hipL = [-0.08, -0.36, 0.14];
+    const hipR = [0.14, -0.34, 0.14];
+    const kneeL = [0.22, 0.08, 0.24];
+    const kneeR = [0.36, 0.04, 0.18];
+    const ankleL = [0.26, 0.44, 0.16];
+    const ankleR = [0.4, 0.4, 0.1];
+    const shL = [-0.34, 0.18, 0.18];
+    const elL = [-0.1, 0.04, 0.28];
+    const hdL = [0.1, 0.22, 0.26];
+    add([-0.1, -0.38, 0.1], [-0.1, -0.38, 0.1], 0.16);
+    add([0.12, -0.38, 0.1], [0.12, -0.38, 0.1], 0.16);
+    add(pelvis2, waist2, 0.17, 0.14);
+    add(waist2, chest2, 0.15, 0.18);
+    add(chest2, head2, 0.07, 0.15);
+    add(head2, [head2[0] + 0.02, head2[1] + 0.04, head2[2] + 0.02], 0.15);
+    add(hipL, kneeL, 0.13, 0.095);
+    add(hipR, kneeR, 0.13, 0.095);
+    add(kneeL, ankleL, 0.09, 0.065);
+    add(kneeR, ankleR, 0.09, 0.065);
+    add(ankleL, [ankleL[0] + 0.04, ankleL[1] + 0.08, ankleL[2] + 0.06], 0.06, 0.05);
+    add(ankleR, [ankleR[0] + 0.04, ankleR[1] + 0.08, ankleR[2] + 0.06], 0.06, 0.05);
+    add(shL, elL, 0.075, 0.06);
+    add(elL, hdL, 0.06, 0.05);
+    return parts;
+  }
+  if (p === "inverted") {
+    const head2 = [-0.04, -0.4, 0.14];
+    const chest2 = [-0.1, -0.14, 0.06];
+    const waist2 = [-0.12, 0.12, 0.02];
+    const pelvis2 = [-0.02, 0.34, 0.06];
+    const kneeL = [-0.26, 0.28, 0.26];
+    const kneeR = [0.24, 0.26, 0.26];
+    const ankleL = [-0.16, -0.06, 0.28];
+    const ankleR = [0.18, -0.08, 0.28];
+    const elL = [-0.28, -0.22, 0.2];
+    const elR = [0.22, -0.22, 0.2];
+    add(head2, [head2[0], head2[1] - 0.02, head2[2] + 0.02], 0.155);
+    add(head2, chest2, 0.07, 0.17);
+    add(chest2, waist2, 0.17, 0.14);
+    add(waist2, pelvis2, 0.14, 0.18);
+    add([-0.12, 0.38, 0.08], [-0.12, 0.38, 0.08], 0.14);
+    add([0.1, 0.38, 0.08], [0.1, 0.38, 0.08], 0.14);
+    add([-0.12, 0.34, 0.1], kneeL, 0.13, 0.095);
+    add([0.12, 0.34, 0.1], kneeR, 0.13, 0.095);
+    add(kneeL, ankleL, 0.09, 0.065);
+    add(kneeR, ankleR, 0.09, 0.065);
+    add([-0.18, -0.14, 0.12], elL, 0.075, 0.06);
+    add([0.14, -0.14, 0.12], elR, 0.075, 0.06);
+    add(elL, [-0.14, -0.34, 0.24], 0.06, 0.05);
+    add(elR, [0.12, -0.34, 0.24], 0.06, 0.05);
+    return parts;
+  }
+  if (p === "crouched" || p === "upright") {
+    const head2 = [0, 0.42, 0.1];
+    const chest2 = [0, 0.16, 0.04];
+    const waist2 = [0, -0.08, 0.02];
+    const pelvis2 = [0, -0.3, 0.02];
+    const kneeL = [-0.3, -0.02, 0.26];
+    const kneeR = [0.3, -0.02, 0.26];
+    const ankleL = [-0.18, -0.4, 0.16];
+    const ankleR = [0.18, -0.4, 0.16];
+    const elL = [-0.26, 0.14, 0.22];
+    const elR = [0.26, 0.14, 0.22];
+    const handL = [-0.14, 0.24, 0.3];
+    const handR = [0.14, 0.24, 0.3];
+    add(head2, [0, 0.45, 0.12], 0.155);
+    add(head2, chest2, 0.07, 0.17);
+    add(chest2, waist2, 0.17, 0.14);
+    add(waist2, pelvis2, 0.14, 0.18);
+    add([-0.14, -0.3, 0.08], kneeL, 0.13, 0.095);
+    add([0.14, -0.3, 0.08], kneeR, 0.13, 0.095);
+    add(kneeL, ankleL, 0.09, 0.065);
+    add(kneeR, ankleR, 0.09, 0.065);
+    add([-0.18, 0.18, 0.1], elL, 0.075, 0.06);
+    add([0.18, 0.18, 0.1], elR, 0.075, 0.06);
+    add(elL, handL, 0.06, 0.055);
+    add(elR, handR, 0.06, 0.055);
+    return parts;
+  }
+  if (p === "sprawled") {
+    const head2 = [-0.42, 0.1, 0.1];
+    const chest2 = [-0.18, 0.06, 0.06];
+    const waist2 = [0.04, -0.02, 0.06];
+    const pelvis2 = [0.24, -0.08, 0.08];
+    const kneeL = [0.42, 0.2, 0.22];
+    const kneeR = [0.44, -0.26, 0.2];
+    const ankleL = [0.16, 0.34, 0.2];
+    const ankleR = [0.18, -0.38, 0.18];
+    const elL = [-0.2, 0.28, 0.2];
+    const elR = [-0.16, -0.24, 0.2];
+    add(head2, [-0.45, 0.12, 0.12], 0.15);
+    add(head2, chest2, 0.07, 0.165);
+    add(chest2, waist2, 0.165, 0.135);
+    add(waist2, pelvis2, 0.135, 0.175);
+    add(pelvis2, kneeL, 0.125, 0.095);
+    add(pelvis2, kneeR, 0.125, 0.095);
+    add(kneeL, ankleL, 0.09, 0.065);
+    add(kneeR, ankleR, 0.09, 0.065);
+    add([-0.18, 0.14, 0.1], elL, 0.07, 0.06);
+    add([-0.18, -0.06, 0.1], elR, 0.07, 0.06);
+    return parts;
+  }
+  const head = [-0.08, 0.36, 0.16];
+  const neck = [-0.18, 0.22, 0.08];
+  const chest = [-0.26, 0.08, 0.04];
+  const waist = [-0.28, -0.14, 0.04];
+  const pelvis = [-0.14, -0.34, 0.08];
+  const hipFront = [-0.06, -0.36, 0.16];
+  const hipBack = [-0.14, -0.32, -0.02];
+  const kneeFront = [0.3, 0.06, 0.24];
+  const kneeBack = [0.24, 0.16, 0.04];
+  const ankleFront = [0.12, -0.34, 0.28];
+  const ankleBack = [0.06, -0.3, 0.06];
+  const shoulder = [-0.22, 0.14, 0.18];
+  const elbow = [0.06, -0.06, 0.28];
+  const hand = [0.22, 0.14, 0.28];
+  add(head, [-0.04, 0.4, 0.18], 0.16);
+  add(head, neck, 0.075, 0.085);
+  add(neck, chest, 0.12, 0.18);
+  add(chest, waist, 0.175, 0.145);
+  add(waist, pelvis, 0.145, 0.185);
+  add([-0.18, -0.38, 0.1], [-0.1, -0.4, 0.14], 0.17);
+  add(hipFront, kneeFront, 0.135, 0.1);
+  add(hipBack, kneeBack, 0.13, 0.095);
+  add(kneeFront, ankleFront, 0.095, 0.065);
+  add(kneeBack, ankleBack, 0.09, 0.06);
+  add(ankleFront, [0.18, -0.42, 0.3], 0.06, 0.05);
+  add(shoulder, elbow, 0.08, 0.065);
+  add(elbow, hand, 0.065, 0.055);
+  return parts;
+}
+function evalMannequinDist(p, parts) {
+  let d = 10;
+  for (let i = 0; i < parts.length; i++) {
+    const dc = distCapsule(p, parts[i]);
+    d = i === 0 ? dc : smin(d, dc, 0.05);
+  }
+  return d;
+}
+function buildShrinkWrappedBellyMesh(fill, slurry, parts, preyProg) {
+  const segU = 56;
+  const segV = 40;
+  const cols = segU + 1;
+  const rows = segV + 1;
+  const vCount = cols * rows;
+  const f = clamp(fill, 0, 1.45);
+  const sag = f * (0.12 + slurry * 0.12);
+  const rx = 0.44 + f * 0.24;
+  const ry = 0.46 + f * 0.24;
+  const rz = 0.3 + f * 0.34;
+  const cy = -0.04 - sag * 0.4;
+  const hasPrey = parts.length > 0 && preyProg < 0.96;
+  const tightness = hasPrey ? clamp(1 - preyProg * 0.85, 0.1, 1) * clamp(1 - slurry * 0.72, 0.15, 1) : 0;
+  const verts = new Array(vCount);
+  const baseRadii = new Float32Array(vCount);
+  const wrappedRadii = new Float32Array(vCount);
+  for (let iv = 0; iv < rows; iv++) {
+    const v = iv / segV;
+    const phi = v * Math.PI;
+    const sinP = Math.sin(phi);
+    const cosP = Math.cos(phi);
+    const topTaper = 1 - 0.16 * clamp((cosP - 0.1) / 0.9, 0, 1);
+    const botFull = 1 + (0.12 + f * 0.08) * clamp((-cosP - 0.05) / 0.85, 0, 1);
+    for (let iu = 0; iu < cols; iu++) {
+      const u = iu / segU;
+      const theta = u * Math.PI * 2;
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+      const bx = sinP * sinT * rx * topTaper * botFull;
+      const by = cosP * ry + cy;
+      const bz = sinP * cosT * rz + (0.05 + slurry * 0.06) * f * clamp(-cosP, 0, 1) * Math.max(0, cosT);
+      const idx = iv * cols + iu;
+      let px = bx;
+      let py = by;
+      let pz = bz;
+      const rBase = Math.hypot(bx, by - cy, bz);
+      baseRadii[idx] = rBase;
+      if (tightness > 0.04 && rBase > 1e-4) {
+        const dir = [bx / rBase, (by - cy) / rBase, bz / rBase];
+        let rHit = 0;
+        for (let step = 28; step >= 1; step--) {
+          const rTest = step / 28 * 1.15;
+          const tp = [dir[0] * rTest, cy + dir[1] * rTest, dir[2] * rTest];
+          if (evalMannequinDist(tp, parts) <= 0.025) {
+            rHit = rTest + 0.022;
+            break;
+          }
+        }
+        const frontWeight = clamp((dir[2] + 0.35) / 0.95, 0, 1);
+        if (rHit > 0) {
+          const targetR = rHit > rBase ? rHit : rBase * (1 - 0.24 * tightness) + rHit * (0.24 * tightness);
+          const finalR = rBase + (targetR - rBase) * tightness * frontWeight;
+          px = dir[0] * finalR;
+          py = cy + dir[1] * finalR;
+          pz = dir[2] * finalR;
+        } else {
+          const dipR = rBase * (1 - 0.14 * tightness * frontWeight);
+          px = dir[0] * dipR;
+          py = cy + dir[1] * dipR;
+          pz = dir[2] * dipR;
+        }
+      }
+      verts[idx] = [px, py, pz];
+      wrappedRadii[idx] = Math.hypot(px, py - cy, pz);
+    }
+  }
+  const relaxPasses = hasPrey ? Math.round(3 + (1 - tightness) * 7) : 2;
+  const tmp = new Array(vCount);
+  for (let pass = 0; pass < relaxPasses; pass++) {
+    for (let iv = 0; iv < rows; iv++) {
+      for (let iu = 0; iu < cols; iu++) {
+        const idx = iv * cols + iu;
+        if (iv === 0 || iv === rows - 1) {
+          tmp[idx] = verts[idx];
+          continue;
+        }
+        const iuL = iu === 0 ? segU - 1 : iu - 1;
+        const iuR = iu === segU ? 1 : iu + 1;
+        const a = verts[iv * cols + iuL];
+        const b = verts[iv * cols + iuR];
+        const c = verts[(iv - 1) * cols + iu];
+        const d = verts[(iv + 1) * cols + iu];
+        const cur = verts[idx];
+        const avg = [
+          (a[0] + b[0] + c[0] + d[0]) * 0.25,
+          (a[1] + b[1] + c[1] + d[1]) * 0.25,
+          (a[2] + b[2] + c[2] + d[2]) * 0.25
+        ];
+        tmp[idx] = [
+          cur[0] + (avg[0] - cur[0]) * 0.45,
+          cur[1] + (avg[1] - cur[1]) * 0.45,
+          cur[2] + (avg[2] - cur[2]) * 0.45
+        ];
+      }
+    }
+    for (let i = 0; i < vCount; i++) verts[i] = tmp[i];
+  }
+  const navY = cy - ry * 0.14;
+  for (let i = 0; i < vCount; i++) {
+    const pt = verts[i];
+    if (pt[2] > 0.1) {
+      const nx = pt[0] / 0.026;
+      const ny = (pt[1] - navY) / 0.052;
+      const r2 = nx * nx + ny * ny;
+      if (r2 < 1.6) {
+        const fall = Math.exp(-r2 * 2.2);
+        pt[2] += f >= 0.88 ? fall * 0.012 : -fall * 0.018;
+      }
+    }
+  }
+  const indices = new Uint16Array(segU * segV * 6);
+  let ptr = 0;
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * cols + iu;
+      const b = a + 1;
+      const c = (iv + 1) * cols + iu;
+      const d = c + 1;
+      indices[ptr++] = a;
+      indices[ptr++] = c;
+      indices[ptr++] = b;
+      indices[ptr++] = b;
+      indices[ptr++] = c;
+      indices[ptr++] = d;
+    }
+  }
+  const positions = new Float32Array(vCount * 3);
+  const normals = new Float32Array(vCount * 3);
+  const ao = new Float32Array(vCount);
+  for (let i = 0; i < vCount; i++) {
+    positions[i * 3] = verts[i][0];
+    positions[i * 3 + 1] = verts[i][1];
+    positions[i * 3 + 2] = verts[i][2];
+  }
+  for (let i = 0; i < indices.length; i += 3) {
+    const ia = indices[i];
+    const ib = indices[i + 1];
+    const ic = indices[i + 2];
+    const ab = vSub(verts[ib], verts[ia]);
+    const ac = vSub(verts[ic], verts[ia]);
+    const fn = vCross(ab, ac);
+    for (const k of [ia, ib, ic]) {
+      normals[k * 3] += fn[0];
+      normals[k * 3 + 1] += fn[1];
+      normals[k * 3 + 2] += fn[2];
+    }
+  }
+  for (let iv = 0; iv < rows; iv++) {
+    const i0 = iv * cols;
+    const i1 = iv * cols + segU;
+    for (let c = 0; c < 3; c++) {
+      const sum = normals[i0 * 3 + c] + normals[i1 * 3 + c];
+      normals[i0 * 3 + c] = sum;
+      normals[i1 * 3 + c] = sum;
+    }
+  }
+  for (let iv = 0; iv < rows; iv++) {
+    for (let iu = 0; iu < cols; iu++) {
+      const idx = iv * cols + iu;
+      const n = vNorm([normals[idx * 3], normals[idx * 3 + 1], normals[idx * 3 + 2]]);
+      normals[idx * 3] = n[0];
+      normals[idx * 3 + 1] = n[1];
+      normals[idx * 3 + 2] = n[2];
+      if (iv > 0 && iv < rows - 1) {
+        const iuL = iu === 0 ? segU - 1 : iu - 1;
+        const iuR = iu === segU ? 1 : iu + 1;
+        const avg = [
+          (verts[iv * cols + iuL][0] + verts[iv * cols + iuR][0] + verts[(iv - 1) * cols + iu][0] + verts[(iv + 1) * cols + iu][0]) * 0.25,
+          (verts[iv * cols + iuL][1] + verts[iv * cols + iuR][1] + verts[(iv - 1) * cols + iu][1] + verts[(iv + 1) * cols + iu][1]) * 0.25,
+          (verts[iv * cols + iuL][2] + verts[iv * cols + iuR][2] + verts[(iv - 1) * cols + iu][2] + verts[(iv + 1) * cols + iu][2]) * 0.25
+        ];
+        const lap = vSub(avg, verts[idx]);
+        const concavity = Math.max(0, vDot(lap, n));
+        ao[idx] = clamp(1 - concavity * 26, 0.45, 1);
+      } else {
+        ao[idx] = 1;
+      }
+    }
+  }
+  return { positions, normals, ao, indices };
+}
+function buildMannequinMesh(parts) {
+  const posList = [];
+  const normList = [];
+  const aoList = [];
+  const idxList = [];
+  const segR = 10;
+  const segH = 6;
+  for (const cap of parts) {
+    const baseIdx = posList.length / 3;
+    const axis = vSub(cap.b, cap.a);
+    const len = vLen(axis);
+    const dir = len > 1e-4 ? vScale(axis, 1 / len) : [0, 1, 0];
+    const ref = Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const t1 = vNorm(vCross(dir, ref));
+    const t2 = vNorm(vCross(dir, t1));
+    for (let ih = 0; ih <= segH; ih++) {
+      const f = ih / segH;
+      let center;
+      let ringR;
+      let along;
+      if (f < 0.25) {
+        const ang = f / 0.25 * (Math.PI * 0.5);
+        center = vSub(cap.a, vScale(dir, Math.cos(ang) * cap.ra));
+        ringR = Math.sin(ang) * cap.ra;
+        along = -Math.cos(ang);
+      } else if (f > 0.75) {
+        const ang = (f - 0.75) / 0.25 * (Math.PI * 0.5);
+        center = vAdd(cap.b, vScale(dir, Math.sin(ang) * cap.rb));
+        ringR = Math.cos(ang) * cap.rb;
+        along = Math.sin(ang);
+      } else {
+        const mid = (f - 0.25) / 0.5;
+        center = vAdd(cap.a, vScale(axis, mid));
+        ringR = cap.ra + (cap.rb - cap.ra) * mid;
+        along = 0;
+      }
+      for (let ir = 0; ir <= segR; ir++) {
+        const th = ir / segR * Math.PI * 2;
+        const c = Math.cos(th);
+        const s = Math.sin(th);
+        const radDir = [t1[0] * c + t2[0] * s, t1[1] * c + t2[1] * s, t1[2] * c + t2[2] * s];
+        const pt = vAdd(center, vScale(radDir, ringR));
+        const n = vNorm(vAdd(radDir, vScale(dir, along)));
+        posList.push(pt[0], pt[1], pt[2]);
+        normList.push(n[0], n[1], n[2]);
+        aoList.push(0.92);
+      }
+    }
+    const stride = segR + 1;
+    for (let ih = 0; ih < segH; ih++) {
+      for (let ir = 0; ir < segR; ir++) {
+        const a = baseIdx + ih * stride + ir;
+        const b = a + 1;
+        const c = baseIdx + (ih + 1) * stride + ir;
+        const d = c + 1;
+        idxList.push(a, c, b, b, c, d);
+      }
+    }
+  }
+  return {
+    positions: new Float32Array(posList),
+    normals: new Float32Array(normList),
+    ao: new Float32Array(aoList),
+    indices: new Uint16Array(idxList)
+  };
+}
+var MESH_VERT = `
+attribute vec3 aPos;
+attribute vec3 aNorm;
+attribute float aAo;
+
+uniform float uYaw;
+uniform float uAspect;
+uniform float uTime;
+uniform float uJiggle;
+uniform float uStruggle;
+
+varying vec3 vWorldPos;
+varying vec3 vNorm;
+varying float vAo;
+
 void main() {
-  vUv = aPos * 0.5 + 0.5;
-  gl_Position = vec4(aPos, 0.0, 1.0);
+  vec3 p = aPos;
+  // Subtle living breath + tap jiggle + struggle tremor
+  float breath = sin(uTime * 1.9) * 0.012;
+  float jig = uJiggle * sin(uTime * 15.0) * 0.045;
+  p.z += breath * smoothstep(-0.2, 0.5, p.z);
+  p.y -= jig * smoothstep(-0.2, 0.5, p.z);
+  if (uStruggle > 0.05) {
+    p += aNorm * sin(uTime * 4.2 + p.y * 8.0 + p.x * 6.0) * 0.008 * uStruggle;
+  }
+
+  float c = cos(uYaw), s = sin(uYaw);
+  vec3 rp = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
+  vec3 rn = normalize(vec3(aNorm.x * c + aNorm.z * s, aNorm.y, -aNorm.x * s + aNorm.z * c));
+
+  vWorldPos = p;
+  vNorm = rn;
+  vAo = aAo;
+
+  // Perspective projection
+  float camZ = 2.45;
+  float z = camZ - rp.z;
+  float fov = 1.75;
+  gl_Position = vec4((rp.x * fov) / (z * uAspect), (rp.y * fov) / z, (rp.z / 3.0), 1.0);
 }
 `;
-var FRAG_SRC = `
+var MESH_FRAG = `
 precision highp float;
-varying vec2 vUv;
 
-uniform vec2 uRes;
-uniform float uTime;
-uniform float uYaw;
-uniform float uFill;       // 0.0 .. 1.45
-uniform float uSlurry;     // 0.0 .. 1.0
-uniform float uAcid;       // 0.0 .. 1.0
-uniform float uO2;         // 0.0 .. 1.0
-uniform float uStruggle;   // 0.0 .. 1.0
-uniform float uJiggle;     // damped spring impulse
-uniform float uXray;       // 0.0 or 1.0
-uniform float uHasPrey;    // 0.0 or 1.0
-uniform float uPreyProg;   // 0.0 .. 1.0
-uniform float uPosture;    // 0=curled, 1=inverted, 2=folded, 3=crouched/upright, 4=sprawled
-uniform float uDepthY;     // -0.25 .. +0.25
+varying vec3 vWorldPos;
+varying vec3 vNorm;
+varying float vAo;
 
 uniform vec3 uSkinLight;
 uniform vec3 uSkinMid;
 uniform vec3 uSkinDark;
-
-mat2 rot2(float a) {
-  float c = cos(a), s = sin(a);
-  return mat2(c, -s, s, c);
-}
-
-float smin(float a, float b, float k) {
-  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-  return mix(b, a, h) - k * h * (1.0 - h);
-}
-
-float smax(float a, float b, float k) {
-  return -smin(-a, -b, k);
-}
-
-float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {
-  vec3 pa = p - a, ba = b - a;
-  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
-  return length(pa - ba * h) - r;
-}
-
-float sdEllipsoid(vec3 p, vec3 r) {
-  float k0 = length(p / r);
-  float k1 = length(p / (r * r));
-  return k0 * (k0 - 1.0) / max(k1, 1e-4);
-}
-
-// Heavy, smooth, gravity-weighted teardrop belly (clean silhouette, zero back-hump seam!)
-float mapBellyBase(vec3 p, out vec3 bCenter, out vec3 bRad) {
-  float f = clamp(uFill, 0.0, 1.45);
-  float breath = sin(uTime * 1.85) * 0.008;
-  float jig = uJiggle * sin(uTime * 13.5) * 0.035;
-  p.y -= jig * smoothstep(-0.3, 0.5, p.z);
-
-  float sag = f * (0.12 + uSlurry * 0.12);
-  bCenter = vec3(0.0, -0.05 - sag * 0.45, 0.0);
-  bRad = vec3(0.48 + f * 0.20, 0.50 + f * 0.20, 0.34 + f * 0.32 + breath);
-
-  vec3 bp = p - bCenter;
-  // Gentle teardrop: slightly narrower at top, fuller & rounder at bottom
-  float topTaper = 1.0 - 0.18 * smoothstep(0.10, bRad.y, bp.y);
-  float botFull  = 1.0 + (0.12 + f * 0.08) * smoothstep(0.10, -bRad.y * 0.8, bp.y);
-  vec3 shaped = bp;
-  shaped.x /= (topTaper * botFull);
-  // Natural forward gravity hang toward the bottom of the dome
-  shaped.z -= (0.05 + uSlurry * 0.06) * f * smoothstep(0.10, -bRad.y * 0.75, bp.y);
-
-  return sdEllipsoid(shaped, bRad);
-}
-
-// Helper: places a point right near the front curved surface of the belly ellipsoid
-// so limbs create sweeping anatomical ridges INSTEAD of poking out like frog eyes!
-vec3 surfPt(float nx, float ny, float push) {
-  float r2 = clamp(nx * nx + ny * ny, 0.0, 0.88);
-  float nz = sqrt(max(0.05, 1.0 - r2)) * push;
-  return vec3(nx, ny, nz);
-}
-
-// Articulated 3D capsule prey draped tightly INSIDE the front belly curve!
-float mapPreyBody(vec3 p, vec3 bCenter, vec3 bRad) {
-  vec3 q = (p - bCenter) / max(bRad, vec3(0.15));
-  q.y -= uDepthY * 0.65;
-
-  float m = uStruggle * 0.045;
-  q.x += sin(uTime * 2.0 + q.y * 2.0) * m;
-  q.y += cos(uTime * 1.6 + q.x * 1.8) * m * 0.7;
-
-  float d = 10.0;
-  float torsoD = 10.0;
-
-  if (uPosture < 0.5) {
-    // 0: CURLED / FETAL \u2014 sweeping back along left, long diagonal thigh & shin sweeping across front-right
-    float dHead  = length(q - surfPt(-0.14, 0.44, 0.76)) - 0.28;
-    float dBack  = sdCapsule(q, surfPt(-0.22, 0.34, 0.72), surfPt(-0.34, -0.36, 0.72), 0.29);
-    float dButt  = length(q - surfPt(-0.10, -0.46, 0.76)) - 0.31;
-    float dThigh = sdCapsule(q, surfPt(0.04, -0.42, 0.78), surfPt(0.46, 0.14, 0.80), 0.23);
-    float dShin  = sdCapsule(q, surfPt(0.46, 0.14, 0.80), surfPt(0.12, -0.36, 0.84), 0.18);
-    torsoD = dBack;
-    d = smin(dHead, dBack, 0.16);
-    d = smin(d, dButt, 0.16);
-    d = smin(d, dThigh, 0.14);
-    d = smin(d, dShin, 0.12);
-  } else if (uPosture < 1.5) {
-    // 1: INVERTED / HEAD-DOWN \u2014 broad head/shoulders pressing low, two long sweeping legs along left & right flanks!
-    float dHead  = length(q - surfPt(0.02, -0.48, 0.80)) - 0.30;
-    float dTorso = sdCapsule(q, surfPt(0.0, -0.26, 0.78), surfPt(0.02, 0.22, 0.76), 0.30);
-    float dLegL  = sdCapsule(q, surfPt(-0.16, 0.14, 0.80), surfPt(-0.42, 0.50, 0.74), 0.22);
-    float dLegR  = sdCapsule(q, surfPt(0.18, 0.14, 0.80), surfPt(0.42, 0.48, 0.74), 0.22);
-    torsoD = dTorso;
-    d = smin(dHead, dTorso, 0.16);
-    d = smin(d, dLegL, 0.14);
-    d = smin(d, dLegR, 0.14);
-  } else if (uPosture < 2.5) {
-    // 2: FOLDED / JACKKNIFED \u2014 broad twin-lobe butt low, diagonal torso up-left, long diagonal legs up-right
-    float dButtL = length(q - surfPt(-0.22, -0.44, 0.80)) - 0.30;
-    float dButtR = length(q - surfPt(0.22, -0.44, 0.80)) - 0.30;
-    float dTorso = sdCapsule(q, surfPt(-0.18, -0.32, 0.78), surfPt(-0.38, 0.36, 0.76), 0.26);
-    float dLegs  = sdCapsule(q, surfPt(0.18, -0.32, 0.78), surfPt(0.40, 0.40, 0.76), 0.23);
-    torsoD = dTorso;
-    d = smin(dButtL, dButtR, 0.12);
-    d = smin(d, dTorso, 0.15);
-    d = smin(d, dLegs, 0.15);
-  } else if (uPosture < 3.5) {
-    // 3: CROUCHED / UPRIGHT \u2014 rounded head high-center, broad angled thighs sweeping down left & right sides
-    float dHead  = length(q - surfPt(0.0, 0.46, 0.78)) - 0.29;
-    float dTorso = sdCapsule(q, surfPt(0.0, 0.26, 0.76), surfPt(0.0, -0.26, 0.76), 0.29);
-    float dLegL  = sdCapsule(q, surfPt(-0.16, -0.32, 0.80), surfPt(-0.46, 0.08, 0.80), 0.23);
-    float dLegR  = sdCapsule(q, surfPt(0.16, -0.32, 0.80), surfPt(0.46, 0.08, 0.80), 0.23);
-    torsoD = dTorso;
-    d = smin(dHead, dTorso, 0.16);
-    d = smin(d, dLegL, 0.14);
-    d = smin(d, dLegR, 0.14);
-  } else {
-    // 4: SPRAWLED / HORIZONTAL \u2014 head left flank, broad torso across middle, angled legs right flank
-    float dHead  = length(q - surfPt(-0.48, 0.08, 0.76)) - 0.28;
-    float dTorso = sdCapsule(q, surfPt(-0.30, 0.04, 0.78), surfPt(0.16, -0.06, 0.78), 0.28);
-    float dLegA  = sdCapsule(q, surfPt(0.16, -0.04, 0.80), surfPt(0.48, 0.24, 0.76), 0.21);
-    float dLegB  = sdCapsule(q, surfPt(0.16, -0.14, 0.80), surfPt(0.46, -0.30, 0.76), 0.20);
-    torsoD = dTorso;
-    d = smin(dHead, dTorso, 0.16);
-    d = smin(d, dLegA, 0.14);
-    d = smin(d, dLegB, 0.14);
-  }
-
-  // Late-stage digestion (62..95%): subtle ribcage ridges along torso before melting
-  if (uPreyProg > 0.62 && uPreyProg < 0.96) {
-    float ribFade = smoothstep(0.62, 0.76, uPreyProg) * smoothstep(0.96, 0.86, uPreyProg);
-    float ribWave = sin(q.y * 32.0) * 0.015 * ribFade * smoothstep(0.32, 0.0, abs(torsoD));
-    d += ribWave;
-  }
-
-  return d * min(bRad.x, min(bRad.y, bRad.z));
-}
-
-// Returns vec3(dist, bulgeHighlight, valleyCrease)
-vec3 mapScene(vec3 p) {
-  vec3 bCenter, bRad;
-  float dBelly = mapBellyBase(p, bCenter, bRad);
-  float d = dBelly;
-  float bulgeMask = 0.0;
-  float valleyMask = 0.0;
-
-  // Smoothly drape belly skin over the internal prey contours (broad organic ridges, NEVER frog-eye bumps!)
-  float outlineVis = uHasPrey * clamp(1.0 - uPreyProg * 0.92, 0.0, 1.0) * clamp(1.0 - uSlurry * 0.72, 0.15, 1.0);
-  if (outlineVis > 0.04 && uFill > 0.05) {
-    float dPrey = mapPreyBody(p, bCenter, bRad);
-    // Keep prey mostly inside the envelope so only broad sweeping contours push the skin out
-    float pushOffset = mix(0.065, 0.008, outlineVis);
-    float dPreyAdj = dPrey + pushOffset;
-    float wrapK = mix(0.24, 0.13, outlineVis);
-    d = smin(dBelly, dPreyAdj, wrapK);
-    bulgeMask = clamp((dBelly - d) * 10.0, 0.0, 1.0);
-    valleyMask = clamp(exp(-abs(dBelly - dPreyAdj) * 14.0) * outlineVis * 0.75, 0.0, 1.0);
-  }
-
-  // Delicate, shallow anatomical navel (small & natural, never a dark cavern!)
-  float f = clamp(uFill, 0.0, 1.45);
-  float navY = bCenter.y - bRad.y * 0.12;
-  float navZ = bCenter.z + bRad.z * 0.99;
-  vec3 np = p - vec3(0.0, navY, navZ);
-  if (f < 0.88) {
-    float dNav = sdEllipsoid(np, vec3(0.015, 0.036, 0.014));
-    d = smax(d, -dNav, 0.016);
-  } else {
-    float dSlit = sdEllipsoid(np, vec3(0.012, 0.044, 0.010));
-    float dOutie = sdEllipsoid(np - vec3(0.0, 0.0, 0.004), vec3(0.020, 0.024, 0.012));
-    d = smax(d, -dSlit, 0.012);
-    d = smin(d, dOutie, 0.014);
-  }
-
-  return vec3(d, bulgeMask, valleyMask);
-}
-
-vec3 calcNormal(vec3 p) {
-  vec2 e = vec2(0.0022, -0.0022);
-  return normalize(
-    e.xyy * mapScene(p + e.xyy).x +
-    e.yyx * mapScene(p + e.yyx).x +
-    e.yxy * mapScene(p + e.yxy).x +
-    e.xxx * mapScene(p + e.xxx).x
-  );
-}
+uniform float uFill;
+uniform float uSlurry;
+uniform float uAcid;
+uniform float uTime;
+uniform float uPassMode; // 0 = opaque skin, 1 = X-Ray mannequin, 2 = X-Ray translucent belly + fluid
 
 void main() {
-  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+  vec3 n = normalize(vNorm);
+  vec3 v = vec3(0.0, 0.0, 1.0);
+  vec3 lKey = normalize(vec3(-0.45, 0.65, 0.80));
+  vec3 lFill = normalize(vec3(0.65, -0.25, 0.45));
 
-  // Orbit camera smoothly around the belly with clean framing
-  vec3 ro = vec3(0.0, -0.05, 2.75);
-  vec3 rd = normalize(vec3(uv, -1.78));
-  mat2 ry = rot2(uYaw);
-  ro.xz = ry * ro.xz;
-  rd.xz = ry * rd.xz;
+  float diff = clamp(dot(n, lKey), 0.0, 1.0);
+  float wrapDiff = clamp((dot(n, lKey) + 0.55) / 1.55, 0.0, 1.0);
+  float fillDiff = clamp((dot(n, lFill) + 0.4) / 1.4, 0.0, 1.0);
+  float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
 
-  vec3 bg = mix(vec3(0.072, 0.078, 0.11), vec3(0.042, 0.046, 0.068), length(uv) * 1.15);
-
-  // Raymarch outer belly skin
-  float t = 0.0;
-  float hit = 0.0;
-  vec3 hitRes = vec3(0.0);
-  for (int i = 0; i < 72; i++) {
-    vec3 p = ro + rd * t;
-    vec3 res = mapScene(p);
-    if (res.x < 0.002) {
-      hit = 1.0;
-      hitRes = res;
-      break;
-    }
-    if (t > 4.2) break;
-    t += res.x * 0.82;
+  if (uPassMode > 0.5 && uPassMode < 1.5) {
+    // Pass 1: Actual 3D Posed Mannequin inside X-Ray!
+    vec3 mCol = mix(vec3(0.32, 0.24, 0.34), vec3(0.86, 0.72, 0.76), wrapDiff);
+    mCol += vec3(0.95, 0.85, 0.88) * fresnel * 0.25;
+    gl_FragColor = vec4(mCol, 0.94);
+    return;
   }
 
-  vec3 col = bg;
-  if (hit > 0.5) {
-    vec3 p = ro + rd * t;
-    vec3 n = calcNormal(p);
-    vec3 v = -rd;
+  // Soft matte-satin human skin shading with valley AO (NO plastic glare!)
+  vec3 skin = mix(uSkinDark, uSkinMid, smoothstep(0.0, 0.56, wrapDiff));
+  skin = mix(skin, uSkinLight, smoothstep(0.42, 1.0, diff) * 0.84);
+  skin += uSkinMid * fillDiff * 0.14;
+  float sss = pow(1.0 - diff, 2.0) * wrapDiff * 0.24;
+  vec3 shaded = skin * vAo + vec3(0.92, 0.34, 0.26) * sss;
 
-    // Soft outer silhouette (clean teardrop belly, zero hard cutoffs)
-    float vFade = 1.0;
+  float spec = pow(clamp(dot(reflect(-lKey, n), v), 0.0, 1.0), 20.0);
+  shaded += vec3(1.0, 0.95, 0.90) * spec * (0.06 + clamp(uFill, 0.0, 1.2) * 0.07);
+  shaded += uSkinLight * fresnel * 0.14;
 
-    vec3 lKey = normalize(vec3(-0.42, 0.64, 0.82));
-    vec3 lFill = normalize(vec3(0.68, -0.18, 0.45));
+  if (uFill > 1.0) {
+    shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.3;
+  }
 
-    float diff = clamp(dot(n, lKey), 0.0, 1.0);
-    float wrapDiff = clamp((dot(n, lKey) + 0.55) / 1.55, 0.0, 1.0);
-    float fillDiff = clamp((dot(n, lFill) + 0.4) / 1.4, 0.0, 1.0);
-    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
-
-    // 3-step soft ambient occlusion \u2014 makes limb valleys & navel creases pop with real anatomical depth!
-    float ao1 = clamp(mapScene(p + n * 0.035).x / 0.035, 0.0, 1.0);
-    float ao2 = clamp(mapScene(p + n * 0.09).x / 0.09, 0.0, 1.0);
-    float ao = clamp(0.38 + 0.34 * ao1 + 0.28 * ao2, 0.25, 1.0);
-    ao *= (1.0 - hitRes.z * 0.22); // deepen soft valley shadows between stretched limbs
-
-    // Soft matte-satin human skin shading (NO harsh plastic/latex glare!)
-    vec3 skin = mix(uSkinDark, uSkinMid, smoothstep(0.0, 0.58, wrapDiff));
-    skin = mix(skin, uSkinLight, smoothstep(0.45, 1.0, diff) * 0.82);
-    skin += uSkinMid * fillDiff * 0.14;
-
-    // Warm reddish subsurface scattering + gentle stretch flush
-    float sss = pow(1.0 - diff, 2.0) * wrapDiff * 0.24;
-    vec3 flushCol = vec3(0.84, 0.28, 0.36);
-    float stretchAmt = clamp((uFill - 0.5) * 0.42 + hitRes.y * 0.28, 0.0, 0.38);
-    vec3 shaded = skin * ao + vec3(0.92, 0.34, 0.26) * sss;
-    shaded = mix(shaded, flushCol, stretchAmt * 0.3);
-
-    // Soft broad satin sheen (never blinding plastic blobs!)
-    float spec = pow(clamp(dot(reflect(-lKey, n), v), 0.0, 1.0), 22.0);
-    shaded += vec3(1.0, 0.94, 0.90) * spec * (0.07 + clamp(uFill, 0.0, 1.2) * 0.08 + hitRes.y * 0.10);
-    shaded += uSkinLight * fresnel * 0.14;
-
-    if (uXray > 0.5) {
-      // Conforming X-Ray: translucent outer belly skin over the REAL inset teardrop cavity + shadowed 3D prey!
-      vec3 shellCol = mix(bg, shaded, 0.14 + fresnel * 0.54);
-
-      vec3 bCenter, bRad;
-      mapBellyBase(p, bCenter, bRad);
-      float cavBot = bCenter.y - bRad.y * 0.92;
-      float cavTop = bCenter.y + bRad.y * 0.86;
-      float liqFrac = clamp(uAcid * 0.40 + clamp(uFill, 0.0, 1.1) * 0.52, 0.14, 0.94);
-
-      // Step through the interior of the REAL belly shape
-      vec3 acidCol = mix(vec3(0.18, 0.82, 0.52), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
-      vec3 airCol = mix(vec3(0.42, 0.48, 0.55), vec3(0.24, 0.66, 0.90), uO2);
-
-      float innerT = t + 0.05;
-      float preyShadow = 0.0;
-      float liqAccum = 0.0;
-      float airAccum = 0.0;
-      float surfGlow = 0.0;
-
-      for (int j = 0; j < 26; j++) {
-        vec3 pi = ro + rd * innerT;
-        vec3 bc2, br2;
-        float dCav = mapBellyBase(pi, bc2, br2) + 0.045;
-        if (dCav > 0.02) break; // exited far side of belly cavity
-
-        float wave = sin(pi.x * 10.0 + uTime * 3.0) * 0.016 + cos(pi.z * 9.0 - uTime * 2.3) * 0.012;
-        float liqY = mix(cavBot, cavTop, liqFrac) + wave;
-
-        if (pi.y < liqY) {
-          liqAccum += 0.055;
-          surfGlow = max(surfGlow, exp(-abs(pi.y - liqY) * 32.0));
-        } else {
-          airAccum += 0.022;
-        }
-
-        if (uHasPrey > 0.5 && uPreyProg < 0.96) {
-          float dp = mapPreyBody(pi, bc2, br2);
-          if (dp < 0.03) {
-            preyShadow = max(preyShadow, clamp((0.03 - dp) * 18.0, 0.0, 0.85));
-          }
-        }
-        innerT += 0.042;
-      }
-
-      vec3 innerCol = bg;
-      innerCol = mix(innerCol, airCol * 0.55, clamp(airAccum, 0.0, 0.48));
-      innerCol = mix(innerCol, acidCol * 0.85 + vec3(0.6, 0.95, 0.78) * surfGlow * 0.35, clamp(liqAccum, 0.0, 0.84));
-      // Shadowed 3D articulated prey silhouette suspended inside the cavity!
-      innerCol = mix(innerCol, vec3(0.14, 0.09, 0.12), preyShadow * 0.72);
-
-      shellCol = mix(innerCol, shellCol, clamp(0.24 + fresnel * 0.65, 0.0, 0.92));
-      if (uFill > 1.0) {
-        shellCol += vec3(0.95, 0.25, 0.38) * fresnel * 0.42;
-      }
-      col = mix(bg, shellCol, vFade);
+  if (uPassMode > 1.5) {
+    // Pass 2: X-Ray translucent outer belly + sloshing acid/slurry waterline!
+    float wave = sin(vWorldPos.x * 10.0 + uTime * 3.0) * 0.018 + cos(vWorldPos.z * 8.0 - uTime * 2.2) * 0.014;
+    float liqY = mix(-0.55, 0.45, clamp(uAcid * 0.42 + clamp(uFill, 0.0, 1.1) * 0.5, 0.12, 0.92)) + wave;
+    vec3 acidCol = mix(vec3(0.18, 0.84, 0.54), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
+    if (vWorldPos.y < liqY) {
+      float surf = exp(-abs(vWorldPos.y - liqY) * 28.0);
+      vec3 liq = mix(acidCol, shaded, fresnel * 0.45) + vec3(0.65, 0.96, 0.80) * surf * 0.4;
+      gl_FragColor = vec4(liq, 0.54 + fresnel * 0.28);
     } else {
-      if (uFill > 1.0) {
-        shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.28;
-      }
-      col = mix(bg, shaded, vFade);
+      gl_FragColor = vec4(shaded, 0.16 + fresnel * 0.52);
     }
+    return;
   }
 
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(shaded, 1.0);
 }
 `;
 function hexToRgb01(hex) {
@@ -4529,27 +4726,21 @@ function compileShader(gl, type, src) {
   }
   return sh;
 }
-function postureToCode(posture) {
-  if (posture === "inverted") return 1;
-  if (posture === "folded") return 2;
-  if (posture === "crouched" || posture === "upright") return 3;
-  if (posture === "sprawled") return 4;
-  return 0;
-}
-function getPreyUniforms(state, t) {
-  const stomachPrey = state.items.filter((i) => i.organ === "stomach" && i.type === "Prey");
-  if (stomachPrey.length === 0 || t.solidL < 0.5) {
-    return { hasPrey: 0, prog: 1, postureCode: 0, depthY: 0, struggle: 0 };
-  }
-  const primary = stomachPrey[0];
-  const struggle = primary.lifeState === "dead" || primary.sleeping || primary.hold ? 0.06 : clamp(0.32 + primary.struggleRate / 18, 0.2, 1);
-  return {
-    hasPrey: 1,
-    prog: clamp(primary.progress / 100, 0, 1),
-    postureCode: postureToCode(primary.posture),
-    depthY: ((primary.depthPct ?? 50) - 50) / 190,
-    struggle
-  };
+function uploadMesh(gl, data) {
+  const posBuf = gl.createBuffer();
+  const normBuf = gl.createBuffer();
+  const aoBuf = gl.createBuffer();
+  const idxBuf = gl.createBuffer();
+  if (!posBuf || !normBuf || !aoBuf || !idxBuf) return null;
+  gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, data.positions, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, data.normals, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, aoBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, data.ao, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW);
+  return { posBuf, normBuf, aoBuf, idxBuf, count: data.indices.length };
 }
 var savedYaw = 0;
 var lastMode = "front";
@@ -4557,20 +4748,20 @@ function renderWebglBelly(state, t, mode) {
   const wrap = document.createElement("div");
   wrap.className = "bt2-gfx-box";
   const canvas = document.createElement("canvas");
-  canvas.width = 280;
-  canvas.height = 264;
+  canvas.width = 300;
+  canvas.height = 280;
   canvas.style.width = "100%";
-  canvas.style.maxWidth = "244px";
+  canvas.style.maxWidth = "248px";
   canvas.style.height = "auto";
   canvas.style.display = "block";
   canvas.style.margin = "0 auto";
   canvas.style.borderRadius = "12px";
   canvas.style.touchAction = "pan-y";
   canvas.style.cursor = "grab";
-  const gl = canvas.getContext("webgl", { antialias: true, alpha: false, preserveDrawingBuffer: false }) || canvas.getContext("experimental-webgl");
+  const gl = canvas.getContext("webgl", { antialias: true, alpha: false }) || canvas.getContext("experimental-webgl");
   if (!gl) return null;
-  const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+  const vs = compileShader(gl, gl.VERTEX_SHADER, MESH_VERT);
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, MESH_FRAG);
   if (!vs || !fs) return null;
   const prog = gl.createProgram();
   if (!prog) return null;
@@ -4578,36 +4769,39 @@ function renderWebglBelly(state, t, mode) {
   gl.attachShader(prog, fs);
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
   gl.useProgram(prog);
-  const posLoc = gl.getAttribLocation(prog, "aPos");
-  gl.enableVertexAttribArray(posLoc);
-  gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+  const aPos = gl.getAttribLocation(prog, "aPos");
+  const aNorm = gl.getAttribLocation(prog, "aNorm");
+  const aAo = gl.getAttribLocation(prog, "aAo");
   const u = (name) => gl.getUniformLocation(prog, name);
-  const locRes = u("uRes");
-  const locTime = u("uTime");
   const locYaw = u("uYaw");
-  const locFill = u("uFill");
-  const locSlurry = u("uSlurry");
-  const locAcid = u("uAcid");
-  const locO2 = u("uO2");
-  const locStruggle = u("uStruggle");
+  const locAspect = u("uAspect");
+  const locTime = u("uTime");
   const locJiggle = u("uJiggle");
-  const locXray = u("uXray");
-  const locHasPrey = u("uHasPrey");
-  const locPreyProg = u("uPreyProg");
-  const locPosture = u("uPosture");
-  const locDepthY = u("uDepthY");
+  const locStruggle = u("uStruggle");
   const locSkinL = u("uSkinLight");
   const locSkinM = u("uSkinMid");
   const locSkinD = u("uSkinDark");
+  const locFill = u("uFill");
+  const locSlurry = u("uSlurry");
+  const locAcid = u("uAcid");
+  const locPass = u("uPassMode");
+  const stomachPrey = state.items.filter((i) => i.organ === "stomach" && i.type === "Prey");
+  const primary = stomachPrey[0];
+  const fillFrac = clamp(t.fillPct / 100, 0, 1.45);
+  const preyProg = primary ? clamp(primary.progress / 100, 0, 1) : 1;
+  const struggle = !primary || primary.lifeState === "dead" || primary.sleeping || primary.hold ? 0 : clamp(0.25 + primary.struggleRate / 18, 0.2, 1);
+  const depthShiftY = primary ? ((primary.depthPct ?? 50) - 50) / 220 : 0;
+  const mannequinScale = clamp(0.92 + fillFrac * 0.34, 0.85, 1.32);
+  const mannequinParts = primary && t.solidL >= 0.5 ? buildPosedMannequin(primary.posture, mannequinScale, depthShiftY) : [];
+  const bellyMeshData = buildShrinkWrappedBellyMesh(fillFrac, t.slurryRatio, mannequinParts, preyProg);
+  const bellyGl = uploadMesh(gl, bellyMeshData);
+  if (!bellyGl) return null;
+  const mannequinGl = mannequinParts.length > 0 ? uploadMesh(gl, buildMannequinMesh(mannequinParts)) : null;
   const palette = resolveSkinPalette(state.character.skinTone ?? "light", state.character.skinCustomHex);
   const skinL = hexToRgb01(palette[0]);
   const skinM = hexToRgb01(palette[1]);
   const skinD = hexToRgb01(palette[3]);
-  const preyU = getPreyUniforms(state, t);
   let targetYaw = savedYaw;
   if (mode !== lastMode) {
     if (mode === "front") targetYaw = 0;
@@ -4631,7 +4825,7 @@ function renderWebglBelly(state, t, mode) {
     const dx = e.clientX - lastX;
     if (Math.abs(dx) > 3) moved = true;
     lastX = e.clientX;
-    targetYaw = clamp(targetYaw + dx * 0.012, -1.45, 1.45);
+    targetYaw = clamp(targetYaw + dx * 0.012, -1.55, 1.55);
     curYaw = targetYaw;
     savedYaw = curYaw;
   });
@@ -4647,7 +4841,7 @@ function renderWebglBelly(state, t, mode) {
   hint.className = "bt2-empty";
   hint.style.textAlign = "center";
   hint.style.marginTop = "4px";
-  hint.textContent = "3D WebGL \xB7 Drag to rotate \xB7 Tap to jiggle";
+  hint.textContent = "3D Shrink-Wrap \xB7 Drag to rotate \xB7 Tap to jiggle";
   const fsBtn = document.createElement("button");
   fsBtn.type = "button";
   fsBtn.className = "bt2-btn icon";
@@ -4665,9 +4859,9 @@ function renderWebglBelly(state, t, mode) {
   const exitFullscreen = () => {
     if (!isFullscreen) return;
     isFullscreen = false;
-    canvas.width = 280;
-    canvas.height = 264;
-    canvas.style.maxWidth = "244px";
+    canvas.width = 300;
+    canvas.height = 280;
+    canvas.style.maxWidth = "248px";
     canvas.style.width = "100%";
     canvas.style.height = "auto";
     canvas.style.borderRadius = "12px";
@@ -4725,6 +4919,19 @@ function renderWebglBelly(state, t, mode) {
     document.body.append(overlay);
     fsOverlay = overlay;
   });
+  const drawMesh = (m) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.posBuf);
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.normBuf);
+    gl.enableVertexAttribArray(aNorm);
+    gl.vertexAttribPointer(aNorm, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.aoBuf);
+    gl.enableVertexAttribArray(aAo);
+    gl.vertexAttribPointer(aAo, 1, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.idxBuf);
+    gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
+  };
   const startMs = performance.now();
   let rafId = 0;
   const frame = (now) => {
@@ -4738,24 +4945,42 @@ function renderWebglBelly(state, t, mode) {
     jiggle *= 0.92;
     if (jiggle < 5e-3) jiggle = 0;
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.uniform2f(locRes, canvas.width, canvas.height);
-    gl.uniform1f(locTime, sec);
+    gl.clearColor(0.055, 0.06, 0.088, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
     gl.uniform1f(locYaw, curYaw);
-    gl.uniform1f(locFill, clamp(t.fillPct / 100, 0, 1.45));
-    gl.uniform1f(locSlurry, clamp(t.slurryRatio, 0, 1));
-    gl.uniform1f(locAcid, clamp(state.acid / 100, 0, 1));
-    gl.uniform1f(locO2, clamp(state.oxygenPct / 100, 0, 1));
-    gl.uniform1f(locStruggle, preyU.struggle);
+    gl.uniform1f(locAspect, canvas.width / Math.max(1, canvas.height));
+    gl.uniform1f(locTime, sec);
     gl.uniform1f(locJiggle, jiggle);
-    gl.uniform1f(locXray, curMode === "xray" ? 1 : 0);
-    gl.uniform1f(locHasPrey, preyU.hasPrey);
-    gl.uniform1f(locPreyProg, preyU.prog);
-    gl.uniform1f(locPosture, preyU.postureCode);
-    gl.uniform1f(locDepthY, preyU.depthY);
+    gl.uniform1f(locStruggle, struggle);
     gl.uniform3f(locSkinL, skinL[0], skinL[1], skinL[2]);
     gl.uniform3f(locSkinM, skinM[0], skinM[1], skinM[2]);
     gl.uniform3f(locSkinD, skinD[0], skinD[1], skinD[2]);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.uniform1f(locFill, fillFrac);
+    gl.uniform1f(locSlurry, clamp(t.slurryRatio, 0, 1));
+    gl.uniform1f(locAcid, clamp(state.acid / 100, 0, 1));
+    if (curMode === "xray") {
+      if (mannequinGl) {
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
+        gl.uniform1f(locPass, 1);
+        drawMesh(mannequinGl);
+      }
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.uniform1f(locPass, 2);
+      drawMesh(bellyGl);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    } else {
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      gl.uniform1f(locPass, 0);
+      drawMesh(bellyGl);
+    }
     rafId = requestAnimationFrame(frame);
   };
   rafId = requestAnimationFrame(frame);
