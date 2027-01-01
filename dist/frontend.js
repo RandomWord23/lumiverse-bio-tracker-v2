@@ -4724,12 +4724,20 @@ function samplePreyEnvelope(env, dir) {
   const r1 = r01 + (r11 - r01) * fx;
   return r0 + (r1 - r0) * fy;
 }
-function buildRealMidriffMesh(vol, preyPositions, build, predHipRatio) {
+var DEFAULT_TUNE = {
+  scaleMult: 1,
+  zOffset: 0,
+  yOffset: 0,
+  bloatMult: 1,
+  skinPad: 0.044
+};
+var liveTune = { ...DEFAULT_TUNE };
+function buildRealMidriffMesh(vol, preyPositions, build, predHipRatio, tune = liveTune) {
   const asset = getMidriffAsset();
   const vCount = MIDRIFF_VERT_COUNT;
   const hasPrey = preyPositions.length > 0 && vol.preyProg < 0.96;
   const tightness = hasPrey ? clamp(1 - vol.preyProg * 0.84, 0.14, 1) * clamp(1 - vol.slurryRatio * 0.68, 0.22, 1) : 0;
-  const skinPad = 0.044 + (1 - tightness) * 0.032;
+  const skinPad = tune.skinPad + (1 - tightness) * 0.032;
   const fluidLin = vol.nonPreyFrac > 2e-3 ? Math.cbrt(vol.nonPreyFrac) : 0;
   const liqLin = vol.liquidFrac > 2e-3 ? Math.cbrt(vol.liquidFrac) : 0;
   const totalLin = vol.totalFrac > 2e-3 ? Math.cbrt(vol.totalFrac) : 0;
@@ -4737,7 +4745,7 @@ function buildRealMidriffMesh(vol, preyPositions, build, predHipRatio) {
   const hipDelta = asset.morphs.hipsWide;
   const pregDelta = asset.morphs.pregnant;
   const hipWeight = clamp((predHipRatio - 1) * 1.35, -0.35, 1.35);
-  const pregWeight = hasPrey ? clamp(0.18 + totalLin * 0.42 + fluidLin * 0.65, 0.16, 1.15) : clamp(totalLin * 1.35, 0, 1.95);
+  const pregWeight = hasPrey ? clamp((0.18 + totalLin * 0.42 + fluidLin * 0.65) * tune.bloatMult, 0, 1.75) : clamp(totalLin * 1.35, 0, 1.95);
   const preyEnv = hasPrey ? buildPreyEnvelope(preyPositions, skinPad) : null;
   const mOrigin = preyEnv ? preyEnv.origin : [0, -0.05, 0.22];
   const verts = new Array(vCount);
@@ -4895,6 +4903,7 @@ attribute float aStretch;
 attribute float aEdgeFade;
 
 uniform float uYaw;
+uniform float uZoom;
 uniform float uAspect;
 uniform float uTime;
 uniform float uJiggle;
@@ -4941,9 +4950,9 @@ void main() {
   vEdgeFade = aEdgeFade;
 
   float camZ = 2.55;
-  float nearP = 0.5;
-  float farP = 6.0;
-  float fovScale = 2.15;
+  float nearP = 0.35;
+  float farP = 6.5;
+  float fovScale = 2.15 * uZoom;
   float depth = camZ - rp.z;
   float clipZ = (depth * (farP + nearP) - 2.0 * farP * nearP) / (farP - nearP);
   gl_Position = vec4((rp.x * fovScale) / uAspect, rp.y * fovScale, clipZ, depth);
@@ -5079,7 +5088,17 @@ function uploadMesh(gl, data) {
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW);
   return { posBuf, normBuf, aoBuf, stretchBuf, edgeBuf, idxBuf, count: data.indices.length };
 }
+function deleteGlMesh(gl, m) {
+  if (!m) return;
+  gl.deleteBuffer(m.posBuf);
+  gl.deleteBuffer(m.normBuf);
+  gl.deleteBuffer(m.aoBuf);
+  gl.deleteBuffer(m.stretchBuf);
+  gl.deleteBuffer(m.edgeBuf);
+  gl.deleteBuffer(m.idxBuf);
+}
 var savedYaw = 0;
+var savedZoom = 1;
 var lastMode = "front";
 function renderWebglBelly(state, t, mode) {
   const wrap = document.createElement("div");
@@ -5114,6 +5133,7 @@ function renderWebglBelly(state, t, mode) {
   const aEdgeFade = gl.getAttribLocation(prog, "aEdgeFade");
   const u = (name) => gl.getUniformLocation(prog, name);
   const locYaw = u("uYaw");
+  const locZoom = u("uZoom");
   const locAspect = u("uAspect");
   const locTime = u("uTime");
   const locJiggle = u("uJiggle");
@@ -5136,59 +5156,70 @@ function renderWebglBelly(state, t, mode) {
   })).filter((entry) => entry.remL >= 0.4).slice(0, 3);
   const refL = Math.max(45, t.capacityL * 0.85);
   const fillFrac = clamp(t.fillPct / 100, 0, 1.45);
-  const preyPositionArrays = [];
-  const mannequinDraws = [];
-  let totalPreySolidL = 0;
-  let weightedProgSum = 0;
+  let mannequinDraws = [];
+  let bellyGl = null;
   let maxStruggle = 0;
-  const scales = activePrey.map((e) => clamp(Math.cbrt(e.remL / 58) * 0.88, 0.36, 1.06));
-  const avgScale = scales.length ? scales.reduce((a, b) => a + b, 0) / scales.length : 1;
-  activePrey.forEach((entry, idx) => {
-    const { item, remL } = entry;
-    const sc = scales[idx];
-    totalPreySolidL += remL;
-    weightedProgSum += clamp(item.progress / 100, 0, 1) * remL;
-    if (item.lifeState !== "dead" && !item.sleeping && !item.hold) {
-      maxStruggle = Math.max(maxStruggle, clamp(0.25 + item.struggleRate / 18, 0.2, 1));
-    }
-    const baseZ = 0.16 + sc * 0.22;
-    const maxShiftY = Math.max(0.01, 0.42 - sc * 0.4);
-    const depthY = clamp(-0.02 + ((item.depthPct ?? 50) - 50) / 360, -maxShiftY, maxShiftY);
-    let offset = [0, depthY, baseZ];
-    if (activePrey.length === 2) {
-      const spreadX = 0.15 * avgScale;
-      offset = [idx === 0 ? -spreadX : spreadX, depthY, baseZ + (idx === 0 ? 0.03 : -0.02)];
-    } else if (activePrey.length >= 3) {
-      const spreadX = 0.18 * avgScale;
-      if (idx === 0) offset = [0, clamp(depthY + 0.07 * avgScale, -maxShiftY, maxShiftY), baseZ + 0.04];
-      else if (idx === 1) offset = [-spreadX, clamp(depthY - 0.04 * avgScale, -maxShiftY, maxShiftY), baseZ - 0.02];
-      else offset = [spreadX, clamp(depthY - 0.04 * avgScale, -maxShiftY, maxShiftY), baseZ - 0.02];
-    }
-    const profile = buildPreyBodyProfile(item);
-    const mData = buildRealMannequinMesh(item.posture, sc, offset, profile);
-    preyPositionArrays.push(mData.positions);
-    const mGl = uploadMesh(gl, mData);
-    if (mGl) {
-      const pPal = resolveSkinPalette(item.skinTone ?? "light", item.skinCustomHex);
-      mannequinDraws.push({ mesh: mGl, tint: hexToRgb01(pPal[1]) });
-    }
-  });
-  const preyProg = totalPreySolidL > 0 ? weightedProgSum / totalPreySolidL : 1;
-  const nonPreySolidL = Math.max(0, t.solidL - totalPreySolidL);
-  const liquidPoolL = Math.max(0, t.slurryL + nonPreySolidL);
-  const gasDomeL = Math.max(0, t.gasL + t.airL);
-  const nonPreyL = liquidPoolL + gasDomeL;
-  const volBreakdown = {
-    totalFrac: clamp(t.totalBellyL / refL, 0, 1.5),
-    liquidFrac: clamp(liquidPoolL / refL, 0, 1.45),
-    gasFrac: clamp(gasDomeL / refL, 0, 1.2),
-    nonPreyFrac: clamp(nonPreyL / refL, 0, 1.5),
-    preyProg,
-    slurryRatio: clamp(t.slurryRatio, 0, 1)
+  const rebuildMeshes = () => {
+    for (const md of mannequinDraws) deleteGlMesh(gl, md.mesh);
+    deleteGlMesh(gl, bellyGl);
+    mannequinDraws = [];
+    bellyGl = null;
+    const preyPositionArrays = [];
+    let totalPreySolidL = 0;
+    let weightedProgSum = 0;
+    maxStruggle = 0;
+    const scales = activePrey.map(
+      (e) => clamp(Math.cbrt(e.remL / 58) * 0.88 * liveTune.scaleMult, 0.25, 1.95)
+    );
+    const avgScale = scales.length ? scales.reduce((a, b) => a + b, 0) / scales.length : 1;
+    activePrey.forEach((entry, idx) => {
+      const { item, remL } = entry;
+      const sc = scales[idx];
+      totalPreySolidL += remL;
+      weightedProgSum += clamp(item.progress / 100, 0, 1) * remL;
+      if (item.lifeState !== "dead" && !item.sleeping && !item.hold) {
+        maxStruggle = Math.max(maxStruggle, clamp(0.25 + item.struggleRate / 18, 0.2, 1));
+      }
+      const baseZ = 0.16 + sc * 0.22 + liveTune.zOffset;
+      const maxShiftY = Math.max(0.01, 0.42 - sc * 0.4);
+      const depthY = clamp(-0.02 + ((item.depthPct ?? 50) - 50) / 360, -maxShiftY, maxShiftY) + liveTune.yOffset;
+      let offset = [0, depthY, baseZ];
+      if (activePrey.length === 2) {
+        const spreadX = 0.15 * avgScale;
+        offset = [idx === 0 ? -spreadX : spreadX, depthY, baseZ + (idx === 0 ? 0.03 : -0.02)];
+      } else if (activePrey.length >= 3) {
+        const spreadX = 0.18 * avgScale;
+        if (idx === 0) offset = [0, depthY + 0.07 * avgScale, baseZ + 0.04];
+        else if (idx === 1) offset = [-spreadX, depthY - 0.04 * avgScale, baseZ - 0.02];
+        else offset = [spreadX, depthY - 0.04 * avgScale, baseZ - 0.02];
+      }
+      const profile = buildPreyBodyProfile(item);
+      const mData = buildRealMannequinMesh(item.posture, sc, offset, profile);
+      preyPositionArrays.push(mData.positions);
+      const mGl = uploadMesh(gl, mData);
+      if (mGl) {
+        const pPal = resolveSkinPalette(item.skinTone ?? "light", item.skinCustomHex);
+        mannequinDraws.push({ mesh: mGl, tint: hexToRgb01(pPal[1]) });
+      }
+    });
+    const preyProg = totalPreySolidL > 0 ? weightedProgSum / totalPreySolidL : 1;
+    const nonPreySolidL = Math.max(0, t.solidL - totalPreySolidL);
+    const liquidPoolL = Math.max(0, t.slurryL + nonPreySolidL);
+    const gasDomeL = Math.max(0, t.gasL + t.airL);
+    const nonPreyL = liquidPoolL + gasDomeL;
+    const volBreakdown = {
+      totalFrac: clamp(t.totalBellyL / refL, 0, 1.5),
+      liquidFrac: clamp(liquidPoolL / refL, 0, 1.45),
+      gasFrac: clamp(gasDomeL / refL, 0, 1.2),
+      nonPreyFrac: clamp(nonPreyL / refL, 0, 1.5),
+      preyProg,
+      slurryRatio: clamp(t.slurryRatio, 0, 1)
+    };
+    const bellyMeshData = buildRealMidriffMesh(volBreakdown, preyPositionArrays, resolvedBuild, predHipRatio, liveTune);
+    bellyGl = uploadMesh(gl, bellyMeshData);
+    return bellyGl !== null;
   };
-  const bellyMeshData = buildRealMidriffMesh(volBreakdown, preyPositionArrays, resolvedBuild, predHipRatio);
-  const bellyGl = uploadMesh(gl, bellyMeshData);
-  if (!bellyGl) return null;
+  if (!rebuildMeshes()) return null;
   const palette = resolveSkinPalette(state.character.skinTone ?? "light", state.character.skinCustomHex);
   const skinL = hexToRgb01(palette[0]);
   const skinM = hexToRgb01(palette[1]);
@@ -5200,19 +5231,44 @@ function renderWebglBelly(state, t, mode) {
     lastMode = mode;
   }
   let curYaw = savedYaw;
+  let targetZoom = savedZoom;
+  let curZoom = savedZoom;
   let jiggle = 0;
-  let dragging = false;
   let moved = false;
   let lastX = 0;
+  let pinchDist0 = 0;
+  let pinchZoom0 = 1;
+  const pointers = /* @__PURE__ */ new Map();
+  const getPinchDist = () => {
+    const pts = Array.from(pointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  };
   canvas.addEventListener("pointerdown", (e) => {
-    dragging = true;
-    moved = false;
-    lastX = e.clientX;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
-    canvas.style.cursor = "grabbing";
+    if (pointers.size === 1) {
+      moved = false;
+      lastX = e.clientX;
+      canvas.style.cursor = "grabbing";
+    } else if (pointers.size === 2) {
+      moved = true;
+      pinchDist0 = getPinchDist();
+      pinchZoom0 = targetZoom;
+    }
   });
   canvas.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size >= 2) {
+      const d = getPinchDist();
+      if (pinchDist0 > 10 && d > 10) {
+        targetZoom = clamp(pinchZoom0 * (d / pinchDist0), 0.55, 2.25);
+        curZoom = targetZoom;
+        savedZoom = curZoom;
+      }
+      return;
+    }
     const dx = e.clientX - lastX;
     if (Math.abs(dx) > 3) moved = true;
     lastX = e.clientX;
@@ -5220,20 +5276,35 @@ function renderWebglBelly(state, t, mode) {
     curYaw = targetYaw;
     savedYaw = curYaw;
   });
-  const endDrag = () => {
-    if (!dragging) return;
-    dragging = false;
-    canvas.style.cursor = "grab";
-    if (!moved) jiggle = 1;
+  const endPointer = (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    if (pointers.size === 1) {
+      const rem = Array.from(pointers.values())[0];
+      lastX = rem.x;
+    } else if (pointers.size === 0) {
+      canvas.style.cursor = "grab";
+      if (!moved) jiggle = 1;
+    }
   };
-  canvas.addEventListener("pointerup", endDrag);
-  canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+      targetZoom = clamp(targetZoom * factor, 0.55, 2.25);
+      savedZoom = targetZoom;
+    },
+    { passive: false }
+  );
   const buildLabel = resolvedBuild.charAt(0).toUpperCase() + resolvedBuild.slice(1);
   const hint = document.createElement("div");
   hint.className = "bt2-empty";
   hint.style.textAlign = "center";
   hint.style.marginTop = "4px";
-  hint.textContent = `3D Midriff (${buildLabel}) \xB7 Drag to rotate \xB7 Tap to jiggle`;
+  hint.textContent = `3D Midriff (${buildLabel}) \xB7 Drag to rotate \xB7 Pinch/scroll to zoom`;
   const fsBtn = document.createElement("button");
   fsBtn.type = "button";
   fsBtn.className = "bt2-btn icon";
@@ -5257,6 +5328,7 @@ function renderWebglBelly(state, t, mode) {
     canvas.style.width = "100%";
     canvas.style.height = "auto";
     canvas.style.borderRadius = "12px";
+    canvas.style.touchAction = "pan-y";
     stage.prepend(canvas);
     fsOverlay?.remove();
     fsOverlay = null;
@@ -5269,11 +5341,11 @@ function renderWebglBelly(state, t, mode) {
     }
     isFullscreen = true;
     const overlay = document.createElement("div");
-    overlay.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(9,11,18,0.97);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:12px;";
+    overlay.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(9,11,18,0.97);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;gap:8px;overflow-y:auto;";
     const topBar = document.createElement("div");
-    topBar.style.cssText = "width:100%;max-width:460px;display:flex;align-items:center;justify-content:space-between;gap:8px;";
+    topBar.style.cssText = "width:100%;max-width:480px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;";
     const modeBar = document.createElement("div");
-    modeBar.style.cssText = "display:flex;gap:6px;";
+    modeBar.style.cssText = "display:flex;gap:5px;align-items:center;";
     const makeModeBtn = (m, label) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -5290,24 +5362,140 @@ function renderWebglBelly(state, t, mode) {
       return b;
     };
     modeBar.append(makeModeBtn("front", "Front"), makeModeBtn("side", "Side"), makeModeBtn("xray", "X-Ray"));
+    const rightControls = document.createElement("div");
+    rightControls.style.cssText = "display:flex;gap:5px;align-items:center;";
+    const zoomOutBtn = document.createElement("button");
+    zoomOutBtn.type = "button";
+    zoomOutBtn.className = "bt2-btn";
+    zoomOutBtn.textContent = "\u2212";
+    zoomOutBtn.title = "Zoom Out";
+    zoomOutBtn.addEventListener("click", () => {
+      targetZoom = clamp(targetZoom / 1.18, 0.55, 2.25);
+      savedZoom = targetZoom;
+    });
+    const zoomInBtn = document.createElement("button");
+    zoomInBtn.type = "button";
+    zoomInBtn.className = "bt2-btn";
+    zoomInBtn.textContent = "+";
+    zoomInBtn.title = "Zoom In";
+    zoomInBtn.addEventListener("click", () => {
+      targetZoom = clamp(targetZoom * 1.18, 0.55, 2.25);
+      savedZoom = targetZoom;
+    });
+    let showTuner = activePrey.length > 0;
+    const tuneToggle = document.createElement("button");
+    tuneToggle.type = "button";
+    tuneToggle.className = `bt2-btn${showTuner ? " primary" : ""}`;
+    tuneToggle.textContent = "\u2699 Tune";
     const closeFs = document.createElement("button");
     closeFs.type = "button";
     closeFs.className = "bt2-btn";
-    closeFs.textContent = "\u2715 Close";
+    closeFs.textContent = "\u2715";
+    closeFs.title = "Close Fullscreen";
     closeFs.addEventListener("click", exitFullscreen);
-    topBar.append(modeBar, closeFs);
-    const sidePx = Math.min(Math.floor(window.innerWidth - 24), Math.floor(window.innerHeight - 130), 540);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(sidePx * dpr);
-    canvas.height = Math.round(sidePx * 1.1 * dpr);
-    canvas.style.maxWidth = `${sidePx}px`;
-    canvas.style.width = `${sidePx}px`;
-    canvas.style.height = `${Math.round(sidePx * 1.1)}px`;
-    canvas.style.borderRadius = "16px";
+    rightControls.append(zoomOutBtn, zoomInBtn, tuneToggle, closeFs);
+    topBar.append(modeBar, rightControls);
+    const sizeCanvas = () => {
+      const reserveH = showTuner ? 275 : 120;
+      const maxH = Math.max(220, Math.floor(window.innerHeight - reserveH));
+      const maxW = Math.min(Math.floor(window.innerWidth - 24), 500);
+      const wPx = Math.min(maxW, Math.floor(maxH / 1.05));
+      const hPx = Math.floor(wPx * 1.05);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(wPx * dpr);
+      canvas.height = Math.round(hPx * dpr);
+      canvas.style.maxWidth = `${wPx}px`;
+      canvas.style.width = `${wPx}px`;
+      canvas.style.height = `${hPx}px`;
+      canvas.style.borderRadius = "14px";
+      canvas.style.touchAction = "none";
+    };
+    sizeCanvas();
+    const tunerBox = document.createElement("div");
+    tunerBox.style.cssText = "width:100%;max-width:460px;background:rgba(20,24,36,0.92);border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:11px;color:rgba(255,255,255,0.85);";
+    tunerBox.style.display = showTuner ? "flex" : "none";
+    const readout = document.createElement("div");
+    readout.style.cssText = "font-family:monospace;font-size:11px;color:#a5b4fc;background:rgba(0,0,0,0.35);padding:5px 8px;border-radius:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;";
+    const readoutText = document.createElement("span");
+    const formatTune = () => `scale=${liveTune.scaleMult.toFixed(2)} z=${liveTune.zOffset >= 0 ? "+" : ""}${liveTune.zOffset.toFixed(2)} y=${liveTune.yOffset >= 0 ? "+" : ""}${liveTune.yOffset.toFixed(2)} bloat=${liveTune.bloatMult.toFixed(2)} pad=${liveTune.skinPad.toFixed(3)}`;
+    readoutText.textContent = formatTune();
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "bt2-btn";
+    copyBtn.style.cssText = "padding:2px 7px;font-size:10px;";
+    copyBtn.textContent = "Copy";
+    copyBtn.addEventListener("click", () => {
+      const txt = formatTune();
+      navigator.clipboard?.writeText(txt).catch(() => {
+      });
+      copyBtn.textContent = "Copied!";
+      setTimeout(() => {
+        copyBtn.textContent = "Copy";
+      }, 1200);
+    });
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "bt2-btn";
+    resetBtn.style.cssText = "padding:2px 7px;font-size:10px;";
+    resetBtn.textContent = "Reset";
+    const readoutBtns = document.createElement("div");
+    readoutBtns.style.cssText = "display:flex;gap:4px;flex-shrink:0;";
+    readoutBtns.append(copyBtn, resetBtn);
+    readout.append(readoutText, readoutBtns);
+    const sliderRefs = [];
+    const addSlider = (label, key, min, max, step, fmt) => {
+      const row = document.createElement("div");
+      row.style.cssText = "display:grid;grid-template-columns:88px 1fr 48px;align-items:center;gap:8px;";
+      const lbl = document.createElement("span");
+      lbl.textContent = label;
+      const inp = document.createElement("input");
+      inp.type = "range";
+      inp.min = String(min);
+      inp.max = String(max);
+      inp.step = String(step);
+      inp.value = String(liveTune[key]);
+      inp.style.width = "100%";
+      const valEl = document.createElement("span");
+      valEl.style.cssText = "text-align:right;font-family:monospace;color:#cbd5e1;";
+      valEl.textContent = fmt(liveTune[key]);
+      inp.addEventListener("input", () => {
+        const v = Number(inp.value);
+        liveTune[key] = v;
+        valEl.textContent = fmt(v);
+        readoutText.textContent = formatTune();
+        rebuildMeshes();
+      });
+      row.append(lbl, inp, valEl);
+      tunerBox.append(row);
+      sliderRefs.push({ input: inp, valEl, key, fmt });
+    };
+    addSlider("Prey Scale", "scaleMult", 0.5, 1.85, 0.02, (v) => `${v.toFixed(2)}\xD7`);
+    addSlider("Forward Z", "zOffset", -0.25, 0.55, 0.01, (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`);
+    addSlider("Vertical Y", "yOffset", -0.35, 0.35, 0.01, (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`);
+    addSlider("Base Bloat", "bloatMult", 0, 1.6, 0.02, (v) => `${v.toFixed(2)}\xD7`);
+    addSlider("Skin Hug", "skinPad", 5e-3, 0.1, 2e-3, (v) => v.toFixed(3));
+    tunerBox.append(readout);
+    resetBtn.addEventListener("click", () => {
+      Object.assign(liveTune, DEFAULT_TUNE);
+      targetZoom = 1;
+      savedZoom = 1;
+      for (const s of sliderRefs) {
+        s.input.value = String(liveTune[s.key]);
+        s.valEl.textContent = s.fmt(liveTune[s.key]);
+      }
+      readoutText.textContent = formatTune();
+      rebuildMeshes();
+    });
+    tuneToggle.addEventListener("click", () => {
+      showTuner = !showTuner;
+      tuneToggle.classList.toggle("primary", showTuner);
+      tunerBox.style.display = showTuner ? "flex" : "none";
+      sizeCanvas();
+    });
     const fsHint = document.createElement("div");
-    fsHint.style.cssText = "font-size:12px;color:rgba(255,255,255,0.65);text-align:center;";
-    fsHint.textContent = `${t.sizeLabel} (${Math.round(t.fillPct)}%) \xB7 ${buildLabel} build \xB7 Drag to rotate`;
-    overlay.append(topBar, canvas, fsHint);
+    fsHint.style.cssText = "font-size:11px;color:rgba(255,255,255,0.58);text-align:center;";
+    fsHint.textContent = `${t.sizeLabel} (${Math.round(t.fillPct)}%) \xB7 ${buildLabel} build \xB7 Drag to rotate \xB7 Pinch/scroll to zoom`;
+    overlay.append(topBar, canvas, tunerBox, fsHint);
     document.body.append(overlay);
     fsOverlay = overlay;
   });
@@ -5344,6 +5532,8 @@ function renderWebglBelly(state, t, mode) {
     const sec = (now - startMs) / 1e3;
     curYaw += (targetYaw - curYaw) * 0.14;
     savedYaw = curYaw;
+    curZoom += (targetZoom - curZoom) * 0.18;
+    savedZoom = curZoom;
     jiggle *= 0.92;
     if (jiggle < 5e-3) jiggle = 0;
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -5353,6 +5543,7 @@ function renderWebglBelly(state, t, mode) {
     gl.depthFunc(gl.LESS);
     gl.enable(gl.CULL_FACE);
     gl.uniform1f(locYaw, curYaw);
+    gl.uniform1f(locZoom, curZoom);
     gl.uniform1f(locAspect, canvas.width / Math.max(1, canvas.height));
     gl.uniform1f(locTime, sec);
     gl.uniform1f(locJiggle, jiggle);
@@ -5374,18 +5565,20 @@ function renderWebglBelly(state, t, mode) {
           drawMesh(md.mesh);
         }
       }
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.depthMask(false);
-      gl.cullFace(gl.FRONT);
-      gl.uniform1f(locPass, 2);
-      drawMesh(bellyGl);
-      gl.cullFace(gl.BACK);
-      gl.uniform1f(locPass, 3);
-      drawMesh(bellyGl);
-      gl.depthMask(true);
-      gl.disable(gl.BLEND);
-    } else {
+      if (bellyGl) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.cullFace(gl.FRONT);
+        gl.uniform1f(locPass, 2);
+        drawMesh(bellyGl);
+        gl.cullFace(gl.BACK);
+        gl.uniform1f(locPass, 3);
+        drawMesh(bellyGl);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
+    } else if (bellyGl) {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
       gl.cullFace(gl.BACK);
