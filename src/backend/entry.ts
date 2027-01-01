@@ -98,7 +98,8 @@ const GEAR_ZONE_ENUM = [
 // ── Register LLM tool (`bio_patch`) ─────────────────────────────────────────
 const CHARACTER_SCHEMA = {
   type: 'object',
-  description: 'Update the target character profile (name, species, appearance, measurements, etc.).',
+  description:
+    'Update the target character profile. When first introducing a character, fill out ALL known fields right away (species, gender, appearance, structured wornGear slots, heightCm, weightKg, hipSize, breastSize/bustShape, and hasPenis + penis/balls stats when applicable).',
   properties: {
     name: { type: 'string' },
     species: { type: 'string' },
