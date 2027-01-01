@@ -490,9 +490,10 @@ function buildRealMidriffMesh(
   const pregDelta = asset.morphs.pregnant
   const hipWeight = clamp((predHipRatio - 1.0) * 1.35, -0.35, 1.35)
 
-  // Real MakeHuman pregnant morph distributes belly stretch smoothly across the entire abdomen!
+  // Real MakeHuman pregnant morph provides base organic expansion for fluid/gas + gentle foundation;
+  // when solid prey is present, keep base bloat modest so the actual prey contours drive the belly shape!
   const pregWeight = hasPrey
-    ? clamp(0.65 + totalLin * 0.95 + fluidLin * 0.35, 0.55, 1.90)
+    ? clamp(0.18 + totalLin * 0.42 + fluidLin * 0.65, 0.16, 1.15)
     : clamp(totalLin * 1.35, 0, 1.95)
 
   // Build silky-smooth spherical contour envelope directly from real posed MakeHuman mannequin vertices
@@ -680,6 +681,7 @@ uniform float uAspect;
 uniform float uTime;
 uniform float uJiggle;
 uniform float uStruggle;
+uniform float uPassMode;
 
 varying vec3 vWorldPos;
 varying vec3 vNorm;
@@ -689,13 +691,25 @@ varying float vEdgeFade;
 
 void main() {
   vec3 p = aPos;
-  float frontMask = smoothstep(-0.02, 0.35, p.z) * aEdgeFade;
-  float breath = sin(uTime * 1.9) * 0.007;
-  float jig = uJiggle * sin(uTime * 15.0) * 0.032;
-  p.z += breath * frontMask;
-  p.y -= jig * frontMask;
-  if (uStruggle > 0.05) {
-    p += aNorm * sin(uTime * 4.2 + p.y * 8.0 + p.x * 6.0) * 0.005 * uStruggle * frontMask;
+  bool isPrey = (uPassMode > 0.5 && uPassMode < 1.5);
+  if (isPrey) {
+    // Solid rigid-body motion only (never ripple/undulate the prey's skin like jelly!)
+    float jig = uJiggle * sin(uTime * 15.0) * 0.014;
+    p.y -= jig;
+    if (uStruggle > 0.05) {
+      float rock = sin(uTime * 3.1) * 0.008 * uStruggle;
+      p.x += rock;
+      p.y += cos(uTime * 2.4) * 0.006 * uStruggle;
+    }
+  } else {
+    float frontMask = smoothstep(-0.02, 0.35, p.z) * aEdgeFade;
+    float breath = sin(uTime * 1.9) * 0.007;
+    float jig = uJiggle * sin(uTime * 15.0) * 0.032;
+    p.z += breath * frontMask;
+    p.y -= jig * frontMask;
+    if (uStruggle > 0.05) {
+      p += aNorm * sin(uTime * 4.2 + p.y * 8.0 + p.x * 6.0) * 0.005 * uStruggle * frontMask;
+    }
   }
 
   float c = cos(uYaw), s = sin(uYaw);
@@ -950,7 +964,8 @@ export function renderWebglBelly(
   let weightedProgSum = 0
   let maxStruggle = 0
 
-  const scales = activePrey.map((e) => clamp(Math.cbrt(e.remL / refL) * 0.68, 0.32, 0.84))
+  // Scale prey proportionally to the real MakeHuman midriff (~58L adult fills the stretched belly snugly!)
+  const scales = activePrey.map((e) => clamp(Math.cbrt(e.remL / 58) * 0.88, 0.36, 1.06))
   const avgScale = scales.length ? scales.reduce((a, b) => a + b, 0) / scales.length : 1
 
   activePrey.forEach((entry, idx) => {
@@ -963,10 +978,10 @@ export function renderWebglBelly(
       maxStruggle = Math.max(maxStruggle, clamp(0.25 + item.struggleRate / 18, 0.2, 1))
     }
 
-    // Seat prey safely inside the anatomical MakeHuman abdominal cavity (never poking out the bottom crop!)
-    const baseZ = 0.14 + sc * 0.17
-    const maxShiftY = Math.max(0.02, 0.34 - sc * 0.34)
-    const depthY = clamp(-0.01 + ((item.depthPct ?? 50) - 50) / 360, -maxShiftY, maxShiftY)
+    // Seat prey snugly forward inside the anatomical abdominal cavity so limbs press the front belly wall
+    const baseZ = 0.16 + sc * 0.22
+    const maxShiftY = Math.max(0.01, 0.42 - sc * 0.40)
+    const depthY = clamp(-0.02 + ((item.depthPct ?? 50) - 50) / 360, -maxShiftY, maxShiftY)
     let offset: V3 = [0, depthY, baseZ]
     if (activePrey.length === 2) {
       const spreadX = 0.15 * avgScale
