@@ -4730,7 +4730,8 @@ var DEFAULT_TUNE = {
   zOffset: 0,
   yOffset: 0,
   bloatMult: 1,
-  skinPad: 0.044
+  skinPad: 0.044,
+  freezeMotion: false
 };
 var liveTune = { ...DEFAULT_TUNE };
 function computeTeardropWeights(vol, hasPrey, bloatMult) {
@@ -5466,6 +5467,18 @@ function renderWebglBelly(state, t, mode) {
     const readoutText = document.createElement("span");
     const formatTune = () => `scale=${liveTune.scaleMult.toFixed(2)} z=${liveTune.zOffset >= 0 ? "+" : ""}${liveTune.zOffset.toFixed(2)} y=${liveTune.yOffset >= 0 ? "+" : ""}${liveTune.yOffset.toFixed(2)} bloat=${liveTune.bloatMult.toFixed(2)} pad=${liveTune.skinPad.toFixed(3)}`;
     readoutText.textContent = formatTune();
+    const motionBtn = document.createElement("button");
+    motionBtn.type = "button";
+    motionBtn.className = `bt2-btn${liveTune.freezeMotion ? " primary" : ""}`;
+    motionBtn.style.cssText = "padding:2px 7px;font-size:10px;";
+    motionBtn.textContent = liveTune.freezeMotion ? "\u25B6 Motion" : "\u23F8 Still";
+    motionBtn.title = "Toggle breathing, struggle & jiggle motion";
+    motionBtn.addEventListener("click", () => {
+      liveTune.freezeMotion = !liveTune.freezeMotion;
+      motionBtn.classList.toggle("primary", liveTune.freezeMotion);
+      motionBtn.textContent = liveTune.freezeMotion ? "\u25B6 Motion" : "\u23F8 Still";
+      if (liveTune.freezeMotion) jiggle = 0;
+    });
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.className = "bt2-btn";
@@ -5487,7 +5500,7 @@ function renderWebglBelly(state, t, mode) {
     resetBtn.textContent = "Reset";
     const readoutBtns = document.createElement("div");
     readoutBtns.style.cssText = "display:flex;gap:4px;flex-shrink:0;";
-    readoutBtns.append(copyBtn, resetBtn);
+    readoutBtns.append(motionBtn, copyBtn, resetBtn);
     readout.append(readoutText, readoutBtns);
     const sliderRefs = [];
     const addSlider = (label, key, min, max, step, fmt) => {
@@ -5526,6 +5539,8 @@ function renderWebglBelly(state, t, mode) {
       Object.assign(liveTune, DEFAULT_TUNE);
       targetZoom = 1;
       savedZoom = 1;
+      motionBtn.classList.remove("primary");
+      motionBtn.textContent = "\u23F8 Still";
       for (const s of sliderRefs) {
         s.input.value = String(liveTune[s.key]);
         s.valEl.textContent = s.fmt(liveTune[s.key]);
@@ -5592,9 +5607,9 @@ function renderWebglBelly(state, t, mode) {
     gl.uniform1f(locYaw, curYaw);
     gl.uniform1f(locZoom, curZoom * autoZoom);
     gl.uniform1f(locAspect, canvas.width / Math.max(1, canvas.height));
-    gl.uniform1f(locTime, sec);
-    gl.uniform1f(locJiggle, jiggle);
-    gl.uniform1f(locStruggle, maxStruggle);
+    gl.uniform1f(locTime, liveTune.freezeMotion ? 0 : sec);
+    gl.uniform1f(locJiggle, liveTune.freezeMotion ? 0 : jiggle);
+    gl.uniform1f(locStruggle, liveTune.freezeMotion ? 0 : maxStruggle);
     gl.uniform3f(locModelOffset, modelOffset[0], modelOffset[1], modelOffset[2]);
     gl.uniform3f(locSkinL, skinL[0], skinL[1], skinL[2]);
     gl.uniform3f(locSkinM, skinM[0], skinM[1], skinM[2]);
