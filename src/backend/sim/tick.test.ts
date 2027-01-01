@@ -520,4 +520,23 @@ test('NPC structured wornGear and body measurements auto-inherit into swallowed 
   assert.equal(prey.gear.length, 2)
   assert.equal(prey.gear[0].name, 'Oversized Hoodie')
   assert.equal(prey.gear[1].material, 'metal')
+
+  // Legacy outfit text hallucinated by LLM auto-converts into structured wornGear slots!
+  const { state: s2 } = applyPatch(base, {
+    actor: 'Kae',
+    character: {
+      name: 'Kae',
+      outfit: 'black hoodie, denim jeans, white socks, leather boots, and a silver choker',
+    },
+  })
+  const kae = s2.actors.find((a) => a.character.name === 'Kae')!
+  assert.equal(kae.character.outfit, '')
+  assert.equal(kae.character.wornGear.length, 5)
+  assert.equal(kae.character.wornGear[0].zone, 'outerwear')
+  assert.equal(kae.character.wornGear[1].zone, 'bottoms')
+  assert.equal(kae.character.wornGear[2].zone, 'socks')
+  assert.equal(kae.character.wornGear[3].zone, 'shoes')
+  assert.equal(kae.character.wornGear[3].material, 'leather')
+  assert.equal(kae.character.wornGear[4].zone, 'neck')
+  assert.equal(kae.character.wornGear[4].material, 'metal')
 })

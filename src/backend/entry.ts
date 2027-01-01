@@ -115,10 +115,10 @@ const CHARACTER_SCHEMA = {
     eyes: { type: 'string' },
     build: { type: 'string' },
     features: { type: 'string' },
-    outfit: { type: 'string' },
     wornGear: {
       type: 'array',
-      description: 'Replace structured clothing/equipment slots worn by this character.',
+      description:
+        'Structured clothing & gear slots worn by this character (ALWAYS use this for clothing/outfits instead of plain text).',
       items: {
         type: 'object',
         required: ['name'],

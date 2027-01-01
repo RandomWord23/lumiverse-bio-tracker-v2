@@ -744,6 +744,43 @@ var DEFAULT_VOL = {
   Object: 0.2,
   Fluid: 0.5
 };
+function inferZoneFromName(name) {
+  const s = name.toLowerCase();
+  if (/\b(plugs?|buttplugs?|beads?|vibrators?|dildos?|eggs?|internal)\b/.test(s)) return "internal";
+  if (/\b(hats?|caps?|beanies?|hoods?|glasses|goggles|visors?|crowns?|tiaras?|headbands?|blindfolds?|earrings?|hairpins?|ribbons?|bows?|helmets?)\b/.test(s)) return "head";
+  if (/\b(chokers?|collars?|necklaces?|scarfs?|scarves|ties?|bowties?|pendants?|amulets?|lanyards?)\b/.test(s)) return "neck";
+  if (/\b(backpacks?|packs?|capes?|cloaks?|quivers?|wings?|bags?|satchels?)\b/.test(s)) return "back";
+  if (/\b(jackets?|coats?|hoodies?|cardigans?|blazers?|vests?|parkas?|trench(?:coat)?s?|armor|cuirass|breastplates?|robes?|sweaters?)\b/.test(s)) return "outerwear";
+  if (/\b(bras?|bralettes?|binders?|pasties|corsets?|bustiers?)\b/.test(s)) return "underwear_top";
+  if (/\b(gloves?|gauntlets?|mittens?|bracelets?|bangles?|cuffs?|watches?|rings?|wristbands?)\b/.test(s)) return "hands";
+  if (/\b(panties|panty|boxers?|briefs?|thongs?|g-strings?|lingerie|underwear|undies|garters?|bikini bottoms?)\b/.test(s)) return "underwear_bottom";
+  if (/\b(socks?|stockings?|tights|thigh-highs?|knee-highs?|hose|pantyhose|legwarmers?)\b/.test(s)) return "socks";
+  if (/\b(shoes?|boots?|sneakers?|heels?|sandals?|slippers?|loafers?|flats?|stilettos?|pumps?|greaves?)\b/.test(s)) return "shoes";
+  if (/\b(pants?|jeans|trousers?|shorts|skirts?|leggings|sweatpants|joggers|kilts?|cargos?)\b/.test(s)) return "bottoms";
+  if (/\b(shirts?|tees?|t-shirts?|tops?|blouses?|tanks?|crops?|tunics?|dresses?|jerseys?|polos?|camisoles?|bodysuits?|jumpsuits?)\b/.test(s)) return "top";
+  return "accessory";
+}
+function inferMaterialFromName(name) {
+  const s = name.toLowerCase();
+  if (/\b(magic|enchanted|runed?|arcane|cursed|mithril)\b/.test(s)) return "magic";
+  if (/\b(silicone|rubber|latex)\b/.test(s)) return "silicone";
+  if (/\b(metal|steel|iron|silver|gold|brass|copper|chains?|buckles?|armor|plate|mail|rings?|piercings?|watches?|glasses|pendants?|keys?|swords?|daggers?)\b/.test(s)) return "metal";
+  if (/\b(plastic|vinyl|acrylic|nylon|pvc)\b/.test(s)) return "plastic";
+  if (/\b(leather|suede|boots?|belts?|holsters?|saddles?|collars?)\b/.test(s)) return "leather";
+  return "cloth";
+}
+function parseOutfitTextToGear(outfit) {
+  const parts = outfit.split(/[,;\n]+|\band\b/gi).map((p) => p.replace(/^(?:a|an|some|wearing|wears|pair of)\s+/i, "").trim()).filter((p) => p.length >= 2 && !/^(?:none|nude|naked|nothing|unclothed)$/i.test(p));
+  return parts.slice(0, 14).map((p) => {
+    const name = p.slice(0, 60);
+    return {
+      name,
+      zone: inferZoneFromName(name),
+      material: inferMaterialFromName(name),
+      volume: 0.25
+    };
+  });
+}
 function normalizeGearList(raw) {
   const out = [];
   for (const entry of asArray(raw)) {
@@ -949,9 +986,18 @@ function normalizePatch(raw) {
     if (typeof c.eyes === "string") out.eyes = c.eyes.trim().slice(0, 40);
     if (typeof c.build === "string") out.build = c.build.trim().slice(0, 60);
     if (typeof c.features === "string") out.features = c.features.trim().slice(0, 120);
-    if (typeof c.outfit === "string") out.outfit = c.outfit.trim().slice(0, 120);
+    if (typeof c.outfit === "string") {
+      const outfitStr = c.outfit.trim().slice(0, 180);
+      if (c.wornGear === void 0 && outfitStr) {
+        out.wornGear = parseOutfitTextToGear(outfitStr);
+        out.outfit = "";
+      } else {
+        out.outfit = outfitStr;
+      }
+    }
     if (c.wornGear !== void 0) {
       out.wornGear = normalizeGearList(c.wornGear);
+      out.outfit = "";
     }
     const cAddGear = normalizeGearList(c.addGear);
     if (cAddGear.length > 0) out.addGear = cAddGear;
@@ -1188,8 +1234,10 @@ function applyPatch(base, patch) {
   if (patch.character) {
     const { wornGear: pWorn, addGear: pAddGear, removeGear: pRmGear, ...charRest } = patch.character;
     let wornGear = Array.isArray(next.character.wornGear) ? next.character.wornGear.map((g) => ({ ...g })) : [];
-    if (pWorn !== void 0) {
-      wornGear = pWorn.map(
+    const effectiveWorn = pWorn !== void 0 ? pWorn : typeof charRest.outfit === "string" && charRest.outfit.trim() ? parseOutfitTextToGear(charRest.outfit) : void 0;
+    if (effectiveWorn !== void 0) {
+      charRest.outfit = "";
+      wornGear = effectiveWorn.map(
         (g) => ({
           id: `wg${next.nextItemId++}`,
           name: g.name,
@@ -3730,10 +3778,9 @@ var CHARACTER_SCHEMA = {
     eyes: { type: "string" },
     build: { type: "string" },
     features: { type: "string" },
-    outfit: { type: "string" },
     wornGear: {
       type: "array",
-      description: "Replace structured clothing/equipment slots worn by this character.",
+      description: "Structured clothing & gear slots worn by this character (ALWAYS use this for clothing/outfits instead of plain text).",
       items: {
         type: "object",
         required: ["name"],
