@@ -1212,9 +1212,42 @@ function normalizePatch(raw) {
   }
   return hasAnything ? patch : null;
 }
+function isMaleIdentity(gender, pronouns) {
+  const g = (gender ?? "").trim().toLowerCase();
+  const p = (pronouns ?? "").trim().toLowerCase();
+  if (/^(male|man|boy|guy|masc|trans\s*man|femboy)\b/.test(g)) return true;
+  if (/^he(\/|\b)/.test(p)) return true;
+  return false;
+}
+function estimateHipSizeCm(c) {
+  const h = clamp(c.heightCm || 165, 40, 500);
+  const w = clamp(c.weightKg || 60, 5, 5e3);
+  const male = isMaleIdentity(c.gender, c.pronouns);
+  const desc = `${c.build ?? ""} ${c.features ?? ""}`.toLowerCase();
+  const bmi = w / (h / 100 * (h / 100));
+  const bmiScale = clamp(Math.sqrt(bmi / 21.8), 0.78, 1.55);
+  let baseRatio = male ? 0.532 : 0.562;
+  if (/\b(pear|wide hips|thick|thicc|voluptuous|hourglass|curvy|plump|chubby|bottom-heavy|dummy thicc|big ass)\b/.test(desc)) {
+    baseRatio *= 1.11;
+  } else if (/\b(slim|slender|petite|lean|thin|lanky|waif|narrow|lithe|athletic)\b/.test(desc)) {
+    baseRatio *= 0.94;
+  }
+  return Math.round(clamp(h * baseRatio * bmiScale, 30, 500));
+}
+function estimateBreastSize(c) {
+  if (isMaleIdentity(c.gender, c.pronouns)) return 0;
+  const desc = `${c.build ?? ""} ${c.features ?? ""}`.toLowerCase();
+  if (/\b(flat|flat-chested)\b/.test(desc)) return 0;
+  if (/\b(petite|small chest|small bust|slender)\b/.test(desc)) return 1;
+  if (/\b(hyper|enormous|massive|gigantic|huge bust|huge breasts)\b/.test(desc)) return 8;
+  if (/\b(busty|voluptuous|large bust|heavy chest|stacked|well-endowed)\b/.test(desc)) return 5;
+  if (/\b(curvy|plump|chubby|soft|thick)\b/.test(desc)) return 3.5;
+  return void 0;
+}
 function applyPatch(base, patch) {
   let next = cloneState(base);
   const originalActorId = next.activeActorId;
+  let justCreatedNpc = false;
   if (patch.actor) {
     const needle = patch.actor.toLowerCase();
     const match = next.actors.find(
@@ -1224,6 +1257,7 @@ function applyPatch(base, patch) {
       if (match.id !== next.activeActorId) next = switchActiveActor(next, match.id);
     } else if (needle !== "player" && needle !== "you") {
       next = addNpcActor(next, patch.actor);
+      justCreatedNpc = true;
     }
   }
   const resolvedTime = patch.time ?? (patch.advanceMinutes ? addMinutesToClock(next.time, patch.advanceMinutes) : null);
@@ -1264,7 +1298,17 @@ function applyPatch(base, patch) {
       const rmSet = new Set(pRmGear.map((s) => s.toLowerCase()));
       wornGear = wornGear.filter((g) => !rmSet.has(g.id.toLowerCase()) && !rmSet.has(g.name.toLowerCase()));
     }
+    const prevHip = next.character.hipSize;
+    const prevBust = next.character.breastSize;
     next.character = { ...next.character, ...charRest, wornGear };
+    const touchedBody = charRest.heightCm !== void 0 || charRest.weightKg !== void 0 || charRest.build !== void 0 || charRest.features !== void 0 || charRest.gender !== void 0 || charRest.pronouns !== void 0;
+    if (charRest.hipSize === void 0 && (justCreatedNpc || prevHip === 90 && touchedBody)) {
+      next.character.hipSize = estimateHipSizeCm(next.character);
+    }
+    if (charRest.breastSize === void 0 && (justCreatedNpc || prevBust === 2 && touchedBody)) {
+      const estBust = estimateBreastSize(next.character);
+      if (estBust !== void 0) next.character.breastSize = estBust;
+    }
   }
   if (patch.activity) next.activity = patch.activity;
   if (typeof patch.suppressing === "boolean") next.suppressing = patch.suppressing;
@@ -3807,11 +3851,11 @@ var CHARACTER_SCHEMA = {
       }
     },
     removeGear: { type: "array", items: { type: "string" }, description: "Names/IDs of worn items removed or stripped." },
-    heightCm: { type: "number" },
-    weightKg: { type: "number" },
-    breastSize: { type: "number", description: "EU cup scale (0=Flat, 1=A, 2=B, 3=C, 4=D, ...)." },
+    heightCm: { type: "number", description: "Height in cm." },
+    weightKg: { type: "number", description: "Weight in kg." },
+    breastSize: { type: "number", description: "EU cup scale (0=Flat/Male, 1=A, 2=B, 3=C, 4=D, 6=F, ...)." },
     bustShape: { type: "string", enum: ["auto", "perky", "natural", "heavy", "pendulous"] },
-    hipSize: { type: "number" },
+    hipSize: { type: "number", description: "Hip/ass circumference in cm \u2014 set realistically for their height, weight, and build (do not default to 90)." },
     hasPenis: { type: "boolean" },
     penisType: { type: "string", enum: ["human", "canine", "equine", "feline", "draconic", "demonic", "tentacle"] },
     penisLengthCm: { type: "number" },

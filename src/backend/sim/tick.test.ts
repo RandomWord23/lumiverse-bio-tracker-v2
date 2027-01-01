@@ -539,4 +539,20 @@ test('NPC structured wornGear and body measurements auto-inherit into swallowed 
   assert.equal(kae.character.wornGear[3].material, 'leather')
   assert.equal(kae.character.wornGear[4].zone, 'neck')
   assert.equal(kae.character.wornGear[4].material, 'metal')
+
+  // Proportional auto-derived hipSize & breastSize when LLM omits them on new NPCs
+  const { state: s3 } = applyPatch(base, {
+    actors: [
+      { actor: 'Darius', character: { name: 'Darius', gender: 'Male', heightCm: 192, weightKg: 105, build: 'muscular' } },
+      { actor: 'Pia', character: { name: 'Pia', gender: 'Female', heightCm: 150, weightKg: 42, build: 'petite' } },
+      { actor: 'Sera', character: { name: 'Sera', gender: 'Female', heightCm: 170, weightKg: 80, build: 'curvy pear' } },
+    ],
+  })
+  const darius = s3.actors.find((a) => a.character.name === 'Darius')!
+  const pia = s3.actors.find((a) => a.character.name === 'Pia')!
+  const sera = s3.actors.find((a) => a.character.name === 'Sera')!
+  assert.equal(darius.character.breastSize, 0, 'male NPC should default to flat chest, not B-cup')
+  assert.ok(darius.character.hipSize > 105, 'tall heavy male should have proportional hips > 105cm')
+  assert.ok(pia.character.hipSize < 82, 'petite 150cm/42kg NPC should have petite hips < 82cm')
+  assert.ok(sera.character.hipSize > 110, 'curvy pear 170cm/80kg NPC should have wide hips > 110cm')
 })

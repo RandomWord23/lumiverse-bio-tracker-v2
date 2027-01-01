@@ -655,6 +655,53 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
   return hasAnything ? patch : null
 }
 
+function isMaleIdentity(gender?: string, pronouns?: string): boolean {
+  const g = (gender ?? '').trim().toLowerCase()
+  const p = (pronouns ?? '').trim().toLowerCase()
+  if (/^(male|man|boy|guy|masc|trans\s*man|femboy)\b/.test(g)) return true
+  if (/^he(\/|\b)/.test(p)) return true
+  return false
+}
+
+function estimateHipSizeCm(c: {
+  heightCm: number
+  weightKg: number
+  gender?: string
+  pronouns?: string
+  build?: string
+  features?: string
+}): number {
+  const h = clamp(c.heightCm || 165, 40, 500)
+  const w = clamp(c.weightKg || 60, 5, 5000)
+  const male = isMaleIdentity(c.gender, c.pronouns)
+  const desc = `${c.build ?? ''} ${c.features ?? ''}`.toLowerCase()
+  const bmi = w / ((h / 100) * (h / 100))
+  const bmiScale = clamp(Math.sqrt(bmi / 21.8), 0.78, 1.55)
+  let baseRatio = male ? 0.532 : 0.562
+  if (/\b(pear|wide hips|thick|thicc|voluptuous|hourglass|curvy|plump|chubby|bottom-heavy|dummy thicc|big ass)\b/.test(desc)) {
+    baseRatio *= 1.11
+  } else if (/\b(slim|slender|petite|lean|thin|lanky|waif|narrow|lithe|athletic)\b/.test(desc)) {
+    baseRatio *= 0.94
+  }
+  return Math.round(clamp(h * baseRatio * bmiScale, 30, 500))
+}
+
+function estimateBreastSize(c: {
+  gender?: string
+  pronouns?: string
+  build?: string
+  features?: string
+}): number | undefined {
+  if (isMaleIdentity(c.gender, c.pronouns)) return 0
+  const desc = `${c.build ?? ''} ${c.features ?? ''}`.toLowerCase()
+  if (/\b(flat|flat-chested)\b/.test(desc)) return 0
+  if (/\b(petite|small chest|small bust|slender)\b/.test(desc)) return 1
+  if (/\b(hyper|enormous|massive|gigantic|huge bust|huge breasts)\b/.test(desc)) return 8
+  if (/\b(busty|voluptuous|large bust|heavy chest|stacked|well-endowed)\b/.test(desc)) return 5
+  if (/\b(curvy|plump|chubby|soft|thick)\b/.test(desc)) return 3.5
+  return undefined
+}
+
 /**
  * Pure applier: returns a new BioState with delta patch applied + extracted actions.
  */
@@ -664,6 +711,7 @@ export function applyPatch(
 ): { state: BioState; newTime: string | null; actions: PatchAction[] } {
   let next = cloneState(base)
   const originalActorId = next.activeActorId
+  let justCreatedNpc = false
   if (patch.actor) {
     const needle = patch.actor.toLowerCase()
     const match = next.actors.find(
@@ -674,6 +722,7 @@ export function applyPatch(
     } else if (needle !== 'player' && needle !== 'you') {
       // Auto-create a new NPC when the LLM introduces one via `actor`!
       next = addNpcActor(next, patch.actor)
+      justCreatedNpc = true
     }
   }
   const resolvedTime = patch.time ?? (patch.advanceMinutes ? addMinutesToClock(next.time, patch.advanceMinutes) : null)
@@ -721,7 +770,25 @@ export function applyPatch(
       const rmSet = new Set(pRmGear.map((s) => s.toLowerCase()))
       wornGear = wornGear.filter((g) => !rmSet.has(g.id.toLowerCase()) && !rmSet.has(g.name.toLowerCase()))
     }
+    const prevHip = next.character.hipSize
+    const prevBust = next.character.breastSize
     next.character = { ...next.character, ...charRest, wornGear }
+
+    // Auto-derive realistic hipSize & breastSize on new/default-stub characters when LLM omits them
+    const touchedBody =
+      charRest.heightCm !== undefined ||
+      charRest.weightKg !== undefined ||
+      charRest.build !== undefined ||
+      charRest.features !== undefined ||
+      charRest.gender !== undefined ||
+      charRest.pronouns !== undefined
+    if (charRest.hipSize === undefined && (justCreatedNpc || (prevHip === 90 && touchedBody))) {
+      next.character.hipSize = estimateHipSizeCm(next.character)
+    }
+    if (charRest.breastSize === undefined && (justCreatedNpc || (prevBust === 2 && touchedBody))) {
+      const estBust = estimateBreastSize(next.character)
+      if (estBust !== undefined) next.character.breastSize = estBust
+    }
   }
   if (patch.activity) next.activity = patch.activity
   if (typeof patch.suppressing === 'boolean') next.suppressing = patch.suppressing
