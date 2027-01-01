@@ -4734,13 +4734,13 @@ var DEFAULT_TUNE = {
 };
 var liveTune = { ...DEFAULT_TUNE };
 function computeTeardropWeights(vol, hasPrey, bloatMult) {
-  const totalLin = vol.totalFrac > 2e-3 ? Math.cbrt(vol.totalFrac) : 0;
-  const fluidLin = vol.nonPreyFrac > 2e-3 ? Math.cbrt(vol.nonPreyFrac) : 0;
-  const rawExp = hasPrey ? clamp((totalLin * 0.84 + fluidLin * 0.18) * bloatMult, 0, 1.55) : clamp(totalLin * 0.96 * bloatMult, 0, 1.55);
-  if (rawExp <= 0.42) {
-    return { fullW: rawExp / 0.42, hugeW: 0 };
+  const totalCurve = vol.totalFrac > 3e-3 ? Math.pow(vol.totalFrac, 0.82) : 0;
+  const fluidCurve = vol.nonPreyFrac > 3e-3 ? Math.pow(vol.nonPreyFrac, 0.82) : 0;
+  const rawExp = hasPrey ? clamp((totalCurve * 0.88 + fluidCurve * 0.12) * bloatMult, 0, 1.55) : clamp(totalCurve * bloatMult, 0, 1.55);
+  if (rawExp <= 0.45) {
+    return { fullW: rawExp / 0.45, hugeW: 0 };
   }
-  const u = clamp((rawExp - 0.42) / 0.58, 0, 1.45);
+  const u = clamp((rawExp - 0.45) / 0.55, 0, 1.45);
   return { fullW: clamp(1 - u, 0, 1), hugeW: u };
 }
 function buildRealMidriffMesh(vol, preyPositions, build, predHipRatio, tune = liveTune) {
@@ -4749,7 +4749,7 @@ function buildRealMidriffMesh(vol, preyPositions, build, predHipRatio, tune = li
   const hasPrey = preyPositions.length > 0 && vol.preyProg < 0.96;
   const tightness = hasPrey ? clamp(1 - vol.preyProg * 0.84, 0.14, 1) * clamp(1 - vol.slurryRatio * 0.68, 0.22, 1) : 0;
   const skinPad = tune.skinPad + (1 - tightness) * 0.032;
-  const liqLin = vol.liquidFrac > 2e-3 ? Math.cbrt(vol.liquidFrac) : 0;
+  const liqLin = vol.liquidFrac > 3e-3 ? Math.pow(vol.liquidFrac, 0.82) : 0;
   const buildMorph = build === "average" ? null : asset.morphs[build];
   const hipDelta = asset.morphs.hipsWide;
   const fullDelta = asset.morphs.bellyFull;

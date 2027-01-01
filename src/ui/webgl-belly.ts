@@ -488,16 +488,16 @@ interface BellyMorphWeights {
 }
 
 function computeTeardropWeights(vol: VolumeBreakdown, hasPrey: boolean, bloatMult: number): BellyMorphWeights {
-  const totalLin = vol.totalFrac > 0.002 ? Math.cbrt(vol.totalFrac) : 0
-  const fluidLin = vol.nonPreyFrac > 0.002 ? Math.cbrt(vol.nonPreyFrac) : 0
-  // When solid prey is present, keep base teardrop slightly leaner so prey contours press into the skin cleanly
+  // Use ^0.82 (not cube-root ^0.33, which jumps to 32% expansion at just 3% / 2L of slurry!)
+  const totalCurve = vol.totalFrac > 0.003 ? Math.pow(vol.totalFrac, 0.82) : 0
+  const fluidCurve = vol.nonPreyFrac > 0.003 ? Math.pow(vol.nonPreyFrac, 0.82) : 0
   const rawExp = hasPrey
-    ? clamp((totalLin * 0.84 + fluidLin * 0.18) * bloatMult, 0, 1.55)
-    : clamp(totalLin * 0.96 * bloatMult, 0, 1.55)
-  if (rawExp <= 0.42) {
-    return { fullW: rawExp / 0.42, hugeW: 0 }
+    ? clamp((totalCurve * 0.88 + fluidCurve * 0.12) * bloatMult, 0, 1.55)
+    : clamp(totalCurve * bloatMult, 0, 1.55)
+  if (rawExp <= 0.45) {
+    return { fullW: rawExp / 0.45, hugeW: 0 }
   }
-  const u = clamp((rawExp - 0.42) / 0.58, 0, 1.45)
+  const u = clamp((rawExp - 0.45) / 0.55, 0, 1.45)
   return { fullW: clamp(1 - u, 0, 1), hugeW: u }
 }
 
@@ -517,7 +517,7 @@ function buildRealMidriffMesh(
     : 0
   const skinPad = tune.skinPad + (1 - tightness) * 0.032
 
-  const liqLin = vol.liquidFrac > 0.002 ? Math.cbrt(vol.liquidFrac) : 0
+  const liqLin = vol.liquidFrac > 0.003 ? Math.pow(vol.liquidFrac, 0.82) : 0
 
   // Morph weights on the real MakeHuman mesh
   const buildMorph: Float32Array | null =
