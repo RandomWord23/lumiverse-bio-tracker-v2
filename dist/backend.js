@@ -1212,12 +1212,57 @@ function normalizePatch(raw) {
   }
   return hasAnything ? patch : null;
 }
+function nameJitter(name, salt) {
+  const s = (name ?? "npc").trim().toLowerCase();
+  let h = 2166136261 ^ salt;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295 * 2 - 1;
+}
 function isMaleIdentity(gender, pronouns) {
   const g = (gender ?? "").trim().toLowerCase();
   const p = (pronouns ?? "").trim().toLowerCase();
   if (/^(male|man|boy|guy|masc|trans\s*man|femboy)\b/.test(g)) return true;
   if (/^he(\/|\b)/.test(p)) return true;
   return false;
+}
+function likelyHasPenis(c) {
+  const g = (c.gender ?? "").trim().toLowerCase();
+  const desc = `${g} ${c.build ?? ""} ${c.features ?? ""}`.toLowerCase();
+  if (/\b(futa|futanari|herm|hermaphrodite|shemale|dickgirl|cock|penis|hung|bulge)\b/.test(desc)) return true;
+  if (/^trans\s*man\b/.test(g)) return false;
+  return isMaleIdentity(c.gender, c.pronouns);
+}
+function inferPenisType(c) {
+  const s = `${c.species ?? ""} ${c.features ?? ""}`.toLowerCase();
+  if (/\b(wolf|canine|dog|fox|kitsune|hyena|jackal|werewolf|hellhound|hound)\b/.test(s)) return "canine";
+  if (/\b(horse|equine|centaur|stallion|pony|unicorn|pegasus|minotaur)\b/.test(s)) return "equine";
+  if (/\b(cat|feline|lion|tiger|panther|lynx|neko|cheetah|leopard|cougar)\b/.test(s)) return "feline";
+  if (/\b(dragon|draconic|wyvern|drake|kobold|lizard|reptile|serpent|naga|snake|lamia|argonian)\b/.test(s)) return "draconic";
+  if (/\b(demon|incubus|succubus|devil|fiend|imp|tiefling|oni)\b/.test(s)) return "demonic";
+  if (/\b(tentacle|octopus|squid|kraken|slime|plant|alraune|vine)\b/.test(s)) return "tentacle";
+  return "human";
+}
+function estimatePenisMetrics(c) {
+  const h = clamp(c.heightCm || 175, 40, 500);
+  const desc = `${c.build ?? ""} ${c.features ?? ""}`.toLowerCase();
+  const pType = c.penisType ?? inferPenisType(c);
+  const hScale = clamp(h / 175, 0.55, 2.8);
+  const speciesMult = pType === "equine" ? 1.38 : pType === "draconic" || pType === "demonic" ? 1.24 : pType === "canine" ? 1.12 : 1;
+  let descMult = 1;
+  if (/\b(hyper|enormous|massive|gigantic|monstrous|colossal)\b/.test(desc)) descMult = 1.65;
+  else if (/\b(hung|well-endowed|endowed|big cock|large cock|huge|thick|horse-hung|heavy balls)\b/.test(desc)) descMult = 1.32;
+  else if (/\b(small|tiny|petite|slender|femboy|twink)\b/.test(desc)) descMult = 0.82;
+  const jitter = 1 + nameJitter(c.name, 137) * 0.14;
+  const lengthCm = Number(clamp(15 * hScale * speciesMult * descMult * jitter, 5, 95).toFixed(1));
+  const girthRatio = pType === "equine" || pType === "draconic" ? 0.82 : 0.77;
+  const girthJitter = 1 + nameJitter(c.name, 251) * 0.08;
+  const girthCm = Number(clamp(lengthCm * girthRatio * girthJitter, 4, 58).toFixed(1));
+  const rawBalls = 2.4 * Math.pow(hScale, 0.85) * (speciesMult * 0.95) * descMult * (1 + nameJitter(c.name, 389) * 0.18);
+  const ballsSize = Math.round(clamp(rawBalls, 1, 16));
+  return { lengthCm, girthCm, ballsSize };
 }
 function estimateHipSizeCm(c) {
   const h = clamp(c.heightCm || 165, 40, 500);
@@ -1232,7 +1277,8 @@ function estimateHipSizeCm(c) {
   } else if (/\b(slim|slender|petite|lean|thin|lanky|waif|narrow|lithe|athletic)\b/.test(desc)) {
     baseRatio *= 0.94;
   }
-  return Math.round(clamp(h * baseRatio * bmiScale, 30, 500));
+  const jitter = 1 + nameJitter(c.name, 73) * 0.04;
+  return Math.round(clamp(h * baseRatio * bmiScale * jitter, 30, 500));
 }
 function estimateBreastSize(c) {
   if (isMaleIdentity(c.gender, c.pronouns)) return 0;
@@ -1300,14 +1346,44 @@ function applyPatch(base, patch) {
     }
     const prevHip = next.character.hipSize;
     const prevBust = next.character.breastSize;
+    const prevHasPenis = next.character.hasPenis;
+    const prevPenisLen = next.character.penisLengthCm;
+    const prevPenisGirth = next.character.penisGirthCm;
+    const prevBalls = next.character.ballsSize;
+    const prevPenisType = next.character.penisType;
     next.character = { ...next.character, ...charRest, wornGear };
-    const touchedBody = charRest.heightCm !== void 0 || charRest.weightKg !== void 0 || charRest.build !== void 0 || charRest.features !== void 0 || charRest.gender !== void 0 || charRest.pronouns !== void 0;
+    const passedPenisDetail = charRest.penisLengthCm !== void 0 || charRest.penisGirthCm !== void 0 || charRest.penisType !== void 0 || charRest.ballsSize !== void 0 || charRest.penisState !== void 0 || charRest.penisCut !== void 0;
+    if (charRest.hasPenis === void 0 && passedPenisDetail) {
+      next.character.hasPenis = true;
+    }
+    const touchedBody = charRest.heightCm !== void 0 || charRest.weightKg !== void 0 || charRest.species !== void 0 || charRest.build !== void 0 || charRest.features !== void 0 || charRest.gender !== void 0 || charRest.pronouns !== void 0;
     if (charRest.hipSize === void 0 && (justCreatedNpc || prevHip === 90 && touchedBody)) {
       next.character.hipSize = estimateHipSizeCm(next.character);
     }
     if (charRest.breastSize === void 0 && (justCreatedNpc || prevBust === 2 && touchedBody)) {
       const estBust = estimateBreastSize(next.character);
       if (estBust !== void 0) next.character.breastSize = estBust;
+    }
+    if (charRest.hasPenis === void 0 && (justCreatedNpc || !prevHasPenis && touchedBody)) {
+      if (likelyHasPenis(next.character)) {
+        next.character.hasPenis = true;
+      }
+    }
+    if (next.character.hasPenis) {
+      const newlyEnabledPenis = !prevHasPenis || justCreatedNpc;
+      if (charRest.penisType === void 0 && (newlyEnabledPenis || prevPenisType === "human" && touchedBody)) {
+        next.character.penisType = inferPenisType(next.character);
+      }
+      const est = estimatePenisMetrics(next.character);
+      if (charRest.penisLengthCm === void 0 && (newlyEnabledPenis || prevPenisLen === 15 && touchedBody)) {
+        next.character.penisLengthCm = est.lengthCm;
+      }
+      if (charRest.penisGirthCm === void 0 && (newlyEnabledPenis || prevPenisGirth === 12 && touchedBody)) {
+        next.character.penisGirthCm = est.girthCm;
+      }
+      if (charRest.ballsSize === void 0 && (newlyEnabledPenis || prevBalls === 2 && touchedBody)) {
+        next.character.ballsSize = est.ballsSize;
+      }
     }
   }
   if (patch.activity) next.activity = patch.activity;
@@ -3856,13 +3932,13 @@ var CHARACTER_SCHEMA = {
     breastSize: { type: "number", description: "EU cup scale (0=Flat/Male, 1=A, 2=B, 3=C, 4=D, 6=F, ...)." },
     bustShape: { type: "string", enum: ["auto", "perky", "natural", "heavy", "pendulous"] },
     hipSize: { type: "number", description: "Hip/ass circumference in cm \u2014 set realistically for their height, weight, and build (do not default to 90)." },
-    hasPenis: { type: "boolean" },
+    hasPenis: { type: "boolean", description: "Set true for male/futa characters with a penis & balls." },
     penisType: { type: "string", enum: ["human", "canine", "equine", "feline", "draconic", "demonic", "tentacle"] },
-    penisLengthCm: { type: "number" },
-    penisGirthCm: { type: "number" },
+    penisLengthCm: { type: "number", description: "Penis length in cm \u2014 vary realistically by height/species/build (do not default to 15)." },
+    penisGirthCm: { type: "number", description: "Penis girth circumference in cm \u2014 vary realistically (do not default to 12)." },
     penisState: { type: "string", enum: ["soft", "half-hard", "hard", "engorged"] },
     penisCut: { type: "string", enum: ["uncut", "cut"] },
-    ballsSize: { type: "number", description: "Balls scale (1=Grape, 2=Walnut, 3=Plum, 4=Egg, ...)." },
+    ballsSize: { type: "number", description: "Balls size scale (1=Grape, 2=Walnut, 3=Plum, 4=Egg, 5=Kiwi, 6=Apple, ...) \u2014 vary realistically." },
     growthProfile: { type: "string", enum: ["balanced", "pear", "bust", "all-around"] }
   }
 };

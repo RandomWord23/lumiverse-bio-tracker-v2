@@ -552,7 +552,24 @@ test('NPC structured wornGear and body measurements auto-inherit into swallowed 
   const pia = s3.actors.find((a) => a.character.name === 'Pia')!
   const sera = s3.actors.find((a) => a.character.name === 'Sera')!
   assert.equal(darius.character.breastSize, 0, 'male NPC should default to flat chest, not B-cup')
+  assert.equal(darius.character.hasPenis, true, 'male NPC should auto-enable hasPenis')
+  assert.ok(darius.character.penisLengthCm > 15, 'tall muscular male should have proportional penisLengthCm > 15')
+  assert.ok(darius.character.ballsSize >= 2, 'male NPC should have proportional ballsSize')
   assert.ok(darius.character.hipSize > 105, 'tall heavy male should have proportional hips > 105cm')
   assert.ok(pia.character.hipSize < 82, 'petite 150cm/42kg NPC should have petite hips < 82cm')
-  assert.ok(sera.character.hipSize > 110, 'curvy pear 170cm/80kg NPC should have wide hips > 110cm')
+  assert.ok(sera.character.hipSize > 108, 'curvy pear 170cm/80kg NPC should have wide hips > 108cm')
+
+  // Species & build penis scaling (e.g. hung dragon-kin vs petite femboy)
+  const { state: s4 } = applyPatch(base, {
+    actors: [
+      { actor: 'Ignis', character: { name: 'Ignis', gender: 'Male', species: 'Dragon-kin', heightCm: 215, weightKg: 140, build: 'hung muscular' } },
+      { actor: 'Lumi', character: { name: 'Lumi', gender: 'Femboy', species: 'Human', heightCm: 158, weightKg: 48, build: 'petite slender' } },
+    ],
+  })
+  const ignis = s4.actors.find((a) => a.character.name === 'Ignis')!
+  const lumi = s4.actors.find((a) => a.character.name === 'Lumi')!
+  assert.equal(ignis.character.penisType, 'draconic')
+  assert.ok(ignis.character.penisLengthCm > 24, 'tall hung dragon-kin should scale proportionally')
+  assert.ok(ignis.character.ballsSize > lumi.character.ballsSize, 'dragon-kin balls should exceed petite femboy balls')
+  assert.ok(lumi.character.penisLengthCm < 15, 'petite femboy should scale below 15cm default')
 })

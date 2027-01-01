@@ -655,6 +655,17 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
   return hasAnything ? patch : null
 }
 
+function nameJitter(name: string | undefined, salt: number): number {
+  const s = (name ?? 'npc').trim().toLowerCase()
+  let h = 2166136261 ^ salt
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  // Deterministic value in [-1, +1]
+  return ((h >>> 0) / 0xffffffff) * 2 - 1
+}
+
 function isMaleIdentity(gender?: string, pronouns?: string): boolean {
   const g = (gender ?? '').trim().toLowerCase()
   const p = (pronouns ?? '').trim().toLowerCase()
@@ -663,7 +674,56 @@ function isMaleIdentity(gender?: string, pronouns?: string): boolean {
   return false
 }
 
+function likelyHasPenis(c: { gender?: string; pronouns?: string; build?: string; features?: string }): boolean {
+  const g = (c.gender ?? '').trim().toLowerCase()
+  const desc = `${g} ${c.build ?? ''} ${c.features ?? ''}`.toLowerCase()
+  if (/\b(futa|futanari|herm|hermaphrodite|shemale|dickgirl|cock|penis|hung|bulge)\b/.test(desc)) return true
+  if (/^trans\s*man\b/.test(g)) return false
+  return isMaleIdentity(c.gender, c.pronouns)
+}
+
+function inferPenisType(c: { species?: string; features?: string }): PenisType {
+  const s = `${c.species ?? ''} ${c.features ?? ''}`.toLowerCase()
+  if (/\b(wolf|canine|dog|fox|kitsune|hyena|jackal|werewolf|hellhound|hound)\b/.test(s)) return 'canine'
+  if (/\b(horse|equine|centaur|stallion|pony|unicorn|pegasus|minotaur)\b/.test(s)) return 'equine'
+  if (/\b(cat|feline|lion|tiger|panther|lynx|neko|cheetah|leopard|cougar)\b/.test(s)) return 'feline'
+  if (/\b(dragon|draconic|wyvern|drake|kobold|lizard|reptile|serpent|naga|snake|lamia|argonian)\b/.test(s)) return 'draconic'
+  if (/\b(demon|incubus|succubus|devil|fiend|imp|tiefling|oni)\b/.test(s)) return 'demonic'
+  if (/\b(tentacle|octopus|squid|kraken|slime|plant|alraune|vine)\b/.test(s)) return 'tentacle'
+  return 'human'
+}
+
+function estimatePenisMetrics(c: {
+  name?: string
+  heightCm: number
+  weightKg: number
+  species?: string
+  build?: string
+  features?: string
+  penisType?: PenisType
+}): { lengthCm: number; girthCm: number; ballsSize: number } {
+  const h = clamp(c.heightCm || 175, 40, 500)
+  const desc = `${c.build ?? ''} ${c.features ?? ''}`.toLowerCase()
+  const pType = c.penisType ?? inferPenisType(c)
+  const hScale = clamp(h / 175, 0.55, 2.8)
+  const speciesMult = pType === 'equine' ? 1.38 : pType === 'draconic' || pType === 'demonic' ? 1.24 : pType === 'canine' ? 1.12 : 1.0
+  let descMult = 1.0
+  if (/\b(hyper|enormous|massive|gigantic|monstrous|colossal)\b/.test(desc)) descMult = 1.65
+  else if (/\b(hung|well-endowed|endowed|big cock|large cock|huge|thick|horse-hung|heavy balls)\b/.test(desc)) descMult = 1.32
+  else if (/\b(small|tiny|petite|slender|femboy|twink)\b/.test(desc)) descMult = 0.82
+  const jitter = 1 + nameJitter(c.name, 137) * 0.14
+  const lengthCm = Number(clamp(15 * hScale * speciesMult * descMult * jitter, 5, 95).toFixed(1))
+  const girthRatio = pType === 'equine' || pType === 'draconic' ? 0.82 : 0.77
+  const girthJitter = 1 + nameJitter(c.name, 251) * 0.08
+  const girthCm = Number(clamp(lengthCm * girthRatio * girthJitter, 4, 58).toFixed(1))
+  const rawBalls =
+    2.4 * Math.pow(hScale, 0.85) * (speciesMult * 0.95) * descMult * (1 + nameJitter(c.name, 389) * 0.18)
+  const ballsSize = Math.round(clamp(rawBalls, 1, 16))
+  return { lengthCm, girthCm, ballsSize }
+}
+
 function estimateHipSizeCm(c: {
+  name?: string
   heightCm: number
   weightKg: number
   gender?: string
@@ -683,7 +743,8 @@ function estimateHipSizeCm(c: {
   } else if (/\b(slim|slender|petite|lean|thin|lanky|waif|narrow|lithe|athletic)\b/.test(desc)) {
     baseRatio *= 0.94
   }
-  return Math.round(clamp(h * baseRatio * bmiScale, 30, 500))
+  const jitter = 1 + nameJitter(c.name, 73) * 0.04
+  return Math.round(clamp(h * baseRatio * bmiScale * jitter, 30, 500))
 }
 
 function estimateBreastSize(c: {
@@ -772,12 +833,30 @@ export function applyPatch(
     }
     const prevHip = next.character.hipSize
     const prevBust = next.character.breastSize
+    const prevHasPenis = next.character.hasPenis
+    const prevPenisLen = next.character.penisLengthCm
+    const prevPenisGirth = next.character.penisGirthCm
+    const prevBalls = next.character.ballsSize
+    const prevPenisType = next.character.penisType
     next.character = { ...next.character, ...charRest, wornGear }
 
-    // Auto-derive realistic hipSize & breastSize on new/default-stub characters when LLM omits them
+    // Auto-enable hasPenis if LLM explicitly passed any penis/balls field (unless hasPenis was explicitly false)
+    const passedPenisDetail =
+      charRest.penisLengthCm !== undefined ||
+      charRest.penisGirthCm !== undefined ||
+      charRest.penisType !== undefined ||
+      charRest.ballsSize !== undefined ||
+      charRest.penisState !== undefined ||
+      charRest.penisCut !== undefined
+    if (charRest.hasPenis === undefined && passedPenisDetail) {
+      next.character.hasPenis = true
+    }
+
+    // Auto-derive realistic hipSize, breastSize, penis & balls on new/default-stub characters when LLM omits them
     const touchedBody =
       charRest.heightCm !== undefined ||
       charRest.weightKg !== undefined ||
+      charRest.species !== undefined ||
       charRest.build !== undefined ||
       charRest.features !== undefined ||
       charRest.gender !== undefined ||
@@ -788,6 +867,27 @@ export function applyPatch(
     if (charRest.breastSize === undefined && (justCreatedNpc || (prevBust === 2 && touchedBody))) {
       const estBust = estimateBreastSize(next.character)
       if (estBust !== undefined) next.character.breastSize = estBust
+    }
+    if (charRest.hasPenis === undefined && (justCreatedNpc || (!prevHasPenis && touchedBody))) {
+      if (likelyHasPenis(next.character)) {
+        next.character.hasPenis = true
+      }
+    }
+    if (next.character.hasPenis) {
+      const newlyEnabledPenis = !prevHasPenis || justCreatedNpc
+      if (charRest.penisType === undefined && (newlyEnabledPenis || (prevPenisType === 'human' && touchedBody))) {
+        next.character.penisType = inferPenisType(next.character)
+      }
+      const est = estimatePenisMetrics(next.character)
+      if (charRest.penisLengthCm === undefined && (newlyEnabledPenis || (prevPenisLen === 15 && touchedBody))) {
+        next.character.penisLengthCm = est.lengthCm
+      }
+      if (charRest.penisGirthCm === undefined && (newlyEnabledPenis || (prevPenisGirth === 12 && touchedBody))) {
+        next.character.penisGirthCm = est.girthCm
+      }
+      if (charRest.ballsSize === undefined && (newlyEnabledPenis || (prevBalls === 2 && touchedBody))) {
+        next.character.ballsSize = est.ballsSize
+      }
     }
   }
   if (patch.activity) next.activity = patch.activity
