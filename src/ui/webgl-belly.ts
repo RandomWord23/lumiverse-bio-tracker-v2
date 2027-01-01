@@ -12,15 +12,17 @@ import {
   MIDRIFF_VERT_COUNT,
   type MidriffMorphName,
 } from './midriff-mesh-data.ts'
+import {
+  MANNEQUIN_INDICES_B64,
+  MANNEQUIN_MORPHS,
+  MANNEQUIN_POSES_B64,
+  MANNEQUIN_QUANT,
+  MANNEQUIN_VERT_COUNT,
+  type MannequinMorphName,
+  type MannequinPoseName,
+} from './prey-mannequin-data.ts'
 
 type V3 = [number, number, number]
-
-interface CapsulePart {
-  a: V3
-  b: V3
-  ra: number
-  rb: number
-}
 
 interface PreyBodyProfile {
   breastSize: number
@@ -58,11 +60,11 @@ function decodeBase64Bytes(b64: string): Uint8Array {
   return out
 }
 
-function decodeInt16Floats(b64: string): Float32Array {
+function decodeInt16Floats(b64: string, quant = MIDRIFF_QUANT): Float32Array {
   const bytes = decodeBase64Bytes(b64)
   const view = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1)
   const out = new Float32Array(view.length)
-  const inv = 1 / MIDRIFF_QUANT
+  const inv = 1 / quant
   for (let i = 0; i < view.length; i++) out[i] = view[i] * inv
   return out
 }
@@ -70,6 +72,47 @@ function decodeInt16Floats(b64: string): Float32Array {
 function decodeUint16(b64: string): Uint16Array {
   const bytes = decodeBase64Bytes(b64)
   return new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1)
+}
+
+interface DecodedMannequinAsset {
+  indices: Uint16Array
+  neighbors: number[][]
+  poses: Partial<Record<MannequinPoseName, Float32Array>>
+  morphBytes: Partial<Record<string, Uint8Array>>
+}
+
+let cachedMannequinAsset: DecodedMannequinAsset | null = null
+
+function getMannequinAsset(): DecodedMannequinAsset {
+  if (cachedMannequinAsset) return cachedMannequinAsset
+  const indices = decodeUint16(MANNEQUIN_INDICES_B64)
+  const adjSets: Set<number>[] = Array.from({ length: MANNEQUIN_VERT_COUNT }, () => new Set<number>())
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i]
+    const b = indices[i + 1]
+    const c = indices[i + 2]
+    adjSets[a].add(b)
+    adjSets[a].add(c)
+    adjSets[b].add(a)
+    adjSets[b].add(c)
+    adjSets[c].add(a)
+    adjSets[c].add(b)
+  }
+  cachedMannequinAsset = {
+    indices,
+    neighbors: adjSets.map((s) => Array.from(s)),
+    poses: {},
+    morphBytes: {},
+  }
+  return cachedMannequinAsset
+}
+
+function resolveMannequinPose(posture: PreyPosture | undefined): MannequinPoseName {
+  if (posture === 'inverted') return 'inverted'
+  if (posture === 'folded') return 'folded'
+  if (posture === 'crouched' || posture === 'upright') return 'crouched'
+  if (posture === 'sprawled') return 'sprawled'
+  return 'curled'
 }
 
 interface DecodedMidriffAsset {
@@ -151,23 +194,6 @@ function buildPreyBodyProfile(item: OrganItem): PreyBodyProfile {
   }
 }
 
-/** Signed distance from point p to a tapered 3D capsule segment (a..b with radii ra..rb). */
-function distCapsule(p: V3, c: CapsulePart): number {
-  const pax = p[0] - c.a[0]
-  const pay = p[1] - c.a[1]
-  const paz = p[2] - c.a[2]
-  const bax = c.b[0] - c.a[0]
-  const bay = c.b[1] - c.a[1]
-  const baz = c.b[2] - c.a[2]
-  const denom = bax * bax + bay * bay + baz * baz
-  const h = denom > 1e-6 ? clamp((pax * bax + pay * bay + paz * baz) / denom, 0, 1) : 0
-  const dx = pax - bax * h
-  const dy = pay - bay * h
-  const dz = paz - baz * h
-  const r = c.ra + (c.rb - c.ra) * h
-  return Math.hypot(dx, dy, dz) - r
-}
-
 function smin(a: number, b: number, k: number): number {
   const h = clamp(0.5 + (0.5 * (b - a)) / k, 0, 1)
   return b * (1 - h) + a * h - k * h * (1 - h)
@@ -178,297 +204,239 @@ function smax(a: number, b: number, k: number): number {
 }
 
 /**
- * Builds a clean, bilaterally symmetrical, anatomically sculpted 3D human mannequin.
- * Strictly aligned vertically (head North +Y or South -Y) and facing forward (+Z) or backward (-Z).
+ * Evaluates our real CC0 MakeHuman / MPFB2 posed 3D human mannequin with live anatomical
+ * body morphs (`bust`, `hips`, `plush`, `masculine`), smooth normals, and crevice AO.
  */
-function buildPosedMannequin(
+function buildRealMannequinMesh(
   posture: PreyPosture | undefined,
   scale: number,
   offset: V3,
   profile: PreyBodyProfile,
-): CapsulePart[] {
-  const p = posture ?? 'curled'
-  const parts: CapsulePart[] = []
-  const hm = profile.hipMult
-  const pm = profile.plushMult
-  const waistR = 0.112 * pm
-  const chestR = 0.142 * pm
-  const pelvR = 0.142 * clamp(0.6 + hm * 0.4, 0.85, 1.35) * pm
-  const buttR = 0.115 * hm * clamp(0.75 + pm * 0.25, 0.88, 1.25)
-  const buttX = 0.105 * clamp(0.65 + hm * 0.35, 0.88, 1.35)
-  const thighR = 0.108 * clamp(0.55 + hm * 0.45, 0.85, 1.38) * pm
-  const armR = 0.064 * pm
-
-  const add = (a: V3, b: V3, ra: number, rb = ra) => {
-    parts.push({
-      a: [a[0] * scale + offset[0], a[1] * scale + offset[1], a[2] * scale + offset[2]],
-      b: [b[0] * scale + offset[0], b[1] * scale + offset[1], b[2] * scale + offset[2]],
-      ra: ra * scale,
-      rb: rb * scale,
-    })
-  }
-  const addMirror = (a: V3, b: V3, ra: number, rb = ra) => {
-    add([-a[0], a[1], a[2]], [-b[0], b[1], b[2]], ra, rb)
-    add([a[0], a[1], a[2]], [b[0], b[1], b[2]], ra, rb)
+): MeshData {
+  const asset = getMannequinAsset()
+  const poseName = resolveMannequinPose(posture)
+  let basePos = asset.poses[poseName]
+  if (!basePos) {
+    basePos = decodeInt16Floats(MANNEQUIN_POSES_B64[poseName], MANNEQUIN_QUANT)
+    asset.poses[poseName] = basePos
   }
 
-  const addBust = (chestCenter: V3, faceSignZ: 1 | -1, upSignY: 1 | -1) => {
-    if (profile.breastSize <= 0.35) return
-    const bs = profile.breastSize
-    const bRad = clamp(0.044 + Math.pow(bs, 0.64) * 0.032, 0.046, 0.175)
-    const shape =
-      profile.bustShape === 'auto'
-        ? bs >= 9
-          ? 'pendulous'
-          : bs >= 6
-            ? 'heavy'
-            : bs >= 3
-              ? 'natural'
-              : 'perky'
-        : profile.bustShape
-    const droop =
-      shape === 'perky' ? 0.012 : shape === 'natural' ? -0.018 : shape === 'heavy' ? -0.042 : -0.068
-    const bx = clamp(0.078 + bRad * 0.36, 0.085, 0.16)
-    const baseY = chestCenter[1] + upSignY * 0.015
-    const tipY = baseY + upSignY * (droop - bRad * 0.18)
-    const baseZ = chestCenter[2] + faceSignZ * (chestR * 0.72)
-    const tipZ = baseZ + faceSignZ * (bRad * (shape === 'perky' ? 0.95 : 0.82))
-    addMirror([bx * 0.9, baseY, baseZ], [bx, tipY, tipZ], bRad * 0.82, bRad)
-  }
+  const vCount = MANNEQUIN_VERT_COUNT
+  const localPos = new Float32Array(basePos)
 
-  const addGroin = (pelvisCenter: V3, faceSignZ: 1 | -1, upSignY: 1 | -1) => {
-    if (!profile.hasPenis) return
-    const ballR = clamp(0.024 + Math.pow(profile.ballsSize, 0.58) * 0.016, 0.026, 0.115)
-    const shaftLen = clamp((profile.penisLengthCm / 165) * 0.72, 0.05, 0.28)
-    const shaftR = clamp(0.022 + shaftLen * 0.12, 0.022, 0.058)
-    const baseZ = pelvisCenter[2] + faceSignZ * (pelvR * 0.78)
-    addMirror(
-      [ballR * 0.58, pelvisCenter[1] - upSignY * (0.045 + ballR * 0.35), baseZ + faceSignZ * (ballR * 0.4)],
-      [ballR * 0.62, pelvisCenter[1] - upSignY * (0.055 + ballR * 0.45), baseZ + faceSignZ * (ballR * 0.55)],
-      ballR * 0.92,
-      ballR,
-    )
-    add(
-      [0, pelvisCenter[1] - upSignY * 0.01, baseZ + faceSignZ * 0.02],
-      [0, pelvisCenter[1] + upSignY * (shaftLen * 0.72), baseZ + faceSignZ * (shaftLen * 0.65)],
-      shaftR,
-      shaftR * 0.9,
-    )
-  }
+  // Map real character measurements -> MakeHuman morph weights
+  const bs = profile.breastSize
+  const isFlatMale = profile.hasPenis && bs <= 0.6
+  const mascWeight = isFlatMale
+    ? clamp(1.0 - bs * 0.6, 0.35, 1.0)
+    : bs <= 0.25
+      ? 0.45
+      : 0.0
+  const bustWeight = mascWeight > 0.6 ? 0.0 : clamp((bs - 2.2) / 5.2, -0.35, 1.55)
+  const hipsWeight = clamp((profile.hipMult - 1.0) * 2.3, -0.45, 1.45)
+  const plushWeight = clamp((profile.plushMult - 1.0) * 3.6, -0.48, 1.35)
 
-  if (p === 'inverted') {
-    const headTop: V3 = [0, -0.32, 0.11]
-    const chin: V3 = [0, -0.22, 0.17]
-    const neck: V3 = [0, -0.20, -0.02]
-    const chest: V3 = [0, -0.08, -0.09]
-    const waist: V3 = [0, 0.12, -0.11]
-    const pelvis: V3 = [0, 0.30, -0.02]
+  const weights: [MannequinMorphName, number][] = [
+    ['masculine', mascWeight],
+    ['bust', bustWeight],
+    ['hips', hipsWeight],
+    ['plush', plushWeight],
+  ]
 
-    add(headTop, [0, -0.30, 0.06], 0.135, 0.13)
-    add(headTop, chin, 0.10, 0.075)
-    add(neck, chest, 0.065, chestR * 0.95)
-    add(chest, waist, chestR, waistR)
-    add(waist, pelvis, waistR, pelvR)
-    addMirror([buttX, 0.33, -0.04], [buttX * 0.95, 0.35, -0.01], buttR)
-    addMirror([0.15 * pm, -0.11, -0.05], [0.15 * pm, -0.11, -0.05], 0.082 * pm)
-    addBust(chest, 1, -1)
-    addGroin(pelvis, 1, -1)
-
-    const hip: V3 = [buttX, 0.29, 0.04]
-    const knee: V3 = [0.15, -0.03, 0.34]
-    const ankle: V3 = [0.10, 0.26, 0.19]
-    const toe: V3 = [0.10, 0.33, 0.27]
-    addMirror(hip, knee, thighR, 0.082 * pm)
-    addMirror(knee, ankle, 0.078 * pm, 0.052)
-    addMirror(ankle, toe, 0.052, 0.042)
-
-    const sh: V3 = [0.16 * pm, -0.11, -0.02]
-    const el: V3 = [0.22 * pm, 0.06, 0.13]
-    const hand: V3 = [0.12, 0.01, 0.29]
-    addMirror(sh, el, armR, 0.052 * pm)
-    addMirror(el, hand, 0.052 * pm, 0.044)
-    return parts
-  }
-
-  if (p === 'folded') {
-    const headTop: V3 = [0, 0.32, 0.02]
-    const chin: V3 = [0, 0.24, 0.09]
-    const neck: V3 = [0, 0.22, -0.06]
-    const chest: V3 = [0, 0.09, -0.11]
-    const waist: V3 = [0, -0.12, -0.12]
-    const pelvis: V3 = [0, -0.31, -0.01]
-
-    add(headTop, [0, 0.30, -0.02], 0.135, 0.13)
-    add(headTop, chin, 0.10, 0.075)
-    add(neck, chest, 0.065, chestR * 0.95)
-    add(chest, waist, chestR, waistR)
-    add(waist, pelvis, waistR, pelvR)
-    addMirror([buttX * 1.1, -0.34, 0.05], [buttX * 1.1, -0.34, 0.05], buttR * 1.08)
-    addMirror([0.15 * pm, 0.11, -0.08], [0.15 * pm, 0.11, -0.08], 0.082 * pm)
-    addBust(chest, 1, 1)
-    addGroin(pelvis, 1, 1)
-
-    const hip: V3 = [buttX * 1.05, -0.30, 0.07]
-    const knee: V3 = [0.14, 0.01, 0.19]
-    const ankle: V3 = [0.13, 0.31, 0.29]
-    const toe: V3 = [0.12, 0.37, 0.19]
-    addMirror(hip, knee, thighR, 0.082 * pm)
-    addMirror(knee, ankle, 0.078 * pm, 0.052)
-    addMirror(ankle, toe, 0.052, 0.042)
-
-    const sh: V3 = [0.16 * pm, 0.10, -0.06]
-    const el: V3 = [0.22 * pm, -0.02, 0.11]
-    const hand: V3 = [0.14, 0.12, 0.25]
-    addMirror(sh, el, armR, 0.052 * pm)
-    addMirror(el, hand, 0.052 * pm, 0.044)
-    return parts
-  }
-
-  if (p === 'crouched' || p === 'upright') {
-    const headTop: V3 = [0, 0.36, 0.08]
-    const chin: V3 = [0, 0.28, 0.14]
-    const neck: V3 = [0, 0.23, -0.01]
-    const chest: V3 = [0, 0.09, -0.06]
-    const waist: V3 = [0, -0.11, -0.08]
-    const pelvis: V3 = [0, -0.29, -0.04]
-
-    add(headTop, [0, 0.34, 0.04], 0.135, 0.13)
-    add(headTop, chin, 0.10, 0.075)
-    add(neck, chest, 0.065, chestR * 0.95)
-    add(chest, waist, chestR, waistR)
-    add(waist, pelvis, waistR, pelvR)
-    addMirror([buttX, -0.32, -0.07], [buttX, -0.32, -0.07], buttR)
-    addMirror([0.15 * pm, 0.12, -0.04], [0.15 * pm, 0.12, -0.04], 0.082 * pm)
-    addBust(chest, 1, 1)
-    addGroin(pelvis, 1, 1)
-
-    const hip: V3 = [buttX * 1.05, -0.27, 0.02]
-    const knee: V3 = [0.23, -0.03, 0.32]
-    const ankle: V3 = [0.14, -0.35, 0.13]
-    const toe: V3 = [0.16, -0.37, 0.24]
-    addMirror(hip, knee, thighR, 0.082 * pm)
-    addMirror(knee, ankle, 0.078 * pm, 0.052)
-    addMirror(ankle, toe, 0.052, 0.042)
-
-    const sh: V3 = [0.17 * pm, 0.12, -0.02]
-    const el: V3 = [0.24 * pm, 0.07, 0.15]
-    const hand: V3 = [0.13, 0.18, 0.31]
-    addMirror(sh, el, armR, 0.052 * pm)
-    addMirror(el, hand, 0.052 * pm, 0.048)
-    return parts
-  }
-
-  if (p === 'sprawled') {
-    const headTop: V3 = [0, 0.35, 0.09]
-    const faceIn: V3 = [0, 0.28, 0.01]
-    const neck: V3 = [0, 0.23, 0.08]
-    const chest: V3 = [0, 0.10, 0.18]
-    const waist: V3 = [0, -0.09, 0.15]
-    const pelvis: V3 = [0, -0.26, 0.19]
-
-    add(headTop, [0, 0.32, 0.12], 0.135, 0.13)
-    add(headTop, faceIn, 0.095, 0.075)
-    add(neck, chest, 0.065, chestR * 0.95)
-    add(chest, waist, chestR, waistR)
-    add(waist, pelvis, waistR, pelvR)
-    addMirror([0.16 * pm, 0.13, 0.18], [0.14 * pm, 0.06, 0.20], 0.088 * pm)
-    addMirror([buttX * 1.12, -0.29, 0.26], [buttX * 1.05, -0.25, 0.25], buttR * 1.12)
-    addBust(chest, -1, 1)
-    addGroin(pelvis, -1, 1)
-
-    const hip: V3 = [buttX * 1.05, -0.27, 0.13]
-    const knee: V3 = [0.20, -0.10, -0.07]
-    const ankle: V3 = [0.15, -0.36, 0.05]
-    const toe: V3 = [0.15, -0.40, -0.05]
-    addMirror(hip, knee, thighR, 0.08 * pm)
-    addMirror(knee, ankle, 0.075 * pm, 0.052)
-    addMirror(ankle, toe, 0.05, 0.042)
-
-    const sh: V3 = [0.17 * pm, 0.13, 0.14]
-    const el: V3 = [0.23 * pm, -0.01, 0.04]
-    const hand: V3 = [0.16, 0.18, -0.05]
-    addMirror(sh, el, armR, 0.052 * pm)
-    addMirror(el, hand, 0.052 * pm, 0.044)
-    return parts
-  }
-
-  // Default: CURLED / FETAL — Head North (+Y), facing Forward (+Z)
-  const headTop: V3 = [0, 0.32, 0.11]
-  const chin: V3 = [0, 0.22, 0.17]
-  const neck: V3 = [0, 0.20, -0.02]
-  const chest: V3 = [0, 0.08, -0.09]
-  const waist: V3 = [0, -0.12, -0.11]
-  const pelvis: V3 = [0, -0.30, -0.02]
-
-  add(headTop, [0, 0.30, 0.06], 0.135, 0.13)
-  add(headTop, chin, 0.10, 0.075)
-  add(neck, chest, 0.065, chestR * 0.95)
-  add(chest, waist, chestR, waistR)
-  add(waist, pelvis, waistR, pelvR)
-  addMirror([buttX, -0.33, -0.04], [buttX * 0.95, -0.35, -0.01], buttR)
-  addMirror([0.15 * pm, 0.11, -0.05], [0.15 * pm, 0.11, -0.05], 0.082 * pm)
-  addBust(chest, 1, 1)
-  addGroin(pelvis, 1, 1)
-
-  const hip: V3 = [buttX, -0.29, 0.04]
-  const knee: V3 = [0.15, 0.03, 0.34]
-  const ankle: V3 = [0.10, -0.26, 0.19]
-  const toe: V3 = [0.10, -0.33, 0.27]
-  addMirror(hip, knee, thighR, 0.082 * pm)
-  addMirror(knee, ankle, 0.078 * pm, 0.052)
-  addMirror(ankle, toe, 0.052, 0.042)
-
-  const sh: V3 = [0.16 * pm, 0.11, -0.02]
-  const el: V3 = [0.22 * pm, -0.06, 0.13]
-  const hand: V3 = [0.12, -0.01, 0.29]
-  addMirror(sh, el, armR, 0.052 * pm)
-  addMirror(el, hand, 0.052 * pm, 0.044)
-  return parts
-}
-
-function evalMannequinDist(p: V3, parts: CapsulePart[], k = 0.046): number {
-  let d = 10.0
-  for (let i = 0; i < parts.length; i++) {
-    const dc = distCapsule(p, parts[i])
-    d = i === 0 ? dc : smin(d, dc, k)
-  }
-  return d
-}
-
-function evalMannequinGrad(p: V3, parts: CapsulePart[], k = 0.046): V3 {
-  const e = 0.009
-  const dx = evalMannequinDist([p[0] + e, p[1], p[2]], parts, k) - evalMannequinDist([p[0] - e, p[1], p[2]], parts, k)
-  const dy = evalMannequinDist([p[0], p[1] + e, p[2]], parts, k) - evalMannequinDist([p[0], p[1] - e, p[2]], parts, k)
-  const dz = evalMannequinDist([p[0], p[1], p[2] + e], parts, k) - evalMannequinDist([p[0], p[1], p[2] - e], parts, k)
-  return vNorm([dx, dy, dz])
-}
-
-/** High-precision raycast inward along `dir` from `origin` to find exact outer surface of mannequin SDF. */
-function findMannequinHitRadius(origin: V3, dir: V3, parts: CapsulePart[], skinPad: number, blendK: number): number {
-  const steps = 40
-  const rMax = 1.45
-  let rOutside = rMax
-  let rInside = -1
-  for (let s = steps; s >= 1; s--) {
-    const r = (s / steps) * rMax
-    const pt: V3 = [origin[0] + dir[0] * r, origin[1] + dir[1] * r, origin[2] + dir[2] * r]
-    if (evalMannequinDist(pt, parts, blendK) <= skinPad) {
-      rInside = r
-      break
+  const poseMorphs = MANNEQUIN_MORPHS[poseName]
+  for (const [mName, w] of weights) {
+    if (Math.abs(w) < 0.015) continue
+    const spec = poseMorphs[mName]
+    const cacheKey = `${poseName}:${mName}`
+    let bytes = asset.morphBytes[cacheKey]
+    if (!bytes) {
+      bytes = decodeBase64Bytes(spec.b64)
+      asset.morphBytes[cacheKey] = bytes
     }
-    rOutside = r
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const k = (spec.scale / 127) * w
+    for (let off = 0; off + 5 <= bytes.byteLength; off += 5) {
+      const vi = dv.getUint16(off, true) * 3
+      localPos[vi] += dv.getInt8(off + 2) * k
+      localPos[vi + 1] += dv.getInt8(off + 3) * k
+      localPos[vi + 2] += dv.getInt8(off + 4) * k
+    }
   }
-  if (rInside < 0) return 0
-  for (let k = 0; k < 6; k++) {
-    const mid = (rInside + rOutside) * 0.5
-    const pt: V3 = [origin[0] + dir[0] * mid, origin[1] + dir[1] * mid, origin[2] + dir[2] * mid]
-    if (evalMannequinDist(pt, parts, blendK) <= skinPad) {
-      rInside = mid
+
+  // Transform into world cavity space
+  const positions = new Float32Array(vCount * 3)
+  const verts: V3[] = new Array(vCount)
+  for (let i = 0; i < vCount; i++) {
+    const i3 = i * 3
+    const px = localPos[i3] * scale + offset[0]
+    const py = localPos[i3 + 1] * scale + offset[1]
+    const pz = localPos[i3 + 2] * scale + offset[2]
+    positions[i3] = px
+    positions[i3 + 1] = py
+    positions[i3 + 2] = pz
+    verts[i] = [px, py, pz]
+  }
+
+  // Compute smooth vertex normals + subtle crevice AO
+  const normals = new Float32Array(vCount * 3)
+  const ao = new Float32Array(vCount)
+  const stretch = new Float32Array(vCount)
+  const edgeFade = new Float32Array(vCount)
+  edgeFade.fill(1.0)
+
+  const indices = asset.indices
+  for (let i = 0; i < indices.length; i += 3) {
+    const ia = indices[i]
+    const ib = indices[i + 1]
+    const ic = indices[i + 2]
+    const ab = vSub(verts[ib], verts[ia])
+    const ac = vSub(verts[ic], verts[ia])
+    const fn = vCross(ab, ac)
+    for (const k of [ia, ib, ic]) {
+      normals[k * 3] += fn[0]
+      normals[k * 3 + 1] += fn[1]
+      normals[k * 3 + 2] += fn[2]
+    }
+  }
+
+  for (let i = 0; i < vCount; i++) {
+    const n = vNorm([normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]])
+    normals[i * 3] = n[0]
+    normals[i * 3 + 1] = n[1]
+    normals[i * 3 + 2] = n[2]
+
+    const nbrs = asset.neighbors[i]
+    if (nbrs.length > 0) {
+      let ax = 0, ay = 0, az = 0
+      for (let k = 0; k < nbrs.length; k++) {
+        const nv = verts[nbrs[k]]
+        ax += nv[0]
+        ay += nv[1]
+        az += nv[2]
+      }
+      const invN = 1 / nbrs.length
+      const lap: V3 = [ax * invN - verts[i][0], ay * invN - verts[i][1], az * invN - verts[i][2]]
+      const concavity = Math.max(0, vDot(lap, n))
+      ao[i] = clamp(1.0 - concavity * 42.0, 0.56, 1.0)
     } else {
-      rOutside = mid
+      ao[i] = 1.0
     }
   }
-  return rOutside
+
+  return { positions, normals, ao, stretch, edgeFade, indices }
+}
+
+interface SphericalPreyEnvelope {
+  origin: V3
+  nu: number
+  nv: number
+  rMap: Float32Array
+}
+
+/**
+ * Builds a silky-smooth spherical max-radius map directly from ALL active posed MakeHuman
+ * mannequin vertices (supports 1–3 prey at once, <1ms on mobile!). Bridges narrow gaps like
+ * between fingers while preserving unmistakable head, knee, bust, foot, and twin-buttock bulges.
+ */
+function buildPreyEnvelope(preyPositionArrays: Float32Array[], skinPad: number): SphericalPreyEnvelope | null {
+  if (preyPositionArrays.length === 0) return null
+
+  let minX = 1e9, maxX = -1e9
+  let minY = 1e9, maxY = -1e9
+  let minZ = 1e9, maxZ = -1e9
+  for (const arr of preyPositionArrays) {
+    for (let i = 0; i < arr.length; i += 3) {
+      const x = arr[i], y = arr[i + 1], z = arr[i + 2]
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+      if (z < minZ) minZ = z
+      if (z > maxZ) maxZ = z
+    }
+  }
+  const origin: V3 = [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5]
+
+  const nu = 48
+  const nv = 32
+  let rMap = new Float32Array(nu * nv)
+  const twoPi = Math.PI * 2
+
+  for (const arr of preyPositionArrays) {
+    for (let i = 0; i < arr.length; i += 3) {
+      const rx = arr[i] - origin[0]
+      const ry = arr[i + 1] - origin[1]
+      const rz = arr[i + 2] - origin[2]
+      const r = Math.hypot(rx, ry, rz)
+      if (r < 1e-4) continue
+      const uF = ((Math.atan2(rx, rz) / twoPi) + 1) % 1
+      const vF = Math.acos(clamp(ry / r, -1, 1)) / Math.PI
+      const iu = Math.round(uF * nu) % nu
+      const iv = clamp(Math.round(vF * (nv - 1)), 0, nv - 1)
+      const rPadded = r + skinPad
+
+      // Splat 3x3 angular footprint so no gaps appear between vertices
+      for (let dv = -1; dv <= 1; dv++) {
+        const jv = clamp(iv + dv, 0, nv - 1)
+        for (let du = -1; du <= 1; du++) {
+          const ju = (iu + du + nu) % nu
+          const falloff = du === 0 && dv === 0 ? 1.0 : du === 0 || dv === 0 ? 0.99 : 0.975
+          const idx = jv * nu + ju
+          const val = rPadded * falloff
+          if (val > rMap[idx]) rMap[idx] = val
+        }
+      }
+    }
+  }
+
+  // Smooth the spherical envelope (3 passes) so stretched skin drapes organically over limbs
+  let tmp = new Float32Array(nu * nv)
+  for (let pass = 0; pass < 3; pass++) {
+    for (let iv = 0; iv < nv; iv++) {
+      for (let iu = 0; iu < nu; iu++) {
+        let sum = 0
+        let wSum = 0
+        for (let dv = -1; dv <= 1; dv++) {
+          const jv = clamp(iv + dv, 0, nv - 1)
+          for (let du = -1; du <= 1; du++) {
+            const ju = (iu + du + nu) % nu
+            const val = rMap[jv * nu + ju]
+            if (pass === 0 && val <= 0) continue
+            const w = du === 0 && dv === 0 ? 2.0 : du === 0 || dv === 0 ? 1.0 : 0.65
+            sum += val * w
+            wSum += w
+          }
+        }
+        const cur = rMap[iv * nu + iu]
+        tmp[iv * nu + iu] = wSum > 0 ? Math.max(cur * 0.94, sum / wSum) : cur
+      }
+    }
+    const swap = rMap
+    rMap = tmp
+    tmp = swap
+  }
+
+  return { origin, nu, nv, rMap }
+}
+
+function samplePreyEnvelope(env: SphericalPreyEnvelope, dir: V3): number {
+  const uF = ((Math.atan2(dir[0], dir[2]) / (Math.PI * 2)) + 1) % 1
+  const vF = Math.acos(clamp(dir[1], -1, 1)) / Math.PI
+  const gx = uF * env.nu
+  const gy = vF * (env.nv - 1)
+  const x0 = Math.floor(gx) % env.nu
+  const x1 = (x0 + 1) % env.nu
+  const y0 = clamp(Math.floor(gy), 0, env.nv - 1)
+  const y1 = clamp(y0 + 1, 0, env.nv - 1)
+  const fx = gx - Math.floor(gx)
+  const fy = gy - Math.floor(gy)
+  const r00 = env.rMap[y0 * env.nu + x0]
+  const r10 = env.rMap[y0 * env.nu + x1]
+  const r01 = env.rMap[y1 * env.nu + x0]
+  const r11 = env.rMap[y1 * env.nu + x1]
+  const r0 = r00 + (r10 - r00) * fx
+  const r1 = r01 + (r11 - r01) * fx
+  return r0 + (r1 - r0) * fy
 }
 
 interface MeshData {
@@ -498,18 +466,18 @@ interface VolumeBreakdown {
  */
 function buildRealMidriffMesh(
   vol: VolumeBreakdown,
-  parts: CapsulePart[],
+  preyPositions: Float32Array[],
   build: Exclude<BellyBuild, 'auto'>,
   predHipRatio: number,
 ): MeshData {
   const asset = getMidriffAsset()
   const vCount = MIDRIFF_VERT_COUNT
 
-  const hasPrey = parts.length > 0 && vol.preyProg < 0.96
+  const hasPrey = preyPositions.length > 0 && vol.preyProg < 0.96
   const tightness = hasPrey
     ? clamp(1 - vol.preyProg * 0.84, 0.14, 1) * clamp(1 - vol.slurryRatio * 0.68, 0.22, 1)
     : 0
-  const skinPad = 0.048 + (1 - tightness) * 0.032
+  const skinPad = 0.044 + (1 - tightness) * 0.032
 
   const fluidLin = vol.nonPreyFrac > 0.002 ? Math.cbrt(vol.nonPreyFrac) : 0
   const liqLin = vol.liquidFrac > 0.002 ? Math.cbrt(vol.liquidFrac) : 0
@@ -527,22 +495,9 @@ function buildRealMidriffMesh(
     ? clamp(0.65 + totalLin * 0.95 + fluidLin * 0.35, 0.55, 1.90)
     : clamp(totalLin * 1.35, 0, 1.95)
 
-  // Measure mannequin center if prey is present
-  let mOrigin: V3 = [0, -0.05, 0.22]
-  if (hasPrey) {
-    let minX = 1e9, maxX = -1e9
-    let minY = 1e9, maxY = -1e9
-    let minZ = 1e9, maxZ = -1e9
-    for (const c of parts) {
-      minX = Math.min(minX, c.a[0] - c.ra, c.b[0] - c.rb)
-      maxX = Math.max(maxX, c.a[0] + c.ra, c.b[0] + c.rb)
-      minY = Math.min(minY, c.a[1] - c.ra, c.b[1] - c.rb)
-      maxY = Math.max(maxY, c.a[1] + c.ra, c.b[1] + c.rb)
-      minZ = Math.min(minZ, c.a[2] - c.ra, c.b[2] - c.rb)
-      maxZ = Math.max(maxZ, c.a[2] + c.ra, c.b[2] + c.rb)
-    }
-    mOrigin = [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5]
-  }
+  // Build silky-smooth spherical contour envelope directly from real posed MakeHuman mannequin vertices
+  const preyEnv = hasPrey ? buildPreyEnvelope(preyPositions, skinPad) : null
+  const mOrigin: V3 = preyEnv ? preyEnv.origin : [0, -0.05, 0.22]
 
   const verts: V3[] = new Array(vCount)
   const baseFlatZ = new Float32Array(vCount)
@@ -585,15 +540,15 @@ function buildRealMidriffMesh(
       py -= liqLin * 0.048 * mask
     }
 
-    // 2. Smooth outward 3D mannequin contour push over front belly wall (silky contours, zero spiky facets!)
-    if (hasPrey && tightness > 0.06 && mask > 0.03) {
+    // 2. Smooth outward 3D mannequin contour push directly from real posed MakeHuman mesh!
+    if (preyEnv && tightness > 0.06 && mask > 0.03) {
       const rel: V3 = [px - mOrigin[0], py - mOrigin[1], pz - mOrigin[2]]
       const rBase = vLen(rel)
       if (rBase > 1e-4) {
         const dir: V3 = [rel[0] / rBase, rel[1] / rBase, rel[2] / rBase]
-        const rHit = findMannequinHitRadius(mOrigin, dir, parts, skinPad, 0.055)
+        const rHit = samplePreyEnvelope(preyEnv, dir)
         if (rHit > 0) {
-          const rPush = smax(rBase, rHit, 0.115)
+          const rPush = smax(rBase, rHit, 0.105)
           const rFinal = rBase + (rPush - rBase) * tightness * mask
           px = mOrigin[0] + dir[0] * rFinal
           py = mOrigin[1] + dir[1] * rFinal
@@ -607,8 +562,8 @@ function buildRealMidriffMesh(
 
   // 3. Constrained 1-ring elastic cloth relaxation ONLY when solid prey pushes the belly out
   //    (zero smoothing when flat/empty so MakeHuman's sculpted navel, abs, and hips stay 100% razor-sharp!)
-  if (hasPrey) {
-    const relaxPasses = Math.round(9 + (1 - tightness) * 6)
+  if (preyEnv) {
+    const relaxPasses = Math.round(8 + (1 - tightness) * 5)
     const tmp: V3[] = new Array(vCount)
     for (let pass = 0; pass < relaxPasses; pass++) {
       for (let i = 0; i < vCount; i++) {
@@ -636,13 +591,19 @@ function buildRealMidriffMesh(
         let nz = cur[2] + (az - cur[2]) * blend
 
         if (tightness > 0.14 && w > 0.16) {
-          const dist = evalMannequinDist([nx, ny, nz], parts, 0.055)
-          if (dist < skinPad) {
-            const g = evalMannequinGrad([nx, ny, nz], parts, 0.055)
-            const push = (skinPad - dist) * clamp(tightness * 0.88, 0, 1) * w
-            nx += g[0] * push
-            ny += g[1] * push
-            nz += g[2] * push
+          const rx = nx - mOrigin[0]
+          const ry = ny - mOrigin[1]
+          const rz = nz - mOrigin[2]
+          const rCur = Math.hypot(rx, ry, rz)
+          if (rCur > 1e-4) {
+            const invR = 1 / rCur
+            const rMin = samplePreyEnvelope(preyEnv, [rx * invR, ry * invR, rz * invR])
+            if (rCur < rMin) {
+              const push = (rMin - rCur) * clamp(tightness * 0.90, 0, 1) * w
+              nx += rx * invR * push
+              ny += ry * invR * push
+              nz += rz * invR * push
+            }
           }
         }
         tmp[i] = [nx, ny, nz]
@@ -705,85 +666,6 @@ function buildRealMidriffMesh(
   }
 
   return { positions, normals, ao, stretch, edgeFade: asset.edgeFade, indices }
-}
-
-/** Builds a smooth, outward-wound (CCW) 3D capsule mesh for the posed mannequin(s) inside X-Ray mode. */
-function buildMannequinMesh(parts: CapsulePart[]): MeshData {
-  const posList: number[] = []
-  const normList: number[] = []
-  const aoList: number[] = []
-  const stretchList: number[] = []
-  const edgeList: number[] = []
-  const idxList: number[] = []
-  const segR = 14
-  const segH = 10
-
-  for (const cap of parts) {
-    const baseIdx = posList.length / 3
-    const axis = vSub(cap.b, cap.a)
-    const len = vLen(axis)
-    const dir: V3 = len > 1e-4 ? vScale(axis, 1 / len) : [0, 1, 0]
-    const ref: V3 = Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]
-    const t1 = vNorm(vCross(dir, ref))
-    const t2 = vNorm(vCross(dir, t1))
-
-    for (let ih = 0; ih <= segH; ih++) {
-      const f = ih / segH
-      let center: V3
-      let ringR: number
-      let along: number
-      if (f < 0.25) {
-        const ang = (f / 0.25) * (Math.PI * 0.5)
-        center = vSub(cap.a, vScale(dir, Math.cos(ang) * cap.ra))
-        ringR = Math.sin(ang) * cap.ra
-        along = -Math.cos(ang)
-      } else if (f > 0.75) {
-        const ang = ((f - 0.75) / 0.25) * (Math.PI * 0.5)
-        center = vAdd(cap.b, vScale(dir, Math.sin(ang) * cap.rb))
-        ringR = Math.cos(ang) * cap.rb
-        along = Math.sin(ang)
-      } else {
-        const mid = (f - 0.25) / 0.5
-        center = vAdd(cap.a, vScale(axis, mid))
-        ringR = cap.ra + (cap.rb - cap.ra) * mid
-        along = 0
-      }
-
-      for (let ir = 0; ir <= segR; ir++) {
-        const th = (ir / segR) * Math.PI * 2
-        const c = Math.cos(th)
-        const s = Math.sin(th)
-        const radDir: V3 = [t1[0] * c + t2[0] * s, t1[1] * c + t2[1] * s, t1[2] * c + t2[2] * s]
-        const pt = vAdd(center, vScale(radDir, ringR))
-        const n = vNorm(vAdd(radDir, vScale(dir, along)))
-        posList.push(pt[0], pt[1], pt[2])
-        normList.push(n[0], n[1], n[2])
-        aoList.push(0.95)
-        stretchList.push(0.0)
-        edgeList.push(1.0)
-      }
-    }
-
-    const stride = segR + 1
-    for (let ih = 0; ih < segH; ih++) {
-      for (let ir = 0; ir < segR; ir++) {
-        const a = baseIdx + ih * stride + ir
-        const b = a + 1
-        const c = baseIdx + (ih + 1) * stride + ir
-        const d = c + 1
-        idxList.push(a, b, c, b, d, c)
-      }
-    }
-  }
-
-  return {
-    positions: new Float32Array(posList),
-    normals: new Float32Array(normList),
-    ao: new Float32Array(aoList),
-    stretch: new Float32Array(stretchList),
-    edgeFade: new Float32Array(edgeList),
-    indices: new Uint16Array(idxList),
-  }
 }
 
 const MESH_VERT = `
@@ -877,8 +759,8 @@ void main() {
     float depthShade = clamp(0.76 + vWorldPos.z * 0.52, 0.52, 1.15);
     vec3 mDark = uPreyTint * vec3(0.32, 0.25, 0.36);
     vec3 mLight = mix(vec3(0.92, 0.78, 0.84), uPreyTint, 0.55);
-    vec3 mBase = mix(mDark, mLight, wrapDiff);
-    mBase += vec3(0.36, 0.28, 0.44) * rimDiff * 0.45;
+    vec3 mBase = mix(mDark, mLight, wrapDiff) * mix(0.72, 1.0, vAo);
+    mBase += vec3(0.36, 0.28, 0.44) * rimDiff * 0.45 * vAo;
     mBase += vec3(0.18, 0.14, 0.22) * bounceDiff * 0.22;
     mBase *= depthShade;
     mBase += vec3(0.98, 0.90, 0.95) * fresnel * 0.28;
@@ -1062,7 +944,7 @@ export function renderWebglBelly(
   const refL = Math.max(45, t.capacityL * 0.85)
   const fillFrac = clamp(t.fillPct / 100, 0, 1.45)
 
-  const mannequinParts: CapsulePart[] = []
+  const preyPositionArrays: Float32Array[] = []
   const mannequinDraws: { mesh: GlMesh; tint: [number, number, number] }[] = []
   let totalPreySolidL = 0
   let weightedProgSum = 0
@@ -1097,9 +979,9 @@ export function renderWebglBelly(
     }
 
     const profile = buildPreyBodyProfile(item)
-    const parts = buildPosedMannequin(item.posture, sc, offset, profile)
-    mannequinParts.push(...parts)
-    const mGl = uploadMesh(gl, buildMannequinMesh(parts))
+    const mData = buildRealMannequinMesh(item.posture, sc, offset, profile)
+    preyPositionArrays.push(mData.positions)
+    const mGl = uploadMesh(gl, mData)
     if (mGl) {
       const pPal = resolveSkinPalette(item.skinTone ?? 'light', item.skinCustomHex)
       mannequinDraws.push({ mesh: mGl, tint: hexToRgb01(pPal[1]) })
@@ -1121,7 +1003,7 @@ export function renderWebglBelly(
     slurryRatio: clamp(t.slurryRatio, 0, 1),
   }
 
-  const bellyMeshData = buildRealMidriffMesh(volBreakdown, mannequinParts, resolvedBuild, predHipRatio)
+  const bellyMeshData = buildRealMidriffMesh(volBreakdown, preyPositionArrays, resolvedBuild, predHipRatio)
   const bellyGl = uploadMesh(gl, bellyMeshData)
   if (!bellyGl) return null
 
