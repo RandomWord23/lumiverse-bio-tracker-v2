@@ -108,9 +108,7 @@ function getMannequinAsset(): DecodedMannequinAsset {
 }
 
 function resolveMannequinPose(posture: PreyPosture | undefined): MannequinPoseName {
-  if (posture === 'inverted') return 'inverted'
-  if (posture === 'folded') return 'folded'
-  if (posture === 'crouched' || posture === 'upright') return 'crouched'
+  if (liveTune.poseOverride !== 'auto') return liveTune.poseOverride
   if (posture === 'sprawled') return 'sprawled'
   return 'curled'
 }
@@ -471,6 +469,8 @@ interface BellyTune {
   bloatMult: number
   skinPad: number
   freezeMotion: boolean
+  showRibs: boolean
+  poseOverride: 'auto' | MannequinPoseName
 }
 
 const DEFAULT_TUNE: BellyTune = {
@@ -480,6 +480,8 @@ const DEFAULT_TUNE: BellyTune = {
   bloatMult: 1.0,
   skinPad: 0.044,
   freezeMotion: false,
+  showRibs: false,
+  poseOverride: 'auto',
 }
 
 const liveTune: BellyTune = { ...DEFAULT_TUNE }
@@ -791,6 +793,7 @@ uniform float uFill;
 uniform float uSlurry;
 uniform float uAcid;
 uniform float uLiqY;
+uniform float uShowRibs;
 uniform float uTime;
 uniform float uPassMode; // 0 = opaque skin, 1 = X-Ray mannequin, 2 = X-Ray shell back, 3 = X-Ray shell front
 
@@ -842,6 +845,37 @@ void main() {
 
   if (uFill > 1.0) {
     shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.26;
+  }
+
+  if (uShowRibs > 0.5 && vWorldPos.z > -0.02) {
+    // Sketch-matched costal arch guide showing where the lower ribcage ends (high center sternum, curving down flanks)
+    float ribY = 0.44 - 1.75 * vWorldPos.x * vWorldPos.x;
+    float dRib = abs(vWorldPos.y - ribY);
+    float ribLine = smoothstep(0.022, 0.005, dRib) * smoothstep(-0.02, 0.08, vWorldPos.z) * smoothstep(0.46, 0.34, abs(vWorldPos.x));
+    vec3 ribCol = vec3(1.0, 0.24, 0.22);
+    if (uPassMode > 1.5) {
+      float wave = sin(vWorldPos.x * 10.0 + uTime * 3.0) * 0.014 + cos(vWorldPos.z * 8.0 - uTime * 2.2) * 0.010;
+      float liqY = uLiqY + wave;
+      float cavityMask = smoothstep(-0.14, 0.14, vWorldPos.z);
+      vec3 acidCol = mix(vec3(0.16, 0.84, 0.56), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
+      bool isBack = uPassMode < 2.5;
+      if (vWorldPos.y < liqY && cavityMask > 0.05 && (uFill > 0.02 || uAcid > 0.3)) {
+        float surf = exp(-abs(vWorldPos.y - liqY) * 28.0);
+        vec3 liq = mix(acidCol, shaded, fresnel * 0.35) + vec3(0.68, 0.98, 0.84) * surf * 0.42;
+        float baseA = isBack ? 0.07 : (0.09 + fresnel * 0.48);
+        float liqA = isBack ? 0.20 : (0.34 + fresnel * 0.28);
+        vec3 colOut = mix(mix(shaded, liq, cavityMask), ribCol, ribLine * 0.9);
+        float aOut = max(mix(baseA, liqA, cavityMask) * vEdgeFade, ribLine * (isBack ? 0.1 : 0.85));
+        gl_FragColor = vec4(colOut, aOut);
+      } else {
+        vec3 rimCol = mix(shaded, uSkinLight, 0.35);
+        vec3 colOut = mix(rimCol, ribCol, ribLine * 0.9);
+        float aOut = max((isBack ? 0.07 : (0.09 + fresnel * 0.48)) * vEdgeFade, ribLine * (isBack ? 0.1 : 0.85));
+        gl_FragColor = vec4(colOut, aOut);
+      }
+      return;
+    }
+    shaded = mix(shaded, ribCol, ribLine * 0.85);
   }
 
   if (uPassMode > 1.5) {
@@ -997,6 +1031,7 @@ export function renderWebglBelly(
   const locSlurry = u('uSlurry')
   const locAcid = u('uAcid')
   const locLiqY = u('uLiqY')
+  const locShowRibs = u('uShowRibs')
   const locPass = u('uPassMode')
 
   const resolvedBuild = resolveBellyBuild(state.character)
@@ -1367,6 +1402,41 @@ export function renderWebglBelly(
       if (liveTune.freezeMotion) jiggle = 0
     })
 
+    const ribsBtn = document.createElement('button')
+    ribsBtn.type = 'button'
+    ribsBtn.className = `bt2-btn${liveTune.showRibs ? ' primary' : ''}`
+    ribsBtn.style.cssText = 'padding:2px 7px;font-size:10px;'
+    ribsBtn.textContent = 'Ribs'
+    ribsBtn.title = 'Show lower ribcage / costal-arch guide line'
+    ribsBtn.addEventListener('click', () => {
+      liveTune.showRibs = !liveTune.showRibs
+      ribsBtn.classList.toggle('primary', liveTune.showRibs)
+    })
+
+    const poseLabel = () =>
+      liveTune.poseOverride === 'curled'
+        ? 'Out'
+        : liveTune.poseOverride === 'sprawled'
+          ? 'In'
+          : 'Auto'
+    const poseBtn = document.createElement('button')
+    poseBtn.type = 'button'
+    poseBtn.className = `bt2-btn${liveTune.poseOverride !== 'auto' ? ' primary' : ''}`
+    poseBtn.style.cssText = 'padding:2px 7px;font-size:10px;'
+    poseBtn.textContent = `Face: ${poseLabel()}`
+    poseBtn.title = 'Switch fetal pose facing out / facing in'
+    poseBtn.addEventListener('click', () => {
+      liveTune.poseOverride =
+        liveTune.poseOverride === 'auto'
+          ? 'curled'
+          : liveTune.poseOverride === 'curled'
+            ? 'sprawled'
+            : 'auto'
+      poseBtn.textContent = `Face: ${poseLabel()}`
+      poseBtn.classList.toggle('primary', liveTune.poseOverride !== 'auto')
+      rebuildMeshes()
+    })
+
     const copyBtn = document.createElement('button')
     copyBtn.type = 'button'
     copyBtn.className = 'bt2-btn'
@@ -1387,10 +1457,12 @@ export function renderWebglBelly(
     resetBtn.style.cssText = 'padding:2px 7px;font-size:10px;'
     resetBtn.textContent = 'Reset'
 
-    const readoutBtns = document.createElement('div')
-    readoutBtns.style.cssText = 'display:flex;gap:4px;flex-shrink:0;'
-    readoutBtns.append(motionBtn, copyBtn, resetBtn)
-    readout.append(readoutText, readoutBtns)
+    const quickRow = document.createElement('div')
+    quickRow.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;'
+    quickRow.append(poseBtn, ribsBtn, motionBtn, copyBtn, resetBtn)
+    readout.style.flexDirection = 'column'
+    readout.style.alignItems = 'stretch'
+    readout.append(readoutText, quickRow)
 
     type NumericTuneKey = 'scaleMult' | 'zOffset' | 'yOffset' | 'bloatMult' | 'skinPad'
     const sliderRefs: { input: HTMLInputElement; valEl: HTMLSpanElement; key: NumericTuneKey; fmt: (v: number) => string }[] = []
@@ -1442,6 +1514,9 @@ export function renderWebglBelly(
       savedZoom = 1.0
       motionBtn.classList.remove('primary')
       motionBtn.textContent = '⏸ Still'
+      ribsBtn.classList.remove('primary')
+      poseBtn.classList.remove('primary')
+      poseBtn.textContent = 'Face: Auto'
       for (const s of sliderRefs) {
         s.input.value = String(liveTune[s.key])
         s.valEl.textContent = s.fmt(liveTune[s.key])
@@ -1527,6 +1602,7 @@ export function renderWebglBelly(
     gl.uniform1f(locSlurry, clamp(t.slurryRatio, 0, 1))
     gl.uniform1f(locAcid, clamp(state.acid / 100, 0, 1))
     gl.uniform1f(locLiqY, liqYWorld)
+    gl.uniform1f(locShowRibs, liveTune.showRibs ? 1.0 : 0.0)
 
     if (curMode === 'xray') {
       if (mannequinDraws.length > 0) {
