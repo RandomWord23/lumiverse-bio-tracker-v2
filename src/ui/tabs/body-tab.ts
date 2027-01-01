@@ -128,13 +128,13 @@ export function renderBodyTab(
         ]),
         progressBar(
           state.edgeLock ? 'Arousal (Edge Locked)' : 'Arousal',
-          `${state.arousal}%`,
+          `${Math.round(state.arousal)}%`,
           state.arousal,
           state.arousal >= 85 ? 'crit' : state.arousal >= 55 ? 'warn' : 'accent',
         ),
         rangeRow(
           'Manual adjust',
-          state.arousal,
+          Math.round(state.arousal),
           0,
           100,
           5,

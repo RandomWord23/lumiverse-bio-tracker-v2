@@ -2646,9 +2646,9 @@ function runNsfwModules(state, settings, elapsedHours) {
     const totalStim = preyStim + fullStim + alcStim + eggStim + infStim + plugStim;
     if (totalStim > 0) {
       const gain = totalStim * state.sensitivity * elapsedHours;
-      state.arousal = Math.round(clamp(state.arousal + gain, 0, 100));
+      state.arousal = Number(clamp(state.arousal + gain, 0, 100).toFixed(2));
     } else {
-      state.arousal = Math.round(clamp(state.arousal - 12 * elapsedHours, 0, 100));
+      state.arousal = Number(clamp(state.arousal - 12 * elapsedHours, 0, 100).toFixed(2));
     }
     if (state.edgeLock && state.arousal >= 96) {
       state.arousal = 96;
@@ -2886,7 +2886,9 @@ function runStruggleAndVitality(state, elapsedHours) {
     }
     const hasInternalToy = item.gear.some((g) => g.zone === "internal");
     const basePreyArousal = (item.willingness === "eager" ? 24 : item.willingness === "willing" ? 16 : 4) + ((state.tempC ?? 37) >= 38.5 ? 8 : 3) + (hasInternalToy ? 14 : 0) + (telemetry.fillPct >= 80 ? 6 : 0);
-    item.arousal = Math.round(clamp((item.arousal ?? 0) + basePreyArousal * (item.sleeping ? 0.35 : 1) * elapsedHours, 0, 100));
+    item.arousal = Number(
+      clamp((item.arousal ?? 0) + basePreyArousal * (item.sleeping ? 0.35 : 1) * elapsedHours, 0, 100).toFixed(2)
+    );
     if (item.arousal >= 100) {
       item.orgasmCount = (item.orgasmCount ?? 0) + 1;
       item.arousal = 15;
@@ -6097,13 +6099,13 @@ function renderBodyTab(state, settings, onSaveState, onRerender) {
         ]),
         progressBar(
           state.edgeLock ? "Arousal (Edge Locked)" : "Arousal",
-          `${state.arousal}%`,
+          `${Math.round(state.arousal)}%`,
           state.arousal,
           state.arousal >= 85 ? "crit" : state.arousal >= 55 ? "warn" : "accent"
         ),
         rangeRow(
           "Manual adjust",
-          state.arousal,
+          Math.round(state.arousal),
           0,
           100,
           5,
@@ -7355,10 +7357,10 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `time` or `advanceMinutes`: new "HH:MM" clock OR relative minutes to advance (e.g. `advanceMinutes: 45`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `advanceMinutes`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `advanceMinutes` (preferred) or `time`: ALWAYS advance time whenever ANY narrative time passes \u2014 even 1\u201315 minutes for normal dialogue, movement, or struggle (e.g. `advanceMinutes: 2`, `5`, `15`, or `60` for skips). Do NOT wait for 30+ minutes to pass; small ticks drive oxygen, stamina, acid, and digestion! Only omit if literally zero seconds passed.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
-var protocol_json_default = 'If anything changed, end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nInclude only fields that changed this turn. Omit the block entirely if nothing changed.\n';
+var protocol_json_default = 'If anything changed (including even 1\u201315 minutes of story time passing during dialogue/action!), end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"advanceMinutes":5,"add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nAlways include `advanceMinutes` (e.g. `2`, `5`, `15`, `60`) or `"time":"HH:MM"` whenever any narrative time passes \u2014 do not wait for 30+ minutes. Include only fields that changed this turn. Omit the block only if zero time passed and nothing changed.\n';
 
 // src/prompts/organs.txt
 var organs_default = "Extra organs enabled: {{ORGANS}}. Use the matching `organ` name in `add`/`update` when items enter them.\n";
@@ -7476,7 +7478,7 @@ function buildCompactPrompt(state, settings) {
   const nsfwBits = [];
   if (settings.arousalEngine && (state.arousal > 0 || state.edgeLock)) {
     nsfwBits.push(
-      `Arousal:${state.arousal}%${state.edgeLock ? " [EDGE LOCK \u2014 do NOT climax yet]" : ""}`
+      `Arousal:${Math.round(state.arousal)}%${state.edgeLock ? " [EDGE LOCK \u2014 do NOT climax yet]" : ""}`
     );
   }
   if (settings.pregnancyEngine && state.pregnant) {

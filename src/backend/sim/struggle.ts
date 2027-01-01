@@ -118,7 +118,9 @@ export function runStruggleAndVitality(state: BioState, elapsedHours: number): T
       ((state.tempC ?? 37) >= 38.5 ? 8 : 3) +
       (hasInternalToy ? 14 : 0) +
       (telemetry.fillPct >= 80 ? 6 : 0)
-    item.arousal = Math.round(clamp((item.arousal ?? 0) + basePreyArousal * (item.sleeping ? 0.35 : 1) * elapsedHours, 0, 100))
+    item.arousal = Number(
+      clamp((item.arousal ?? 0) + basePreyArousal * (item.sleeping ? 0.35 : 1) * elapsedHours, 0, 100).toFixed(2),
+    )
     if (item.arousal >= 100) {
       item.orgasmCount = (item.orgasmCount ?? 0) + 1
       item.arousal = 15

@@ -241,7 +241,7 @@ spindle.registerTool({
   name: 'bio_patch',
   display_name: 'Bio-Tracker Update',
   description:
-    'Record only what changed this turn in the character tracker (time, activity, added/updated/removed items, pred/prey actions, suppressing). Use `actors` array when updating 2+ characters in the same turn.',
+    'Record what changed this turn in the character tracker (time/advanceMinutes, activity, added/updated/removed items, pred/prey actions, suppressing). Always advance time via advanceMinutes (even 1-15 min for dialogue/action turns) whenever story time moves forward. Use `actors` array when updating 2+ characters in the same turn.',
   inline_available: true,
   parameters: {
     type: 'object',
@@ -274,8 +274,12 @@ spindle.registerTool({
         },
       },
       inScene: { type: 'boolean', description: 'Mark targeted character as present in or absent from the current scene.' },
-      time: { type: 'string', description: 'New story clock in HH:MM format.' },
-      advanceMinutes: { type: 'number', description: 'Alternative to exact HH:MM: advance story clock by N minutes (e.g. 30, 120).' },
+      time: { type: 'string', description: 'Exact new story clock in HH:MM format (or use advanceMinutes instead).' },
+      advanceMinutes: {
+        type: 'number',
+        description:
+          'Preferred way to advance the story clock by N minutes — use even for short 1-15 min turns (e.g. 2, 5, 10, 30, 120). Do not wait for 30+ min.',
+      },
       activity: { type: 'string', enum: ['resting', 'normal', 'active', 'strenuous'] },
       suppressing: { type: 'boolean' },
       sleeping: { type: 'boolean' },

@@ -1,3 +1,3 @@
-If anything changed, end your reply with one compact block (stripped from chat automatically):
-<bio_patch>{"time":"HH:MM","add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>
-Include only fields that changed this turn. Omit the block entirely if nothing changed.
+If anything changed (including even 1–15 minutes of story time passing during dialogue/action!), end your reply with one compact block (stripped from chat automatically):
+<bio_patch>{"advanceMinutes":5,"add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>
+Always include `advanceMinutes` (e.g. `2`, `5`, `15`, `60`) or `"time":"HH:MM"` whenever any narrative time passes — do not wait for 30+ minutes. Include only fields that changed this turn. Omit the block only if zero time passed and nothing changed.

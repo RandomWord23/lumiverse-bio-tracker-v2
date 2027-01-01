@@ -158,7 +158,7 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
   const nsfwBits: string[] = []
   if (settings.arousalEngine && (state.arousal > 0 || state.edgeLock)) {
     nsfwBits.push(
-      `Arousal:${state.arousal}%${state.edgeLock ? ' [EDGE LOCK — do NOT climax yet]' : ''}`,
+      `Arousal:${Math.round(state.arousal)}%${state.edgeLock ? ' [EDGE LOCK — do NOT climax yet]' : ''}`,
     )
   }
   if (settings.pregnancyEngine && state.pregnant) {

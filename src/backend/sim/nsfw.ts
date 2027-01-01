@@ -37,9 +37,9 @@ export function runNsfwModules(
 
     if (totalStim > 0) {
       const gain = totalStim * state.sensitivity * elapsedHours
-      state.arousal = Math.round(clamp(state.arousal + gain, 0, 100))
+      state.arousal = Number(clamp(state.arousal + gain, 0, 100).toFixed(2))
     } else {
-      state.arousal = Math.round(clamp(state.arousal - 12 * elapsedHours, 0, 100))
+      state.arousal = Number(clamp(state.arousal - 12 * elapsedHours, 0, 100).toFixed(2))
     }
 
     if (state.edgeLock && state.arousal >= 96) {
