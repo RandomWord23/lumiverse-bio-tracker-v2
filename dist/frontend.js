@@ -1,4 +1,126 @@
 // src/shared/defaults.ts
+var CANONICAL_GEAR_ZONES = [
+  "head",
+  "neck",
+  "back",
+  "outerwear",
+  "top",
+  "underwear_top",
+  "hands",
+  "bottoms",
+  "underwear_bottom",
+  "socks",
+  "shoes",
+  "accessory",
+  "internal"
+];
+var GEAR_ZONE_META = {
+  head: { label: "Head", icon: "\u{1F3A9}", order: 0 },
+  neck: { label: "Neck", icon: "\u{1F4FF}", order: 1 },
+  back: { label: "Back", icon: "\u{1F392}", order: 2 },
+  outerwear: { label: "Outerwear", icon: "\u{1F9E5}", order: 3 },
+  top: { label: "Top", icon: "\u{1F455}", order: 4 },
+  underwear_top: { label: "Bra / Under-Top", icon: "\u{1F459}", order: 5 },
+  hands: { label: "Hands", icon: "\u{1F9E4}", order: 6 },
+  bottoms: { label: "Bottoms", icon: "\u{1F456}", order: 7 },
+  underwear_bottom: { label: "Underwear", icon: "\u{1FA72}", order: 8 },
+  socks: { label: "Socks / Stockings", icon: "\u{1F9E6}", order: 9 },
+  shoes: { label: "Shoes / Boots", icon: "\u{1F462}", order: 10 },
+  accessory: { label: "Accessory", icon: "\u{1F48D}", order: 11 },
+  internal: { label: "Internal", icon: "\u{1F52E}", order: 12 }
+};
+var ZONE_ALIASES = {
+  head: "head",
+  hat: "head",
+  glasses: "head",
+  neck: "neck",
+  collar: "neck",
+  choker: "neck",
+  necklace: "neck",
+  back: "back",
+  backpack: "back",
+  cape: "back",
+  cloak: "back",
+  outerwear: "outerwear",
+  outer: "outerwear",
+  jacket: "outerwear",
+  coat: "outerwear",
+  hoodie: "outerwear",
+  armor: "outerwear",
+  top: "top",
+  torso: "top",
+  shirt: "top",
+  dress: "top",
+  underwear_top: "underwear_top",
+  bra: "underwear_top",
+  undertop: "underwear_top",
+  hands: "hands",
+  arms: "hands",
+  gloves: "hands",
+  wrists: "hands",
+  bottoms: "bottoms",
+  legs: "bottoms",
+  pants: "bottoms",
+  skirt: "bottoms",
+  shorts: "bottoms",
+  underwear_bottom: "underwear_bottom",
+  underwear: "underwear_bottom",
+  panties: "underwear_bottom",
+  boxers: "underwear_bottom",
+  briefs: "underwear_bottom",
+  socks: "socks",
+  stockings: "socks",
+  tights: "socks",
+  hosiery: "socks",
+  shoes: "shoes",
+  feet: "shoes",
+  footwear: "shoes",
+  boots: "shoes",
+  heels: "shoes",
+  accessory: "accessory",
+  accessories: "accessory",
+  belt: "accessory",
+  piercing: "accessory",
+  internal: "internal",
+  toy: "internal",
+  plug: "internal"
+};
+function normalizeGearZone(raw, fallback = "top") {
+  if (!raw) return fallback;
+  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return ZONE_ALIASES[key] ?? fallback;
+}
+var MATERIAL_ORDER = {
+  cloth: 0,
+  leather: 1,
+  plastic: 2,
+  silicone: 3,
+  metal: 4,
+  magic: 5
+};
+function sortGearItems(items, mode) {
+  const copy = [...items];
+  copy.sort((a, b) => {
+    if (mode === "body") {
+      const oa = GEAR_ZONE_META[normalizeGearZone(a.zone)].order;
+      const ob = GEAR_ZONE_META[normalizeGearZone(b.zone)].order;
+      if (oa !== ob) return oa - ob;
+      return a.name.localeCompare(b.name);
+    }
+    if (mode === "material") {
+      const ma = MATERIAL_ORDER[a.material] ?? 9;
+      const mb = MATERIAL_ORDER[b.material] ?? 9;
+      if (ma !== mb) return ma - mb;
+      return GEAR_ZONE_META[normalizeGearZone(a.zone)].order - GEAR_ZONE_META[normalizeGearZone(b.zone)].order;
+    }
+    if (mode === "health") {
+      if (a.integrity !== b.integrity) return a.integrity - b.integrity;
+      return GEAR_ZONE_META[normalizeGearZone(a.zone)].order - GEAR_ZONE_META[normalizeGearZone(b.zone)].order;
+    }
+    return a.name.localeCompare(b.name);
+  });
+  return copy;
+}
 function createDefaultAnatomy() {
   return {
     bustFlush: false,
@@ -2183,12 +2305,39 @@ var MATERIAL_ACID_RATE = {
   silicone: 0
 };
 function zoneExposureMult(zone, item) {
-  if (zone === "internal") {
+  const z = normalizeGearZone(zone);
+  if (z === "internal") {
     return item.zones.torso > 40 ? 0 : 1;
   }
-  if (zone === "head") return item.entry === "head-first" ? 1.35 : 0.65;
-  if (zone === "legs") return item.entry === "feet-first" ? 1.35 : 0.65;
-  return 1;
+  const heights = POSTURE_HEIGHTS[item.posture ?? "curled"] ?? POSTURE_HEIGHTS.curled;
+  let partH = heights.torso;
+  let layerMult = 1;
+  if (z === "head" || z === "neck") {
+    partH = heights.head;
+  } else if (z === "outerwear" || z === "back") {
+    partH = heights.torso;
+    layerMult = 1.15;
+  } else if (z === "top") {
+    partH = heights.torso;
+  } else if (z === "underwear_top") {
+    partH = heights.torso;
+    layerMult = 0.82;
+  } else if (z === "hands") {
+    partH = heights.arms;
+  } else if (z === "bottoms") {
+    partH = (heights.pelvis + heights.legs) * 0.5;
+  } else if (z === "underwear_bottom") {
+    partH = heights.pelvis;
+    layerMult = 0.82;
+  } else if (z === "socks") {
+    partH = heights.feet;
+    layerMult = 0.88;
+  } else if (z === "shoes") {
+    partH = heights.feet;
+    layerMult = 1.15;
+  }
+  const heightMult = clamp(1.35 - partH * 0.65, 0.72, 1.38);
+  return Number((heightMult * layerMult).toFixed(2));
 }
 var BASE_BREAKDOWN_PER_HOUR = 16;
 var WILL_SPEED = {
@@ -6357,16 +6506,9 @@ function applyPresetToState(state, preset) {
 
 // src/ui/tabs/character-tab.ts
 var GEAR_MATERIALS = ["cloth", "leather", "metal", "plastic", "silicone", "magic"];
-var GEAR_ZONES = ["head", "torso", "legs", "accessory", "internal"];
-var ZONE_ICON = {
-  head: "\u{1F3A9}",
-  torso: "\u{1F455}",
-  legs: "\u{1F456}",
-  accessory: "\u{1F48D}",
-  internal: "\u{1F52E}"
-};
 var isEditingChar = false;
 var charGearAddOpen = false;
+var charGearSort = "body";
 function renderCharacterTab(state, settings, onSaveState, onRerender) {
   const wrap = h("div", { className: "bt2-body" });
   const cap = getStomachCapacity(state);
@@ -6437,12 +6579,29 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
     }
     wrap.append(profileCard);
     const worn = Array.isArray(c.wornGear) ? c.wornGear : [];
+    const sortedWorn = sortGearItems(worn, charGearSort);
     const gearCard = h("div", { className: "bt2-card" }, [
       h("div", { className: "bt2-card-head" }, [
         h("div", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear (${worn.length})` })
       ])
     ]);
-    if (worn.length === 0) {
+    if (worn.length > 1) {
+      gearCard.append(
+        segmentedControl(
+          [
+            { value: "body", label: "Body" },
+            { value: "material", label: "Material" },
+            { value: "name", label: "A\u2013Z" }
+          ],
+          charGearSort,
+          (m) => {
+            charGearSort = m;
+            onRerender();
+          }
+        )
+      );
+    }
+    if (sortedWorn.length === 0) {
       gearCard.append(
         h("div", {
           className: "bt2-empty",
@@ -6451,11 +6610,12 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
       );
     } else {
       const tags = h("div", { className: "bt2-feel-tags" });
-      for (const g of worn) {
+      for (const g of sortedWorn) {
+        const meta = GEAR_ZONE_META[normalizeGearZone(g.zone)];
         tags.append(
           h("span", {
             className: "bt2-feel-tag",
-            text: `${ZONE_ICON[g.zone] ?? "\u{1F455}"} ${g.name} (${g.material})`
+            text: `${meta.icon} ${g.name} (${g.material})`
           })
         );
       }
@@ -6590,26 +6750,34 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
       ])
     );
     const worn = Array.isArray(c.wornGear) ? c.wornGear : [];
-    const addWornItem = (name, zone, material, volume = 0.25) => {
-      const item = {
-        id: `wg${state.nextItemId}`,
-        name: name.trim(),
-        zone,
-        material,
+    const sortedWorn = sortGearItems(worn, charGearSort);
+    const addWornItems = (entries, replace = false) => {
+      let nextId = state.nextItemId;
+      const created = entries.map((e) => ({
+        id: `wg${nextId++}`,
+        name: e.name.trim(),
+        zone: normalizeGearZone(e.zone),
+        material: e.material,
         integrity: 100,
-        volume
-      };
+        volume: e.volume ?? 0.25
+      }));
       onSaveState({
         ...state,
-        nextItemId: state.nextItemId + 1,
-        character: { ...state.character, wornGear: [...worn, item] }
+        nextItemId: nextId,
+        character: { ...state.character, wornGear: replace ? created : [...worn, ...created] }
       });
     };
     const gearEditHeadBtns = h("div", { className: "bt2-item-meta" });
     if (worn.length > 0) {
+      const stripOuter = h("button", { className: "bt2-btn", text: "Strip Outer" });
+      stripOuter.title = "Remove outer clothes (keep underwear, socks, accessories, internal)";
+      stripOuter.addEventListener("click", () => {
+        const keep = /* @__PURE__ */ new Set(["underwear_top", "underwear_bottom", "socks", "accessory", "internal", "neck"]);
+        updateChar({ wornGear: worn.filter((g) => keep.has(normalizeGearZone(g.zone))) });
+      });
       const stripBtn = h("button", { className: "bt2-btn danger", text: "Strip All" });
       stripBtn.addEventListener("click", () => updateChar({ wornGear: [] }));
-      gearEditHeadBtns.append(stripBtn);
+      gearEditHeadBtns.append(stripOuter, stripBtn);
     }
     const toggleAddGear = h("button", {
       className: charGearAddOpen ? "bt2-btn primary" : "bt2-btn",
@@ -6622,40 +6790,91 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
     gearEditHeadBtns.append(toggleAddGear);
     const gearEditCard = h("div", { className: "bt2-card" }, [
       h("div", { className: "bt2-card-head" }, [
-        h("div", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear Slots (${worn.length})` }),
+        h("div", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear (${worn.length})` }),
         gearEditHeadBtns
       ]),
       h("div", {
         className: "bt2-empty",
-        text: "Transfers automatically to prey gear if this character is swallowed."
+        text: "13 body slots \u2014 auto-transfers to prey gear if swallowed."
       })
     ]);
+    const bundleRow = h("div", { className: "bt2-feel-tags" });
+    const bundles = [
+      {
+        label: "\u{1F3BD} Casual Outfit",
+        items: [
+          { name: "Hoodie", zone: "outerwear", material: "cloth", volume: 0.45 },
+          { name: "T-Shirt", zone: "top", material: "cloth", volume: 0.25 },
+          { name: "Bra", zone: "underwear_top", material: "cloth", volume: 0.1 },
+          { name: "Jeans", zone: "bottoms", material: "cloth", volume: 0.5 },
+          { name: "Panties", zone: "underwear_bottom", material: "cloth", volume: 0.08 },
+          { name: "Socks", zone: "socks", material: "cloth", volume: 0.08 },
+          { name: "Sneakers", zone: "shoes", material: "leather", volume: 0.45 }
+        ]
+      },
+      {
+        label: "\u{1F459} Underwear Only",
+        items: [
+          { name: "Bra", zone: "underwear_top", material: "cloth", volume: 0.1 },
+          { name: "Panties", zone: "underwear_bottom", material: "cloth", volume: 0.08 },
+          { name: "Thigh-High Stockings", zone: "socks", material: "cloth", volume: 0.1 }
+        ]
+      },
+      {
+        label: "\u2694\uFE0F Adventurer",
+        items: [
+          { name: "Travel Cloak", zone: "back", material: "cloth", volume: 0.5 },
+          { name: "Leather Vest", zone: "outerwear", material: "leather", volume: 0.7 },
+          { name: "Tunic", zone: "top", material: "cloth", volume: 0.3 },
+          { name: "Leather Gloves", zone: "hands", material: "leather", volume: 0.2 },
+          { name: "Trousers", zone: "bottoms", material: "cloth", volume: 0.45 },
+          { name: "Wool Socks", zone: "socks", material: "cloth", volume: 0.1 },
+          { name: "Leather Boots", zone: "shoes", material: "leather", volume: 0.6 }
+        ]
+      }
+    ];
+    for (const b of bundles) {
+      const btn = h("button", { className: "bt2-btn", text: b.label });
+      btn.type = "button";
+      btn.addEventListener("click", () => addWornItems(b.items, true));
+      bundleRow.append(btn);
+    }
+    gearEditCard.append(bundleRow);
     const quickRow = h("div", { className: "bt2-feel-tags" });
     const quickPresets = [
-      { label: "+ Shirt", name: "Shirt", zone: "torso", material: "cloth", vol: 0.3 },
-      { label: "+ Pants", name: "Pants", zone: "legs", material: "cloth", vol: 0.4 },
-      { label: "+ Underwear", name: "Underwear", zone: "legs", material: "cloth", vol: 0.1 },
-      { label: "+ Boots", name: "Boots", zone: "legs", material: "leather", vol: 0.5 },
-      { label: "+ Collar", name: "Collar", zone: "accessory", material: "leather", vol: 0.1 },
+      { label: "+ Collar", name: "Collar", zone: "neck", material: "leather", vol: 0.1 },
+      { label: "+ Backpack", name: "Backpack", zone: "back", material: "cloth", vol: 0.6 },
+      { label: "+ Jacket", name: "Jacket", zone: "outerwear", material: "leather", vol: 0.6 },
+      { label: "+ Shirt", name: "Shirt", zone: "top", material: "cloth", vol: 0.3 },
+      { label: "+ Bra", name: "Bra", zone: "underwear_top", material: "cloth", vol: 0.1 },
+      { label: "+ Gloves", name: "Gloves", zone: "hands", material: "leather", vol: 0.15 },
+      { label: "+ Pants", name: "Pants", zone: "bottoms", material: "cloth", vol: 0.4 },
+      { label: "+ Panties", name: "Panties", zone: "underwear_bottom", material: "cloth", vol: 0.08 },
+      { label: "+ Socks", name: "Socks", zone: "socks", material: "cloth", vol: 0.08 },
+      { label: "+ Boots", name: "Boots", zone: "shoes", material: "leather", vol: 0.5 },
       { label: "+ Plug", name: "Plug", zone: "internal", material: "silicone", vol: 0.15 }
     ];
     for (const qp of quickPresets) {
       const chip = h("button", { className: "bt2-btn", text: qp.label });
       chip.type = "button";
-      chip.addEventListener("click", () => addWornItem(qp.name, qp.zone, qp.material, qp.vol));
+      chip.addEventListener(
+        "click",
+        () => addWornItems([{ name: qp.name, zone: qp.zone, material: qp.material, volume: qp.vol }])
+      );
       quickRow.append(chip);
     }
     gearEditCard.append(quickRow);
     if (charGearAddOpen) {
       const gName = h("input", { className: "bt2-input full" });
-      gName.placeholder = "Item name (e.g. Hoodie, Skirt, Necklace, Toy)";
+      gName.placeholder = "Item name (e.g. Cape, Stockings, Choker, Plug)";
       const gZone = h("select", { className: "bt2-select full" });
-      for (const z of GEAR_ZONES) {
-        const opt = h("option", { text: `${ZONE_ICON[z]} ${z}` });
+      for (const z of CANONICAL_GEAR_ZONES) {
+        const meta = GEAR_ZONE_META[z];
+        const opt = h("option", { text: `${meta.icon} ${meta.label}` });
         opt.value = z;
         gZone.append(opt);
       }
-      gZone.value = "torso";
+      gZone.value = "top";
       const gMat = h("select", { className: "bt2-select full" });
       for (const m of GEAR_MATERIALS) {
         const opt = h("option", { text: m });
@@ -6666,7 +6885,7 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
       gAddBtn.addEventListener("click", () => {
         if (!gName.value.trim()) return;
         charGearAddOpen = false;
-        addWornItem(gName.value.trim(), gZone.value, gMat.value, 0.25);
+        addWornItems([{ name: gName.value.trim(), zone: gZone.value, material: gMat.value, volume: 0.25 }]);
       });
       gearEditCard.append(
         h("div", { className: "bt2-gear-card" }, [
@@ -6676,10 +6895,27 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
         ])
       );
     }
-    if (worn.length === 0) {
+    if (worn.length > 1) {
+      gearEditCard.append(
+        segmentedControl(
+          [
+            { value: "body", label: "Sort: Body" },
+            { value: "material", label: "Material" },
+            { value: "name", label: "A\u2013Z" }
+          ],
+          charGearSort,
+          (m) => {
+            charGearSort = m;
+            onRerender();
+          }
+        )
+      );
+    }
+    if (sortedWorn.length === 0) {
       gearEditCard.append(h("div", { className: "bt2-empty", text: "No clothing slots equipped." }));
     } else {
-      for (const g of worn) {
+      for (const g of sortedWorn) {
+        const meta = GEAR_ZONE_META[normalizeGearZone(g.zone)];
         const rmBtn = h("button", { className: "bt2-btn icon danger", text: "\xD7", title: "Remove item" });
         rmBtn.addEventListener("click", () => {
           updateChar({ wornGear: worn.filter((x) => x.id !== g.id) });
@@ -6687,9 +6923,9 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
         gearEditCard.append(
           h("div", { className: "bt2-gear-card" }, [
             h("div", { className: "bt2-gear-head" }, [
-              h("span", { text: `${ZONE_ICON[g.zone] ?? "\u{1F455}"} ${g.name}` }),
+              h("span", { text: `${meta.icon} ${g.name}` }),
               h("div", { className: "bt2-item-meta" }, [
-                h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${g.zone}` }),
+                h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${meta.label}` }),
                 rmBtn
               ])
             ])
@@ -6974,10 +7210,10 @@ var TYPE_ICON = {
   Fluid: "\u{1F4A7}"
 };
 var GEAR_MATERIALS2 = ["cloth", "leather", "metal", "plastic", "silicone", "magic"];
-var GEAR_ZONES2 = ["head", "torso", "legs", "accessory", "internal"];
 var addFormOpen = false;
 var selectedOrgan = "stomach";
 var contentsMode = "live";
+var preyGearSort = "body";
 var expandedItems = /* @__PURE__ */ new Set();
 var editingItems = /* @__PURE__ */ new Set();
 var gearAddOpen = /* @__PURE__ */ new Set();
@@ -7129,15 +7365,34 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
       box.append(h("div", { className: "bt2-quote", text: `\u201C${item.speech}\u201D` }));
     }
     if (item.gear.length > 0) {
+      const sortedGear = sortGearItems(item.gear, preyGearSort);
       const gearList = h("div", { className: "bt2-gear-list" });
       gearList.append(h("span", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear (${item.gear.length})` }));
-      for (const g of item.gear) {
+      if (item.gear.length > 1) {
+        gearList.append(
+          segmentedControl(
+            [
+              { value: "body", label: "Body" },
+              { value: "material", label: "Material" },
+              { value: "health", label: "Health" },
+              { value: "name", label: "A\u2013Z" }
+            ],
+            preyGearSort,
+            (m) => {
+              preyGearSort = m;
+              onRerender();
+            }
+          )
+        );
+      }
+      for (const g of sortedGear) {
+        const meta = GEAR_ZONE_META[normalizeGearZone(g.zone)];
         const cond = gearConditionLabel(g);
         gearList.append(
           h("div", { className: "bt2-gear-card" }, [
             h("div", { className: "bt2-gear-head" }, [
-              h("span", { text: g.name }),
-              h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${g.zone}` })
+              h("span", { text: `${meta.icon} ${g.name}` }),
+              h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${meta.label}` })
             ]),
             progressBar(
               cond,
@@ -7307,11 +7562,13 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
         gMat.append(opt);
       }
       const gZone = h("select", { className: "bt2-select full" });
-      for (const z of GEAR_ZONES2) {
-        const opt = h("option", { text: z });
+      for (const z of CANONICAL_GEAR_ZONES) {
+        const meta = GEAR_ZONE_META[z];
+        const opt = h("option", { text: `${meta.icon} ${meta.label}` });
         opt.value = z;
         gZone.append(opt);
       }
+      gZone.value = "top";
       const gAddBtn = h("button", { className: "bt2-btn primary full", text: "Add Gear Item" });
       gAddBtn.addEventListener("click", () => {
         const name = gName.value.trim();
@@ -7346,10 +7603,28 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
         ])
       );
     }
+    if (item.gear.length > 1) {
+      gearSection.append(
+        segmentedControl(
+          [
+            { value: "body", label: "Body" },
+            { value: "material", label: "Material" },
+            { value: "health", label: "Health" },
+            { value: "name", label: "A\u2013Z" }
+          ],
+          preyGearSort,
+          (m) => {
+            preyGearSort = m;
+            onRerender();
+          }
+        )
+      );
+    }
     if (item.gear.length === 0) {
       gearSection.append(h("div", { className: "bt2-empty", text: "No clothing or gear tracked." }));
     } else {
-      for (const g of item.gear) {
+      for (const g of sortGearItems(item.gear, preyGearSort)) {
+        const meta = GEAR_ZONE_META[normalizeGearZone(g.zone)];
         const rmGear = h("button", { className: "bt2-btn icon danger", text: "\xD7", title: "Remove gear" });
         rmGear.addEventListener("click", () => {
           updateItem({ gear: item.gear.filter((x) => x.id !== g.id) });
@@ -7358,9 +7633,9 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
         gearSection.append(
           h("div", { className: "bt2-gear-card" }, [
             h("div", { className: "bt2-gear-head" }, [
-              h("span", { text: g.name }),
+              h("span", { text: `${meta.icon} ${g.name}` }),
               h("div", { className: "bt2-item-meta" }, [
-                h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${g.zone}` }),
+                h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${meta.label}` }),
                 rmGear
               ])
             ]),
@@ -7702,7 +7977,7 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `advanceMinutes`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `advanceMinutes` (preferred) or `time`: ALWAYS advance time whenever ANY narrative time passes \u2014 even 1\u201315 minutes for normal dialogue, movement, or struggle (e.g. `advanceMinutes: 2`, `5`, `15`, or `60` for skips). Do NOT wait for 30+ minutes to pass; small ticks drive oxygen, stamina, acid, and digestion! Only omit if literally zero seconds passed.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character). Only create NPC slots for named predators, characters with active body/NSFW states to track, or main recurring characters \u2014 NOT background extras or one-off prey (add one-off prey directly via `add`).\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `wornGear`: `[{ name, material, zone }]`, `addGear`, `removeGear`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), heightCm?, breastSize?, bustShape?, hipSize?, skinTone?, hasPenis?, penisLengthCm?, ballsSize?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L; swallowing a tracked NPC auto-inherits their measurements & wornGear!)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, breastSize?, hipSize?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `advanceMinutes`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `advanceMinutes` (preferred) or `time`: ALWAYS advance time whenever ANY narrative time passes \u2014 even 1\u201315 minutes for normal dialogue, movement, or struggle (e.g. `advanceMinutes: 2`, `5`, `15`, or `60` for skips). Do NOT wait for 30+ minutes to pass; small ticks drive oxygen, stamina, acid, and digestion! Only omit if literally zero seconds passed.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character). Only create NPC slots for named predators, characters with active body/NSFW states to track, or main recurring characters \u2014 NOT background extras or one-off prey (add one-off prey directly via `add`).\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `wornGear`: `[{ name, material, zone }]` (`zone`: `head|neck|back|outerwear|top|underwear_top|hands|bottoms|underwear_bottom|socks|shoes|accessory|internal`), `addGear`, `removeGear`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), heightCm?, breastSize?, bustShape?, hipSize?, skinTone?, hasPenis?, penisLengthCm?, ballsSize?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L; swallowing a tracked NPC auto-inherits their measurements & wornGear!)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, breastSize?, hipSize?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed (including even 1\u201315 minutes of story time passing during dialogue/action!), end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"advanceMinutes":5,"add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nAlways include `advanceMinutes` (e.g. `2`, `5`, `15`, `60`) or `"time":"HH:MM"` whenever any narrative time passes \u2014 do not wait for 30+ minutes. Include only fields that changed this turn. Omit the block only if zero time passed and nothing changed.\n';

@@ -4,6 +4,7 @@ import {
   cloneState,
   depthToPct,
   mixFreshAir,
+  normalizeGearZone,
   parseClock,
   switchActiveActor,
   syncActiveActorToRoster,
@@ -50,7 +51,6 @@ const VALID_ENTRY: ReadonlySet<string> = new Set(['head-first', 'feet-first'])
 const VALID_POSTURE: ReadonlySet<string> = new Set(['curled', 'inverted', 'folded', 'crouched', 'sprawled', 'upright'])
 const VALID_DEPTH: ReadonlySet<string> = new Set(['bottom', 'middle', 'top'])
 const VALID_GEAR_MAT: ReadonlySet<string> = new Set(['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'])
-const VALID_GEAR_ZONE: ReadonlySet<string> = new Set(['head', 'torso', 'legs', 'accessory', 'internal'])
 const VALID_SKIN: ReadonlySet<string> = new Set([
   'fair',
   'light',
@@ -139,8 +139,9 @@ function normalizeGearList(raw: unknown): PatchGearInput[] {
     const item: PatchGearInput = { name }
     const matRaw = typeof e.material === 'string' ? e.material.trim().toLowerCase() : ''
     if (VALID_GEAR_MAT.has(matRaw)) item.material = matRaw as GearMaterial
-    const zoneRaw = typeof e.zone === 'string' ? e.zone.trim().toLowerCase() : ''
-    if (VALID_GEAR_ZONE.has(zoneRaw)) item.zone = zoneRaw as GearZone
+    if (typeof e.zone === 'string' && e.zone.trim()) {
+      item.zone = normalizeGearZone(e.zone, 'top')
+    }
     const intVal = parseNum(e.integrity)
     if (intVal !== null) item.integrity = clamp(intVal, 0, 100)
     const volVal = parseNum(e.volume)
@@ -465,8 +466,7 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
       if (stam !== null) item.stamina = clamp(stam, 0, 100)
       const matRaw = typeof e.material === 'string' ? e.material.trim().toLowerCase() : ''
       if (VALID_GEAR_MAT.has(matRaw)) item.material = matRaw as GearMaterial
-      const zoneRaw = typeof e.zone === 'string' ? e.zone.trim().toLowerCase() : ''
-      if (VALID_GEAR_ZONE.has(zoneRaw)) item.zone = zoneRaw as GearZone
+      if (typeof e.zone === 'string' && e.zone.trim()) item.zone = normalizeGearZone(e.zone, 'accessory')
       const gearList = normalizeGearList(e.gear)
       if (gearList.length > 0) item.gear = gearList
       const rem = parseNum(e.remainsFraction)
@@ -639,7 +639,7 @@ export function applyPatch(
           id: `wg${next.nextItemId++}`,
           name: g.name,
           material: g.material ?? 'cloth',
-          zone: g.zone ?? 'torso',
+          zone: normalizeGearZone(g.zone, 'top'),
           integrity: g.integrity ?? 100,
           volume: g.volume ?? 0.25,
         }),
@@ -651,7 +651,7 @@ export function applyPatch(
           id: `wg${next.nextItemId++}`,
           name: g.name,
           material: g.material ?? 'cloth',
-          zone: g.zone ?? 'torso',
+          zone: normalizeGearZone(g.zone, 'top'),
           integrity: g.integrity ?? 100,
           volume: g.volume ?? 0.25,
         })
@@ -755,7 +755,7 @@ export function applyPatch(
                 id: `g${next.nextItemId++}`,
                 name: ag.name,
                 material: ag.material ?? 'cloth',
-                zone: ag.zone ?? 'torso',
+                zone: normalizeGearZone(ag.zone, 'top'),
                 integrity: ag.integrity ?? 100,
                 volume: ag.volume ?? 0.25,
               })
@@ -845,7 +845,7 @@ export function applyPatch(
             id: `g${next.nextItemId++}`,
             name: g.name,
             material: g.material ?? 'cloth',
-            zone: g.zone ?? 'torso',
+            zone: normalizeGearZone(g.zone, 'top'),
             integrity: g.integrity ?? 100,
             volume: g.volume ?? 0.25,
           })

@@ -1,4 +1,65 @@
 // src/shared/defaults.ts
+var ZONE_ALIASES = {
+  head: "head",
+  hat: "head",
+  glasses: "head",
+  neck: "neck",
+  collar: "neck",
+  choker: "neck",
+  necklace: "neck",
+  back: "back",
+  backpack: "back",
+  cape: "back",
+  cloak: "back",
+  outerwear: "outerwear",
+  outer: "outerwear",
+  jacket: "outerwear",
+  coat: "outerwear",
+  hoodie: "outerwear",
+  armor: "outerwear",
+  top: "top",
+  torso: "top",
+  shirt: "top",
+  dress: "top",
+  underwear_top: "underwear_top",
+  bra: "underwear_top",
+  undertop: "underwear_top",
+  hands: "hands",
+  arms: "hands",
+  gloves: "hands",
+  wrists: "hands",
+  bottoms: "bottoms",
+  legs: "bottoms",
+  pants: "bottoms",
+  skirt: "bottoms",
+  shorts: "bottoms",
+  underwear_bottom: "underwear_bottom",
+  underwear: "underwear_bottom",
+  panties: "underwear_bottom",
+  boxers: "underwear_bottom",
+  briefs: "underwear_bottom",
+  socks: "socks",
+  stockings: "socks",
+  tights: "socks",
+  hosiery: "socks",
+  shoes: "shoes",
+  feet: "shoes",
+  footwear: "shoes",
+  boots: "shoes",
+  heels: "shoes",
+  accessory: "accessory",
+  accessories: "accessory",
+  belt: "accessory",
+  piercing: "accessory",
+  internal: "internal",
+  toy: "internal",
+  plug: "internal"
+};
+function normalizeGearZone(raw, fallback = "top") {
+  if (!raw) return fallback;
+  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return ZONE_ALIASES[key] ?? fallback;
+}
 function createDefaultAnatomy() {
   return {
     bustFlush: false,
@@ -351,7 +412,7 @@ function hydrateItems(rawItems) {
       breath: typeof i.breath === "number" ? i.breath : 100,
       arousal: typeof i.arousal === "number" ? i.arousal : 0,
       orgasmCount: typeof i.orgasmCount === "number" ? i.orgasmCount : 0,
-      gear: Array.isArray(i.gear) ? i.gear.map((g) => ({ ...g })) : [],
+      gear: Array.isArray(i.gear) ? i.gear.map((g) => ({ ...g, zone: normalizeGearZone(g.zone) })) : [],
       zones: i.zones ? {
         head: i.zones.head ?? 100,
         torso: i.zones.torso ?? 100,
@@ -371,7 +432,7 @@ function hydrateState(raw) {
   const character = {
     ...createDefaultCharacter(),
     ...rawChar,
-    wornGear: Array.isArray(rawChar.wornGear) ? rawChar.wornGear.map((g) => ({ ...g })) : [],
+    wornGear: Array.isArray(rawChar.wornGear) ? rawChar.wornGear.map((g) => ({ ...g, zone: normalizeGearZone(g.zone) })) : [],
     // Migrate legacy string ballsSize if present
     ballsSize: typeof rawChar.ballsSize === "number" ? rawChar.ballsSize : 2
   };
@@ -388,7 +449,7 @@ function hydrateState(raw) {
       character: {
         ...createDefaultCharacter(),
         ...a.character ?? {},
-        wornGear: Array.isArray(a.character?.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : []
+        wornGear: Array.isArray(a.character?.wornGear) ? a.character.wornGear.map((g) => ({ ...g, zone: normalizeGearZone(g.zone) })) : []
       },
       items: hydrateItems(a.items),
       smallIntestineGear: Array.isArray(a.smallIntestineGear) ? a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [],
@@ -612,7 +673,6 @@ var VALID_ENTRY = /* @__PURE__ */ new Set(["head-first", "feet-first"]);
 var VALID_POSTURE = /* @__PURE__ */ new Set(["curled", "inverted", "folded", "crouched", "sprawled", "upright"]);
 var VALID_DEPTH = /* @__PURE__ */ new Set(["bottom", "middle", "top"]);
 var VALID_GEAR_MAT = /* @__PURE__ */ new Set(["cloth", "leather", "metal", "plastic", "silicone", "magic"]);
-var VALID_GEAR_ZONE = /* @__PURE__ */ new Set(["head", "torso", "legs", "accessory", "internal"]);
 var VALID_SKIN = /* @__PURE__ */ new Set([
   "fair",
   "light",
@@ -698,8 +758,9 @@ function normalizeGearList(raw) {
     const item = { name };
     const matRaw = typeof e.material === "string" ? e.material.trim().toLowerCase() : "";
     if (VALID_GEAR_MAT.has(matRaw)) item.material = matRaw;
-    const zoneRaw = typeof e.zone === "string" ? e.zone.trim().toLowerCase() : "";
-    if (VALID_GEAR_ZONE.has(zoneRaw)) item.zone = zoneRaw;
+    if (typeof e.zone === "string" && e.zone.trim()) {
+      item.zone = normalizeGearZone(e.zone, "top");
+    }
     const intVal = parseNum(e.integrity);
     if (intVal !== null) item.integrity = clamp(intVal, 0, 100);
     const volVal = parseNum(e.volume);
@@ -980,8 +1041,7 @@ function normalizePatch(raw) {
       if (stam !== null) item.stamina = clamp(stam, 0, 100);
       const matRaw = typeof e.material === "string" ? e.material.trim().toLowerCase() : "";
       if (VALID_GEAR_MAT.has(matRaw)) item.material = matRaw;
-      const zoneRaw = typeof e.zone === "string" ? e.zone.trim().toLowerCase() : "";
-      if (VALID_GEAR_ZONE.has(zoneRaw)) item.zone = zoneRaw;
+      if (typeof e.zone === "string" && e.zone.trim()) item.zone = normalizeGearZone(e.zone, "accessory");
       const gearList = normalizeGearList(e.gear);
       if (gearList.length > 0) item.gear = gearList;
       const rem = parseNum(e.remainsFraction);
@@ -1134,7 +1194,7 @@ function applyPatch(base, patch) {
           id: `wg${next.nextItemId++}`,
           name: g.name,
           material: g.material ?? "cloth",
-          zone: g.zone ?? "torso",
+          zone: normalizeGearZone(g.zone, "top"),
           integrity: g.integrity ?? 100,
           volume: g.volume ?? 0.25
         })
@@ -1146,7 +1206,7 @@ function applyPatch(base, patch) {
           id: `wg${next.nextItemId++}`,
           name: g.name,
           material: g.material ?? "cloth",
-          zone: g.zone ?? "torso",
+          zone: normalizeGearZone(g.zone, "top"),
           integrity: g.integrity ?? 100,
           volume: g.volume ?? 0.25
         });
@@ -1244,7 +1304,7 @@ function applyPatch(base, patch) {
                 id: `g${next.nextItemId++}`,
                 name: ag.name,
                 material: ag.material ?? "cloth",
-                zone: ag.zone ?? "torso",
+                zone: normalizeGearZone(ag.zone, "top"),
                 integrity: ag.integrity ?? 100,
                 volume: ag.volume ?? 0.25
               });
@@ -1318,7 +1378,7 @@ function applyPatch(base, patch) {
             id: `g${next.nextItemId++}`,
             name: g.name,
             material: g.material ?? "cloth",
-            zone: g.zone ?? "torso",
+            zone: normalizeGearZone(g.zone, "top"),
             integrity: g.integrity ?? 100,
             volume: g.volume ?? 0.25
           });
@@ -1415,7 +1475,7 @@ function applyPatch(base, patch) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `advanceMinutes`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `advanceMinutes` (preferred) or `time`: ALWAYS advance time whenever ANY narrative time passes \u2014 even 1\u201315 minutes for normal dialogue, movement, or struggle (e.g. `advanceMinutes: 2`, `5`, `15`, or `60` for skips). Do NOT wait for 30+ minutes to pass; small ticks drive oxygen, stamina, acid, and digestion! Only omit if literally zero seconds passed.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character). Only create NPC slots for named predators, characters with active body/NSFW states to track, or main recurring characters \u2014 NOT background extras or one-off prey (add one-off prey directly via `add`).\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `wornGear`: `[{ name, material, zone }]`, `addGear`, `removeGear`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), heightCm?, breastSize?, bustShape?, hipSize?, skinTone?, hasPenis?, penisLengthCm?, ballsSize?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L; swallowing a tracked NPC auto-inherits their measurements & wornGear!)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, breastSize?, hipSize?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `advanceMinutes`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `advanceMinutes` (preferred) or `time`: ALWAYS advance time whenever ANY narrative time passes \u2014 even 1\u201315 minutes for normal dialogue, movement, or struggle (e.g. `advanceMinutes: 2`, `5`, `15`, or `60` for skips). Do NOT wait for 30+ minutes to pass; small ticks drive oxygen, stamina, acid, and digestion! Only omit if literally zero seconds passed.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character). Only create NPC slots for named predators, characters with active body/NSFW states to track, or main recurring characters \u2014 NOT background extras or one-off prey (add one-off prey directly via `add`).\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `wornGear`: `[{ name, material, zone }]` (`zone`: `head|neck|back|outerwear|top|underwear_top|hands|bottoms|underwear_bottom|socks|shoes|accessory|internal`), `addGear`, `removeGear`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), heightCm?, breastSize?, bustShape?, hipSize?, skinTone?, hasPenis?, penisLengthCm?, ballsSize?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L; swallowing a tracked NPC auto-inherits their measurements & wornGear!)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, breastSize?, hipSize?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed (including even 1\u201315 minutes of story time passing during dialogue/action!), end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"advanceMinutes":5,"add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nAlways include `advanceMinutes` (e.g. `2`, `5`, `15`, `60`) or `"time":"HH:MM"` whenever any narrative time passes \u2014 do not wait for 30+ minutes. Include only fields that changed this turn. Omit the block only if zero time passed and nothing changed.\n';
@@ -2204,12 +2264,39 @@ var MATERIAL_ACID_RATE = {
   silicone: 0
 };
 function zoneExposureMult(zone, item) {
-  if (zone === "internal") {
+  const z = normalizeGearZone(zone);
+  if (z === "internal") {
     return item.zones.torso > 40 ? 0 : 1;
   }
-  if (zone === "head") return item.entry === "head-first" ? 1.35 : 0.65;
-  if (zone === "legs") return item.entry === "feet-first" ? 1.35 : 0.65;
-  return 1;
+  const heights = POSTURE_HEIGHTS[item.posture ?? "curled"] ?? POSTURE_HEIGHTS.curled;
+  let partH = heights.torso;
+  let layerMult = 1;
+  if (z === "head" || z === "neck") {
+    partH = heights.head;
+  } else if (z === "outerwear" || z === "back") {
+    partH = heights.torso;
+    layerMult = 1.15;
+  } else if (z === "top") {
+    partH = heights.torso;
+  } else if (z === "underwear_top") {
+    partH = heights.torso;
+    layerMult = 0.82;
+  } else if (z === "hands") {
+    partH = heights.arms;
+  } else if (z === "bottoms") {
+    partH = (heights.pelvis + heights.legs) * 0.5;
+  } else if (z === "underwear_bottom") {
+    partH = heights.pelvis;
+    layerMult = 0.82;
+  } else if (z === "socks") {
+    partH = heights.feet;
+    layerMult = 0.88;
+  } else if (z === "shoes") {
+    partH = heights.feet;
+    layerMult = 1.15;
+  }
+  const heightMult = clamp(1.35 - partH * 0.65, 0.72, 1.38);
+  return Number((heightMult * layerMult).toFixed(2));
 }
 var BASE_BREAKDOWN_PER_HOUR = 16;
 var WILL_SPEED = {
@@ -3609,6 +3696,21 @@ async function commitTurn(chatId, messageId, patches, swipeIndex = 0) {
   }
   return result;
 }
+var GEAR_ZONE_ENUM = [
+  "head",
+  "neck",
+  "back",
+  "outerwear",
+  "top",
+  "underwear_top",
+  "hands",
+  "bottoms",
+  "underwear_bottom",
+  "socks",
+  "shoes",
+  "accessory",
+  "internal"
+];
 var CHARACTER_SCHEMA = {
   type: "object",
   description: "Update the target character profile (name, species, appearance, measurements, etc.).",
@@ -3638,7 +3740,7 @@ var CHARACTER_SCHEMA = {
         properties: {
           name: { type: "string" },
           material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
-          zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
+          zone: { type: "string", enum: GEAR_ZONE_ENUM },
           volume: { type: "number" }
         }
       }
@@ -3652,7 +3754,7 @@ var CHARACTER_SCHEMA = {
         properties: {
           name: { type: "string" },
           material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
-          zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
+          zone: { type: "string", enum: GEAR_ZONE_ENUM },
           volume: { type: "number" }
         }
       }
@@ -3724,7 +3826,7 @@ var ADD_SCHEMA = {
       weightKg: { type: "number", description: "Weight in kg (converted 1:1 to liters)." },
       effect: { type: "string", enum: ["none", "alcohol", "water", "spicy", "soothing", "fatty", "sedative"] },
       material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
-      zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
+      zone: { type: "string", enum: GEAR_ZONE_ENUM },
       gear: {
         type: "array",
         description: "Individual clothing/equipment items on prey (separate from physical appearance).",
@@ -3734,7 +3836,7 @@ var ADD_SCHEMA = {
           properties: {
             name: { type: "string" },
             material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
-            zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
+            zone: { type: "string", enum: GEAR_ZONE_ENUM },
             integrity: { type: "number" },
             volume: { type: "number" }
           }

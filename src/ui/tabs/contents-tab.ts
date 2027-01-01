@@ -1,4 +1,12 @@
-import { formatBallsSize, formatEuCup, gearConditionLabel } from '../../shared/defaults.ts'
+import {
+  CANONICAL_GEAR_ZONES,
+  formatBallsSize,
+  formatEuCup,
+  GEAR_ZONE_META,
+  gearConditionLabel,
+  normalizeGearZone,
+  sortGearItems,
+} from '../../shared/defaults.ts'
 import { SKIN_TONE_PRESETS } from '../../shared/skin-tones.ts'
 import { computeItemEtaHours, computeMuffleLabel, POSTURE_LABEL } from '../../shared/telemetry.ts'
 import type {
@@ -9,6 +17,7 @@ import type {
   DigestedPreyEntry,
   EntryOrientation,
   GearMaterial,
+  GearSortMode,
   GearZone,
   ItemType,
   Organ,
@@ -30,11 +39,11 @@ const TYPE_ICON: Record<ItemType, string> = {
 }
 
 const GEAR_MATERIALS: GearMaterial[] = ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic']
-const GEAR_ZONES: GearZone[] = ['head', 'torso', 'legs', 'accessory', 'internal']
 
 let addFormOpen = false
 let selectedOrgan: Organ = 'stomach'
 let contentsMode: 'live' | 'digested' = 'live'
+let preyGearSort: GearSortMode = 'body'
 const expandedItems = new Set<string>()
 const editingItems = new Set<string>()
 const gearAddOpen = new Set<string>()
@@ -216,17 +225,36 @@ function renderPreyDetails(
       box.append(h('div', { className: 'bt2-quote', text: `“${item.speech}”` }))
     }
 
-    // Read-only Gear list with health bars
+    // Read-only Gear list with Sorter & health bars
     if (item.gear.length > 0) {
+      const sortedGear = sortGearItems(item.gear, preyGearSort)
       const gearList = h('div', { className: 'bt2-gear-list' })
       gearList.append(h('span', { className: 'bt2-card-title', text: `👕 Clothing & Gear (${item.gear.length})` }))
-      for (const g of item.gear) {
+      if (item.gear.length > 1) {
+        gearList.append(
+          segmentedControl<GearSortMode>(
+            [
+              { value: 'body', label: 'Body' },
+              { value: 'material', label: 'Material' },
+              { value: 'health', label: 'Health' },
+              { value: 'name', label: 'A–Z' },
+            ],
+            preyGearSort,
+            (m) => {
+              preyGearSort = m
+              onRerender()
+            },
+          ),
+        )
+      }
+      for (const g of sortedGear) {
+        const meta = GEAR_ZONE_META[normalizeGearZone(g.zone)]
         const cond = gearConditionLabel(g)
         gearList.append(
           h('div', { className: 'bt2-gear-card' }, [
             h('div', { className: 'bt2-gear-head' }, [
-              h('span', { text: g.name }),
-              h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${g.zone}` }),
+              h('span', { text: `${meta.icon} ${g.name}` }),
+              h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${meta.label}` }),
             ]),
             progressBar(
               cond,
@@ -389,11 +417,13 @@ function renderPreyDetails(
         gMat.append(opt)
       }
       const gZone = h('select', { className: 'bt2-select full' })
-      for (const z of GEAR_ZONES) {
-        const opt = h('option', { text: z })
+      for (const z of CANONICAL_GEAR_ZONES) {
+        const meta = GEAR_ZONE_META[z]
+        const opt = h('option', { text: `${meta.icon} ${meta.label}` })
         opt.value = z
         gZone.append(opt)
       }
+      gZone.value = 'top'
       const gAddBtn = h('button', { className: 'bt2-btn primary full', text: 'Add Gear Item' })
       gAddBtn.addEventListener('click', () => {
         const name = gName.value.trim()
@@ -431,10 +461,29 @@ function renderPreyDetails(
       )
     }
 
+    if (item.gear.length > 1) {
+      gearSection.append(
+        segmentedControl<GearSortMode>(
+          [
+            { value: 'body', label: 'Body' },
+            { value: 'material', label: 'Material' },
+            { value: 'health', label: 'Health' },
+            { value: 'name', label: 'A–Z' },
+          ],
+          preyGearSort,
+          (m) => {
+            preyGearSort = m
+            onRerender()
+          },
+        ),
+      )
+    }
+
     if (item.gear.length === 0) {
       gearSection.append(h('div', { className: 'bt2-empty', text: 'No clothing or gear tracked.' }))
     } else {
-      for (const g of item.gear) {
+      for (const g of sortGearItems(item.gear, preyGearSort)) {
+        const meta = GEAR_ZONE_META[normalizeGearZone(g.zone)]
         const rmGear = h('button', { className: 'bt2-btn icon danger', text: '×', title: 'Remove gear' })
         rmGear.addEventListener('click', () => {
           updateItem({ gear: item.gear.filter((x) => x.id !== g.id) })
@@ -443,9 +492,9 @@ function renderPreyDetails(
         gearSection.append(
           h('div', { className: 'bt2-gear-card' }, [
             h('div', { className: 'bt2-gear-head' }, [
-              h('span', { text: g.name }),
+              h('span', { text: `${meta.icon} ${g.name}` }),
               h('div', { className: 'bt2-item-meta' }, [
-                h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${g.zone}` }),
+                h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${meta.label}` }),
                 rmGear,
               ]),
             ]),

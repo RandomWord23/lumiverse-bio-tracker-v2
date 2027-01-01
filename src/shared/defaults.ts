@@ -6,8 +6,141 @@ import type {
   BustShape,
   CharacterStats,
   GearItem,
+  GearMaterial,
+  GearSortMode,
+  GearZone,
   OrganItem,
 } from './schema'
+
+export const CANONICAL_GEAR_ZONES = [
+  'head',
+  'neck',
+  'back',
+  'outerwear',
+  'top',
+  'underwear_top',
+  'hands',
+  'bottoms',
+  'underwear_bottom',
+  'socks',
+  'shoes',
+  'accessory',
+  'internal',
+] as const
+
+export type CanonicalGearZone = (typeof CANONICAL_GEAR_ZONES)[number]
+
+export const GEAR_ZONE_META: Record<CanonicalGearZone, { label: string; icon: string; order: number }> = {
+  head: { label: 'Head', icon: '🎩', order: 0 },
+  neck: { label: 'Neck', icon: '📿', order: 1 },
+  back: { label: 'Back', icon: '🎒', order: 2 },
+  outerwear: { label: 'Outerwear', icon: '🧥', order: 3 },
+  top: { label: 'Top', icon: '👕', order: 4 },
+  underwear_top: { label: 'Bra / Under-Top', icon: '👙', order: 5 },
+  hands: { label: 'Hands', icon: '🧤', order: 6 },
+  bottoms: { label: 'Bottoms', icon: '👖', order: 7 },
+  underwear_bottom: { label: 'Underwear', icon: '🩲', order: 8 },
+  socks: { label: 'Socks / Stockings', icon: '🧦', order: 9 },
+  shoes: { label: 'Shoes / Boots', icon: '👢', order: 10 },
+  accessory: { label: 'Accessory', icon: '💍', order: 11 },
+  internal: { label: 'Internal', icon: '🔮', order: 12 },
+}
+
+const ZONE_ALIASES: Record<string, CanonicalGearZone> = {
+  head: 'head',
+  hat: 'head',
+  glasses: 'head',
+  neck: 'neck',
+  collar: 'neck',
+  choker: 'neck',
+  necklace: 'neck',
+  back: 'back',
+  backpack: 'back',
+  cape: 'back',
+  cloak: 'back',
+  outerwear: 'outerwear',
+  outer: 'outerwear',
+  jacket: 'outerwear',
+  coat: 'outerwear',
+  hoodie: 'outerwear',
+  armor: 'outerwear',
+  top: 'top',
+  torso: 'top',
+  shirt: 'top',
+  dress: 'top',
+  underwear_top: 'underwear_top',
+  bra: 'underwear_top',
+  undertop: 'underwear_top',
+  hands: 'hands',
+  arms: 'hands',
+  gloves: 'hands',
+  wrists: 'hands',
+  bottoms: 'bottoms',
+  legs: 'bottoms',
+  pants: 'bottoms',
+  skirt: 'bottoms',
+  shorts: 'bottoms',
+  underwear_bottom: 'underwear_bottom',
+  underwear: 'underwear_bottom',
+  panties: 'underwear_bottom',
+  boxers: 'underwear_bottom',
+  briefs: 'underwear_bottom',
+  socks: 'socks',
+  stockings: 'socks',
+  tights: 'socks',
+  hosiery: 'socks',
+  shoes: 'shoes',
+  feet: 'shoes',
+  footwear: 'shoes',
+  boots: 'shoes',
+  heels: 'shoes',
+  accessory: 'accessory',
+  accessories: 'accessory',
+  belt: 'accessory',
+  piercing: 'accessory',
+  internal: 'internal',
+  toy: 'internal',
+  plug: 'internal',
+}
+
+export function normalizeGearZone(raw: string | undefined, fallback: CanonicalGearZone = 'top'): CanonicalGearZone {
+  if (!raw) return fallback
+  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return ZONE_ALIASES[key] ?? fallback
+}
+
+const MATERIAL_ORDER: Record<GearMaterial, number> = {
+  cloth: 0,
+  leather: 1,
+  plastic: 2,
+  silicone: 3,
+  metal: 4,
+  magic: 5,
+}
+
+export function sortGearItems(items: GearItem[], mode: GearSortMode): GearItem[] {
+  const copy = [...items]
+  copy.sort((a, b) => {
+    if (mode === 'body') {
+      const oa = GEAR_ZONE_META[normalizeGearZone(a.zone)].order
+      const ob = GEAR_ZONE_META[normalizeGearZone(b.zone)].order
+      if (oa !== ob) return oa - ob
+      return a.name.localeCompare(b.name)
+    }
+    if (mode === 'material') {
+      const ma = MATERIAL_ORDER[a.material] ?? 9
+      const mb = MATERIAL_ORDER[b.material] ?? 9
+      if (ma !== mb) return ma - mb
+      return GEAR_ZONE_META[normalizeGearZone(a.zone)].order - GEAR_ZONE_META[normalizeGearZone(b.zone)].order
+    }
+    if (mode === 'health') {
+      if (a.integrity !== b.integrity) return a.integrity - b.integrity
+      return GEAR_ZONE_META[normalizeGearZone(a.zone)].order - GEAR_ZONE_META[normalizeGearZone(b.zone)].order
+    }
+    return a.name.localeCompare(b.name)
+  })
+  return copy
+}
 
 export function createDefaultAnatomy(): AnatomyState {
   return {
@@ -404,7 +537,9 @@ function hydrateItems(rawItems: unknown): OrganItem[] {
       breath: typeof i.breath === 'number' ? i.breath : 100,
       arousal: typeof i.arousal === 'number' ? i.arousal : 0,
       orgasmCount: typeof i.orgasmCount === 'number' ? i.orgasmCount : 0,
-      gear: Array.isArray(i.gear) ? i.gear.map((g: GearItem) => ({ ...g })) : [],
+      gear: Array.isArray(i.gear)
+        ? i.gear.map((g: GearItem) => ({ ...g, zone: normalizeGearZone(g.zone) }))
+        : [],
       zones: i.zones
         ? {
             head: i.zones.head ?? 100,
@@ -428,7 +563,9 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
   const character: CharacterStats = {
     ...createDefaultCharacter(),
     ...rawChar,
-    wornGear: Array.isArray(rawChar.wornGear) ? rawChar.wornGear.map((g) => ({ ...g })) : [],
+    wornGear: Array.isArray(rawChar.wornGear)
+      ? rawChar.wornGear.map((g) => ({ ...g, zone: normalizeGearZone(g.zone) }))
+      : [],
     // Migrate legacy string ballsSize if present
     ballsSize: typeof rawChar.ballsSize === 'number' ? rawChar.ballsSize : 2,
   }
@@ -449,7 +586,9 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
       character: {
         ...createDefaultCharacter(),
         ...(a.character ?? {}),
-        wornGear: Array.isArray(a.character?.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : [],
+        wornGear: Array.isArray(a.character?.wornGear)
+          ? a.character.wornGear.map((g) => ({ ...g, zone: normalizeGearZone(g.zone) }))
+          : [],
       },
       items: hydrateItems(a.items),
       smallIntestineGear: Array.isArray(a.smallIntestineGear)

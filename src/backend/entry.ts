@@ -79,6 +79,22 @@ async function commitTurn(
   return result
 }
 
+const GEAR_ZONE_ENUM = [
+  'head',
+  'neck',
+  'back',
+  'outerwear',
+  'top',
+  'underwear_top',
+  'hands',
+  'bottoms',
+  'underwear_bottom',
+  'socks',
+  'shoes',
+  'accessory',
+  'internal',
+]
+
 // ── Register LLM tool (`bio_patch`) ─────────────────────────────────────────
 const CHARACTER_SCHEMA = {
   type: 'object',
@@ -109,7 +125,7 @@ const CHARACTER_SCHEMA = {
         properties: {
           name: { type: 'string' },
           material: { type: 'string', enum: ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'] },
-          zone: { type: 'string', enum: ['head', 'torso', 'legs', 'accessory', 'internal'] },
+          zone: { type: 'string', enum: GEAR_ZONE_ENUM },
           volume: { type: 'number' },
         },
       },
@@ -123,7 +139,7 @@ const CHARACTER_SCHEMA = {
         properties: {
           name: { type: 'string' },
           material: { type: 'string', enum: ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'] },
-          zone: { type: 'string', enum: ['head', 'torso', 'legs', 'accessory', 'internal'] },
+          zone: { type: 'string', enum: GEAR_ZONE_ENUM },
           volume: { type: 'number' },
         },
       },
@@ -197,7 +213,7 @@ const ADD_SCHEMA = {
       weightKg: { type: 'number', description: 'Weight in kg (converted 1:1 to liters).' },
       effect: { type: 'string', enum: ['none', 'alcohol', 'water', 'spicy', 'soothing', 'fatty', 'sedative'] },
       material: { type: 'string', enum: ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'] },
-      zone: { type: 'string', enum: ['head', 'torso', 'legs', 'accessory', 'internal'] },
+      zone: { type: 'string', enum: GEAR_ZONE_ENUM },
       gear: {
         type: 'array',
         description: 'Individual clothing/equipment items on prey (separate from physical appearance).',
@@ -207,7 +223,7 @@ const ADD_SCHEMA = {
           properties: {
             name: { type: 'string' },
             material: { type: 'string', enum: ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'] },
-            zone: { type: 'string', enum: ['head', 'torso', 'legs', 'accessory', 'internal'] },
+            zone: { type: 'string', enum: GEAR_ZONE_ENUM },
             integrity: { type: 'number' },
             volume: { type: 'number' },
           },

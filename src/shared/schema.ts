@@ -1,7 +1,26 @@
 export type Organ = 'stomach' | 'womb' | 'balls'
 export type ItemType = 'Food' | 'Drink' | 'Prey' | 'Object' | 'Fluid'
 export type GearMaterial = 'cloth' | 'leather' | 'metal' | 'plastic' | 'silicone' | 'magic'
-export type GearZone = 'head' | 'torso' | 'legs' | 'accessory' | 'internal'
+export type GearZone =
+  | 'head'
+  | 'neck'
+  | 'back'
+  | 'outerwear'
+  | 'top'
+  | 'underwear_top'
+  | 'hands'
+  | 'bottoms'
+  | 'underwear_bottom'
+  | 'socks'
+  | 'shoes'
+  | 'accessory'
+  | 'internal'
+  // Legacy values auto-normalized on load/patch
+  | 'torso'
+  | 'legs'
+  | 'feet'
+
+export type GearSortMode = 'body' | 'material' | 'health' | 'name'
 
 export interface GearItem {
   id: string

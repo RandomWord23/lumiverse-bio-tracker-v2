@@ -1,9 +1,13 @@
 import {
+  CANONICAL_GEAR_ZONES,
   formatBallsSize,
   formatEuCup,
   formatPenisSummary,
+  GEAR_ZONE_META,
   getStomachCapacity,
+  normalizeGearZone,
   removeNpcActor,
+  sortGearItems,
 } from '../../shared/defaults.ts'
 import { SKIN_TONE_PRESETS } from '../../shared/skin-tones.ts'
 import {
@@ -20,6 +24,7 @@ import type {
   BustShape,
   GearItem,
   GearMaterial,
+  GearSortMode,
   GearZone,
   GrowthProfile,
   PenisCut,
@@ -31,17 +36,10 @@ import type {
 import { h, numberRow, progressBar, segmentedControl, statTileInput, switchRow } from '../components'
 
 const GEAR_MATERIALS: GearMaterial[] = ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic']
-const GEAR_ZONES: GearZone[] = ['head', 'torso', 'legs', 'accessory', 'internal']
-const ZONE_ICON: Record<GearZone, string> = {
-  head: '🎩',
-  torso: '👕',
-  legs: '👖',
-  accessory: '💍',
-  internal: '🔮',
-}
 
 let isEditingChar = false
 let charGearAddOpen = false
+let charGearSort: Exclude<GearSortMode, 'health'> = 'body'
 
 export function renderCharacterTab(
   state: BioState,
@@ -128,14 +126,31 @@ export function renderCharacterTab(
 
     wrap.append(profileCard)
 
-    // Structured Clothing & Gear Slots (View Mode)
+    // Structured Clothing & Gear Slots (View Mode) with Sorter
     const worn = Array.isArray(c.wornGear) ? c.wornGear : []
+    const sortedWorn = sortGearItems(worn, charGearSort)
     const gearCard = h('div', { className: 'bt2-card' }, [
       h('div', { className: 'bt2-card-head' }, [
         h('div', { className: 'bt2-card-title', text: `👕 Clothing & Gear (${worn.length})` }),
       ]),
     ])
-    if (worn.length === 0) {
+    if (worn.length > 1) {
+      gearCard.append(
+        segmentedControl<'body' | 'material' | 'name'>(
+          [
+            { value: 'body', label: 'Body' },
+            { value: 'material', label: 'Material' },
+            { value: 'name', label: 'A–Z' },
+          ],
+          charGearSort,
+          (m) => {
+            charGearSort = m
+            onRerender()
+          },
+        ),
+      )
+    }
+    if (sortedWorn.length === 0) {
       gearCard.append(
         h('div', {
           className: 'bt2-empty',
@@ -144,11 +159,12 @@ export function renderCharacterTab(
       )
     } else {
       const tags = h('div', { className: 'bt2-feel-tags' })
-      for (const g of worn) {
+      for (const g of sortedWorn) {
+        const meta = GEAR_ZONE_META[normalizeGearZone(g.zone)]
         tags.append(
           h('span', {
             className: 'bt2-feel-tag',
-            text: `${ZONE_ICON[g.zone] ?? '👕'} ${g.name} (${g.material})`,
+            text: `${meta.icon} ${g.name} (${g.material})`,
           }),
         )
       }
@@ -292,29 +308,37 @@ export function renderCharacterTab(
       ]),
     )
 
-    // Structured Clothing & Gear Slots (Edit Mode)
+    // Structured Clothing & Gear Slots (Edit Mode) — 13 anatomical slots + Sorter + 1-tap Outfit Bundles
     const worn = Array.isArray(c.wornGear) ? c.wornGear : []
-    const addWornItem = (name: string, zone: GearZone, material: GearMaterial, volume = 0.25) => {
-      const item: GearItem = {
-        id: `wg${state.nextItemId}`,
-        name: name.trim(),
-        zone,
-        material,
+    const sortedWorn = sortGearItems(worn, charGearSort)
+    const addWornItems = (entries: { name: string; zone: GearZone; material: GearMaterial; volume?: number }[], replace = false) => {
+      let nextId = state.nextItemId
+      const created: GearItem[] = entries.map((e) => ({
+        id: `wg${nextId++}`,
+        name: e.name.trim(),
+        zone: normalizeGearZone(e.zone),
+        material: e.material,
         integrity: 100,
-        volume,
-      }
+        volume: e.volume ?? 0.25,
+      }))
       onSaveState({
         ...state,
-        nextItemId: state.nextItemId + 1,
-        character: { ...state.character, wornGear: [...worn, item] },
+        nextItemId: nextId,
+        character: { ...state.character, wornGear: replace ? created : [...worn, ...created] },
       })
     }
 
     const gearEditHeadBtns = h('div', { className: 'bt2-item-meta' })
     if (worn.length > 0) {
+      const stripOuter = h('button', { className: 'bt2-btn', text: 'Strip Outer' })
+      stripOuter.title = 'Remove outer clothes (keep underwear, socks, accessories, internal)'
+      stripOuter.addEventListener('click', () => {
+        const keep = new Set(['underwear_top', 'underwear_bottom', 'socks', 'accessory', 'internal', 'neck'])
+        updateChar({ wornGear: worn.filter((g) => keep.has(normalizeGearZone(g.zone))) })
+      })
       const stripBtn = h('button', { className: 'bt2-btn danger', text: 'Strip All' })
       stripBtn.addEventListener('click', () => updateChar({ wornGear: [] }))
-      gearEditHeadBtns.append(stripBtn)
+      gearEditHeadBtns.append(stripOuter, stripBtn)
     }
     const toggleAddGear = h('button', {
       className: charGearAddOpen ? 'bt2-btn primary' : 'bt2-btn',
@@ -328,43 +352,95 @@ export function renderCharacterTab(
 
     const gearEditCard = h('div', { className: 'bt2-card' }, [
       h('div', { className: 'bt2-card-head' }, [
-        h('div', { className: 'bt2-card-title', text: `👕 Clothing & Gear Slots (${worn.length})` }),
+        h('div', { className: 'bt2-card-title', text: `👕 Clothing & Gear (${worn.length})` }),
         gearEditHeadBtns,
       ]),
       h('div', {
         className: 'bt2-empty',
-        text: 'Transfers automatically to prey gear if this character is swallowed.',
+        text: '13 body slots — auto-transfers to prey gear if swallowed.',
       }),
     ])
 
-    // Quick-add preset chips
+    // 1-tap Outfit Bundles
+    const bundleRow = h('div', { className: 'bt2-feel-tags' })
+    const bundles: { label: string; items: { name: string; zone: GearZone; material: GearMaterial; volume: number }[] }[] = [
+      {
+        label: '🎽 Casual Outfit',
+        items: [
+          { name: 'Hoodie', zone: 'outerwear', material: 'cloth', volume: 0.45 },
+          { name: 'T-Shirt', zone: 'top', material: 'cloth', volume: 0.25 },
+          { name: 'Bra', zone: 'underwear_top', material: 'cloth', volume: 0.1 },
+          { name: 'Jeans', zone: 'bottoms', material: 'cloth', volume: 0.5 },
+          { name: 'Panties', zone: 'underwear_bottom', material: 'cloth', volume: 0.08 },
+          { name: 'Socks', zone: 'socks', material: 'cloth', volume: 0.08 },
+          { name: 'Sneakers', zone: 'shoes', material: 'leather', volume: 0.45 },
+        ],
+      },
+      {
+        label: '👙 Underwear Only',
+        items: [
+          { name: 'Bra', zone: 'underwear_top', material: 'cloth', volume: 0.1 },
+          { name: 'Panties', zone: 'underwear_bottom', material: 'cloth', volume: 0.08 },
+          { name: 'Thigh-High Stockings', zone: 'socks', material: 'cloth', volume: 0.1 },
+        ],
+      },
+      {
+        label: '⚔️ Adventurer',
+        items: [
+          { name: 'Travel Cloak', zone: 'back', material: 'cloth', volume: 0.5 },
+          { name: 'Leather Vest', zone: 'outerwear', material: 'leather', volume: 0.7 },
+          { name: 'Tunic', zone: 'top', material: 'cloth', volume: 0.3 },
+          { name: 'Leather Gloves', zone: 'hands', material: 'leather', volume: 0.2 },
+          { name: 'Trousers', zone: 'bottoms', material: 'cloth', volume: 0.45 },
+          { name: 'Wool Socks', zone: 'socks', material: 'cloth', volume: 0.1 },
+          { name: 'Leather Boots', zone: 'shoes', material: 'leather', volume: 0.6 },
+        ],
+      },
+    ]
+    for (const b of bundles) {
+      const btn = h('button', { className: 'bt2-btn', text: b.label })
+      btn.type = 'button'
+      btn.addEventListener('click', () => addWornItems(b.items, true))
+      bundleRow.append(btn)
+    }
+    gearEditCard.append(bundleRow)
+
+    // Individual Quick-Slot Chips
     const quickRow = h('div', { className: 'bt2-feel-tags' })
     const quickPresets: { label: string; name: string; zone: GearZone; material: GearMaterial; vol: number }[] = [
-      { label: '+ Shirt', name: 'Shirt', zone: 'torso', material: 'cloth', vol: 0.3 },
-      { label: '+ Pants', name: 'Pants', zone: 'legs', material: 'cloth', vol: 0.4 },
-      { label: '+ Underwear', name: 'Underwear', zone: 'legs', material: 'cloth', vol: 0.1 },
-      { label: '+ Boots', name: 'Boots', zone: 'legs', material: 'leather', vol: 0.5 },
-      { label: '+ Collar', name: 'Collar', zone: 'accessory', material: 'leather', vol: 0.1 },
+      { label: '+ Collar', name: 'Collar', zone: 'neck', material: 'leather', vol: 0.1 },
+      { label: '+ Backpack', name: 'Backpack', zone: 'back', material: 'cloth', vol: 0.6 },
+      { label: '+ Jacket', name: 'Jacket', zone: 'outerwear', material: 'leather', vol: 0.6 },
+      { label: '+ Shirt', name: 'Shirt', zone: 'top', material: 'cloth', vol: 0.3 },
+      { label: '+ Bra', name: 'Bra', zone: 'underwear_top', material: 'cloth', vol: 0.1 },
+      { label: '+ Gloves', name: 'Gloves', zone: 'hands', material: 'leather', vol: 0.15 },
+      { label: '+ Pants', name: 'Pants', zone: 'bottoms', material: 'cloth', vol: 0.4 },
+      { label: '+ Panties', name: 'Panties', zone: 'underwear_bottom', material: 'cloth', vol: 0.08 },
+      { label: '+ Socks', name: 'Socks', zone: 'socks', material: 'cloth', vol: 0.08 },
+      { label: '+ Boots', name: 'Boots', zone: 'shoes', material: 'leather', vol: 0.5 },
       { label: '+ Plug', name: 'Plug', zone: 'internal', material: 'silicone', vol: 0.15 },
     ]
     for (const qp of quickPresets) {
       const chip = h('button', { className: 'bt2-btn', text: qp.label })
       chip.type = 'button'
-      chip.addEventListener('click', () => addWornItem(qp.name, qp.zone, qp.material, qp.vol))
+      chip.addEventListener('click', () =>
+        addWornItems([{ name: qp.name, zone: qp.zone, material: qp.material, volume: qp.vol }]),
+      )
       quickRow.append(chip)
     }
     gearEditCard.append(quickRow)
 
     if (charGearAddOpen) {
       const gName = h('input', { className: 'bt2-input full' })
-      gName.placeholder = 'Item name (e.g. Hoodie, Skirt, Necklace, Toy)'
+      gName.placeholder = 'Item name (e.g. Cape, Stockings, Choker, Plug)'
       const gZone = h('select', { className: 'bt2-select full' })
-      for (const z of GEAR_ZONES) {
-        const opt = h('option', { text: `${ZONE_ICON[z]} ${z}` })
+      for (const z of CANONICAL_GEAR_ZONES) {
+        const meta = GEAR_ZONE_META[z]
+        const opt = h('option', { text: `${meta.icon} ${meta.label}` })
         opt.value = z
         gZone.append(opt)
       }
-      gZone.value = 'torso'
+      gZone.value = 'top'
       const gMat = h('select', { className: 'bt2-select full' })
       for (const m of GEAR_MATERIALS) {
         const opt = h('option', { text: m })
@@ -375,7 +451,7 @@ export function renderCharacterTab(
       gAddBtn.addEventListener('click', () => {
         if (!gName.value.trim()) return
         charGearAddOpen = false
-        addWornItem(gName.value.trim(), gZone.value as GearZone, gMat.value as GearMaterial, 0.25)
+        addWornItems([{ name: gName.value.trim(), zone: gZone.value as GearZone, material: gMat.value as GearMaterial, volume: 0.25 }])
       })
       gearEditCard.append(
         h('div', { className: 'bt2-gear-card' }, [
@@ -386,10 +462,28 @@ export function renderCharacterTab(
       )
     }
 
-    if (worn.length === 0) {
+    if (worn.length > 1) {
+      gearEditCard.append(
+        segmentedControl<'body' | 'material' | 'name'>(
+          [
+            { value: 'body', label: 'Sort: Body' },
+            { value: 'material', label: 'Material' },
+            { value: 'name', label: 'A–Z' },
+          ],
+          charGearSort,
+          (m) => {
+            charGearSort = m
+            onRerender()
+          },
+        ),
+      )
+    }
+
+    if (sortedWorn.length === 0) {
       gearEditCard.append(h('div', { className: 'bt2-empty', text: 'No clothing slots equipped.' }))
     } else {
-      for (const g of worn) {
+      for (const g of sortedWorn) {
+        const meta = GEAR_ZONE_META[normalizeGearZone(g.zone)]
         const rmBtn = h('button', { className: 'bt2-btn icon danger', text: '×', title: 'Remove item' })
         rmBtn.addEventListener('click', () => {
           updateChar({ wornGear: worn.filter((x) => x.id !== g.id) })
@@ -397,9 +491,9 @@ export function renderCharacterTab(
         gearEditCard.append(
           h('div', { className: 'bt2-gear-card' }, [
             h('div', { className: 'bt2-gear-head' }, [
-              h('span', { text: `${ZONE_ICON[g.zone] ?? '👕'} ${g.name}` }),
+              h('span', { text: `${meta.icon} ${g.name}` }),
               h('div', { className: 'bt2-item-meta' }, [
-                h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${g.zone}` }),
+                h('span', { className: 'bt2-gear-tag', text: `${g.material} · ${meta.label}` }),
                 rmBtn,
               ]),
             ]),

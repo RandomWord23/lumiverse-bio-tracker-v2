@@ -1,4 +1,4 @@
-import { clamp, getStomachCapacity, pctToDepth, usesDirectAbsorption } from '../../shared/defaults.ts'
+import { clamp, getStomachCapacity, normalizeGearZone, pctToDepth, usesDirectAbsorption } from '../../shared/defaults.ts'
 import { POSTURE_HEIGHTS } from '../../shared/telemetry.ts'
 import type {
   BioSettings,
@@ -21,13 +21,41 @@ const MATERIAL_ACID_RATE: Record<GearMaterial, number> = {
 }
 
 function zoneExposureMult(zone: GearZone, item: OrganItem): number {
-  if (zone === 'internal') {
+  const z = normalizeGearZone(zone)
+  if (z === 'internal') {
     // Shielded inside prey until torso breaks down past 40%
     return item.zones.torso > 40 ? 0 : 1.0
   }
-  if (zone === 'head') return item.entry === 'head-first' ? 1.35 : 0.65
-  if (zone === 'legs') return item.entry === 'feet-first' ? 1.35 : 0.65
-  return 1.0
+  const heights = POSTURE_HEIGHTS[item.posture ?? 'curled'] ?? POSTURE_HEIGHTS.curled
+  let partH = heights.torso
+  let layerMult = 1.0
+  if (z === 'head' || z === 'neck') {
+    partH = heights.head
+  } else if (z === 'outerwear' || z === 'back') {
+    partH = heights.torso
+    layerMult = 1.15
+  } else if (z === 'top') {
+    partH = heights.torso
+  } else if (z === 'underwear_top') {
+    partH = heights.torso
+    layerMult = 0.82
+  } else if (z === 'hands') {
+    partH = heights.arms
+  } else if (z === 'bottoms') {
+    partH = (heights.pelvis + heights.legs) * 0.5
+  } else if (z === 'underwear_bottom') {
+    partH = heights.pelvis
+    layerMult = 0.82
+  } else if (z === 'socks') {
+    partH = heights.feet
+    layerMult = 0.88
+  } else if (z === 'shoes') {
+    partH = heights.feet
+    layerMult = 1.15
+  }
+  // Lower body parts (closer to bottom acid pool) wear faster than higher parts
+  const heightMult = clamp(1.35 - partH * 0.65, 0.72, 1.38)
+  return Number((heightMult * layerMult).toFixed(2))
 }
 
 const BASE_BREAKDOWN_PER_HOUR = 16 // %/hr baseline solid -> slurry
