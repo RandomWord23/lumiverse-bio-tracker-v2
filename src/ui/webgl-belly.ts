@@ -2,6 +2,16 @@ import { clamp, resolveBellyBuild } from '../shared/defaults.ts'
 import { resolveSkinPalette } from '../shared/skin-tones.ts'
 import type { BellyBuild, BellyTelemetry, BioState, BustShape, OrganItem, PreyPosture } from '../shared/schema'
 import type { BellyViewMode } from './gfx'
+import {
+  MIDRIFF_BASIS_B64,
+  MIDRIFF_INDICES_B64,
+  MIDRIFF_MAX_Y,
+  MIDRIFF_MIN_Y,
+  MIDRIFF_MORPHS_B64,
+  MIDRIFF_QUANT,
+  MIDRIFF_VERT_COUNT,
+  type MidriffMorphName,
+} from './midriff-mesh-data.ts'
 
 type V3 = [number, number, number]
 
@@ -22,101 +32,6 @@ interface PreyBodyProfile {
   ballsSize: number
 }
 
-interface MidriffSpec {
-  baseRx: number
-  waistPinch: number
-  hipFlare: number
-  frontDepth: number
-  backDepth: number
-  paunch: number
-  abDepth: number
-  sixPack: number
-  vLine: number
-  loveHandle: number
-  wideNavel: boolean
-}
-
-const MIDRIFF_SPECS: Record<Exclude<BellyBuild, 'auto'>, MidriffSpec> = {
-  petite: {
-    baseRx: 0.30,
-    waistPinch: 0.84,
-    hipFlare: 1.18,
-    frontDepth: 0.165,
-    backDepth: 0.16,
-    paunch: 0.005,
-    abDepth: 0.009,
-    sixPack: 0.0,
-    vLine: 0.011,
-    loveHandle: 0.0,
-    wideNavel: false,
-  },
-  average: {
-    baseRx: 0.345,
-    waistPinch: 0.85,
-    hipFlare: 1.24,
-    frontDepth: 0.188,
-    backDepth: 0.182,
-    paunch: 0.022,
-    abDepth: 0.004,
-    sixPack: 0.0,
-    vLine: 0.004,
-    loveHandle: 0.010,
-    wideNavel: false,
-  },
-  athletic: {
-    baseRx: 0.335,
-    waistPinch: 0.82,
-    hipFlare: 1.23,
-    frontDepth: 0.18,
-    backDepth: 0.175,
-    paunch: 0.005,
-    abDepth: 0.022,
-    sixPack: 0.004,
-    vLine: 0.019,
-    loveHandle: 0.0,
-    wideNavel: false,
-  },
-  muscular: {
-    baseRx: 0.385,
-    waistPinch: 0.88,
-    hipFlare: 1.13,
-    frontDepth: 0.20,
-    backDepth: 0.195,
-    paunch: 0.0,
-    abDepth: 0.030,
-    sixPack: 0.017,
-    vLine: 0.025,
-    loveHandle: 0.0,
-    wideNavel: false,
-  },
-  soft: {
-    baseRx: 0.405,
-    waistPinch: 0.94,
-    hipFlare: 1.31,
-    frontDepth: 0.222,
-    backDepth: 0.212,
-    paunch: 0.068,
-    abDepth: 0.0,
-    sixPack: 0.0,
-    vLine: 0.0,
-    loveHandle: 0.032,
-    wideNavel: true,
-  },
-  fat: {
-    baseRx: 0.46,
-    waistPinch: 1.05,
-    hipFlare: 1.35,
-    frontDepth: 0.265,
-    backDepth: 0.245,
-    paunch: 0.142,
-    abDepth: 0.0,
-    sixPack: 0.0,
-    vLine: 0.0,
-    loveHandle: 0.062,
-    wideNavel: true,
-  },
-}
-
 const vAdd = (u: V3, v: V3): V3 => [u[0] + v[0], u[1] + v[1], u[2] + v[2]]
 const vSub = (u: V3, v: V3): V3 => [u[0] - v[0], u[1] - v[1], u[2] - v[2]]
 const vScale = (u: V3, s: number): V3 => [u[0] * s, u[1] * s, u[2] * s]
@@ -134,6 +49,87 @@ const vNorm = (u: V3): V3 => {
 const smoothstep = (e0: number, e1: number, x: number): number => {
   const t = clamp((x - e0) / (e1 - e0 || 1e-6), 0, 1)
   return t * t * (3 - 2 * t)
+}
+
+function decodeBase64Bytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+function decodeInt16Floats(b64: string): Float32Array {
+  const bytes = decodeBase64Bytes(b64)
+  const view = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1)
+  const out = new Float32Array(view.length)
+  const inv = 1 / MIDRIFF_QUANT
+  for (let i = 0; i < view.length; i++) out[i] = view[i] * inv
+  return out
+}
+
+function decodeUint16(b64: string): Uint16Array {
+  const bytes = decodeBase64Bytes(b64)
+  return new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1)
+}
+
+interface DecodedMidriffAsset {
+  basis: Float32Array
+  indices: Uint16Array
+  morphs: Record<MidriffMorphName, Float32Array>
+  neighbors: number[][]
+  isBoundary: Uint8Array
+  edgeFade: Float32Array
+}
+
+let cachedAsset: DecodedMidriffAsset | null = null
+
+function getMidriffAsset(): DecodedMidriffAsset {
+  if (cachedAsset) return cachedAsset
+  const basis = decodeInt16Floats(MIDRIFF_BASIS_B64)
+  const indices = decodeUint16(MIDRIFF_INDICES_B64)
+  const morphs = {} as Record<MidriffMorphName, Float32Array>
+  for (const key of Object.keys(MIDRIFF_MORPHS_B64) as MidriffMorphName[]) {
+    morphs[key] = decodeInt16Floats(MIDRIFF_MORPHS_B64[key])
+  }
+
+  // Build 1-ring adjacency + detect top/bottom open boundary rings
+  const adjSets: Set<number>[] = Array.from({ length: MIDRIFF_VERT_COUNT }, () => new Set<number>())
+  const edgeCounts = new Map<number, number>()
+  const addEdge = (a: number, b: number) => {
+    adjSets[a].add(b)
+    adjSets[b].add(a)
+    const lo = a < b ? a : b
+    const hi = a < b ? b : a
+    const key = lo * 65536 + hi
+    edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1)
+  }
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i]
+    const b = indices[i + 1]
+    const c = indices[i + 2]
+    addEdge(a, b)
+    addEdge(b, c)
+    addEdge(c, a)
+  }
+
+  const isBoundary = new Uint8Array(MIDRIFF_VERT_COUNT)
+  for (const [key, count] of edgeCounts.entries()) {
+    if (count === 1) {
+      isBoundary[Math.floor(key / 65536)] = 1
+      isBoundary[key % 65536] = 1
+    }
+  }
+
+  const neighbors = adjSets.map((s) => Array.from(s))
+  const edgeFade = new Float32Array(MIDRIFF_VERT_COUNT)
+  const ySpan = Math.max(0.01, MIDRIFF_MAX_Y - MIDRIFF_MIN_Y)
+  for (let i = 0; i < MIDRIFF_VERT_COUNT; i++) {
+    const yNorm = (basis[i * 3 + 1] - MIDRIFF_MIN_Y) / ySpan
+    edgeFade[i] = smoothstep(0.0, 0.08, yNorm) * smoothstep(1.0, 0.92, yNorm)
+  }
+
+  cachedAsset = { basis, indices, morphs, neighbors, isBoundary, edgeFade }
+  return cachedAsset
 }
 
 function buildPreyBodyProfile(item: OrganItem): PreyBodyProfile {
@@ -449,7 +445,7 @@ function evalMannequinGrad(p: V3, parts: CapsulePart[], k = 0.046): V3 {
 
 /** High-precision raycast inward along `dir` from `origin` to find exact outer surface of mannequin SDF. */
 function findMannequinHitRadius(origin: V3, dir: V3, parts: CapsulePart[], skinPad: number, blendK: number): number {
-  const steps = 44
+  const steps = 40
   const rMax = 1.45
   let rOutside = rMax
   let rInside = -1
@@ -494,48 +490,46 @@ interface VolumeBreakdown {
 }
 
 /**
- * Generates an anatomically sculpted 3D human midriff (underbust -> hourglass waist -> flaring hips)
- * tailored to the character's build (`petite`, `average`, `athletic`, `muscular`, `soft`, `fat`) and hip ratio!
- * - When empty: renders the real flat/toned/athletic/soft midriff with linea alba, 11-lines, V-line, lumbar arch & navel.
- * - As stomach fills or solid prey is swallowed: the front abdominal wall swells seamlessly OUT of the midriff,
- *   fading flat ab lines taut while draping smoothly over the volume-scaled 3D posed mannequin(s)!
+ * Evaluates the real sculpted MakeHuman / MPFB2 CC0 anatomical midriff mesh + shape keys:
+ * - Blends the selected build morph (`petite`, `average`, `athletic`, `muscular`, `soft`, `fat`)
+ *   + live `hipsWide` morph from the character's actual `Hips (cm)`.
+ * - Applies MakeHuman's real anatomical `pregnant` morph for natural stomach expansion,
+ *   plus outward 3D mannequin contour push & 1-ring elastic cloth relaxation over the front wall!
  */
-function buildMidriffBellyMesh(
+function buildRealMidriffMesh(
   vol: VolumeBreakdown,
   parts: CapsulePart[],
   build: Exclude<BellyBuild, 'auto'>,
   predHipRatio: number,
 ): MeshData {
-  const segU = 76
-  const segV = 60
-  const cols = segU + 1
-  const rows = segV + 1
-  const vCount = cols * rows
-
-  const spec = MIDRIFF_SPECS[build]
-  const hipScale = clamp(0.62 + predHipRatio * 0.38, 0.86, 1.28)
-  const hipFlare = spec.hipFlare * hipScale
+  const asset = getMidriffAsset()
+  const vCount = MIDRIFF_VERT_COUNT
 
   const hasPrey = parts.length > 0 && vol.preyProg < 0.96
   const tightness = hasPrey
     ? clamp(1 - vol.preyProg * 0.84, 0.14, 1) * clamp(1 - vol.slurryRatio * 0.68, 0.22, 1)
     : 0
-  const skinPad = 0.042 + (1 - tightness) * 0.032
+  const skinPad = 0.038 + (1 - tightness) * 0.03
 
   const fluidLin = vol.nonPreyFrac > 0.002 ? Math.cbrt(vol.nonPreyFrac) : 0
   const liqLin = vol.liquidFrac > 0.002 ? Math.cbrt(vol.liquidFrac) : 0
-  const gasLin = vol.gasFrac > 0.002 ? Math.cbrt(vol.gasFrac) : 0
   const totalLin = vol.totalFrac > 0.002 ? Math.cbrt(vol.totalFrac) : 0
 
-  // Smoothly stretch flat ab definition away as abdominal distension increases
-  const distension = clamp(totalLin * 0.95 + (hasPrey ? 0.55 : 0), 0, 1)
-  const reliefFade = clamp(1 - distension * 1.45, 0, 1)
+  // Morph weights on the real MakeHuman mesh
+  const buildMorph: Float32Array | null =
+    build === 'average' ? null : asset.morphs[build as MidriffMorphName]
+  const hipDelta = asset.morphs.hipsWide
+  const pregDelta = asset.morphs.pregnant
+  const hipWeight = clamp((predHipRatio - 1.0) * 1.35, -0.35, 1.35)
 
-  // Measure mannequin bounding box if prey is present so belly dome fits snugly without fake side-balloons!
-  let mOrigin: V3 = [0, -0.05, 0.18]
-  let mHalfX = 0
-  let mHalfY = 0
-  let mMaxZ = 0
+  // Real MakeHuman pregnant morph smoothly expands the abdomen from 0% flat -> full rounded belly!
+  // For pure solid prey, keep base pregWeight snug so the mannequin contours drive the shape cleanly!
+  const pregWeight = hasPrey
+    ? clamp(0.45 + totalLin * 0.85 + fluidLin * 0.45, 0.35, 1.85)
+    : clamp(totalLin * 1.35, 0, 1.95)
+
+  // Measure mannequin center if prey is present
+  let mOrigin: V3 = [0, -0.05, 0.22]
   if (hasPrey) {
     let minX = 1e9, maxX = -1e9
     let minY = 1e9, maxY = -1e9
@@ -549,286 +543,116 @@ function buildMidriffBellyMesh(
       maxZ = Math.max(maxZ, c.a[2] + c.ra, c.b[2] + c.rb)
     }
     mOrigin = [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5]
-    mHalfX = Math.max(0.16, (maxX - minX) * 0.5)
-    mHalfY = Math.max(0.20, (maxY - minY) * 0.5)
-    mMaxZ = maxZ
   }
-
-  const yTop = 0.60
-  const yBot = -0.58
 
   const verts: V3[] = new Array(vCount)
-  const baseMidriffZ = new Float32Array(vCount)
-  const swellMasks = new Float32Array(vCount)
-  const edgeFade = new Float32Array(vCount)
-  const navelAO = new Float32Array(vCount)
-  navelAO.fill(1.0)
+  const baseFlatZ = new Float32Array(vCount)
+  const bellyMask = new Float32Array(vCount)
+  const ySpan = Math.max(0.01, MIDRIFF_MAX_Y - MIDRIFF_MIN_Y)
 
-  // 1. Build sculpted anatomical midriff + seamless abdominal belly expansion
-  for (let iv = 0; iv < rows; iv++) {
-    const v = iv / segV // 0 (top underbust) -> 1 (bottom hips)
-    const t = 1 - 2 * v // +1 (top) -> 0 (mid) -> -1 (bottom)
-    const y = yBot + (1 - v) * (yTop - yBot)
+  // 1. Evaluate MakeHuman Basis + Build + Hips + Pregnant morphs
+  for (let i = 0; i < vCount; i++) {
+    const i3 = i * 3
+    let px = asset.basis[i3]
+    let py = asset.basis[i3 + 1]
+    let pz = asset.basis[i3 + 2]
 
-    // Smooth vignette fade at the very top/bottom crop edges so no harsh cut shows when rotating
-    const ef = smoothstep(0.0, 0.085, v) * smoothstep(1.0, 0.915, v)
-
-    // Hourglass midriff width profile: ribcage -> narrowest waist slightly ABOVE navel (t ≈ +0.16) -> flaring hips!
-    const waistBell = Math.exp(-Math.pow((t - 0.16) / 0.52, 2))
-    const hipCurve = smoothstep(0.12, -0.82, t)
-    const ribFlare = smoothstep(0.45, 0.98, t) * 0.05
-    const widthMult = 1.0 - (1.0 - spec.waistPinch) * waistBell + (hipFlare - 1.0) * hipCurve + ribFlare
-    const localRx = spec.baseRx * widthMult
-
-    // Natural side profile depths: front ribcage/tummy & back lumbar arch (small of back -> glute flare)
-    const lumbarSway = Math.exp(-Math.pow((t - 0.05) / 0.48, 2)) * 0.032
-    const gluteCurve = smoothstep(-0.25, -0.95, t) * 0.062
-    const upperBackCurve = smoothstep(0.35, 0.95, t) * 0.025
-    const localRzBack = spec.backDepth - lumbarSway + gluteCurve + upperBackCurve
-    const localRzFront = spec.frontDepth + smoothstep(0.45, 0.95, t) * 0.014 - smoothstep(-0.60, -1.0, t) * 0.02
-
-    for (let iu = 0; iu < cols; iu++) {
-      const u = iu / segU
-      const theta = u * Math.PI * 2
-      const sinT = Math.sin(theta) // -1 left .. +1 right
-      const cosT = Math.cos(theta) // +1 front .. -1 back
-      const absX = Math.abs(sinT)
-
-      const idx = iv * cols + iu
-      edgeFade[idx] = ef
-
-      // Soft squircle cross-section (flat-fronted human abdomen + rounded oblique sides, NOT a cylinder!)
-      const squircle = 1 + 0.065 * Math.pow(Math.sin(2 * theta), 2)
-      let px = sinT * localRx * squircle
-      let py = y
-      const rzBase = cosT >= 0 ? localRzFront : localRzBack
-      let pz = cosT * rzBase * squircle
-
-      const frontFacing = smoothstep(0.05, 0.68, cosT)
-      const backFacing = smoothstep(-0.15, -0.82, cosT)
-
-      // Subtle spinal furrow on the back (-Z)
-      if (backFacing > 0.01) {
-        const spineGroove = Math.exp(-Math.pow(sinT / 0.13, 2))
-        pz += spineGroove * 0.016 * backFacing
-      }
-
-      // ── Build-specific anatomical surface sculpting on the front abdomen ──
-      if (frontFacing > 0.01) {
-        // Gentle flat-front abdominal plane on lean/athletic/muscular builds
-        if (spec.paunch < 0.03) {
-          pz -= 0.018 * Math.pow(Math.max(0, cosT), 2.5) * reliefFade
-        }
-
-        // 1. Central Linea Alba (vertical groove from underbust down to navel)
-        if (spec.abDepth > 0) {
-          const lineaAlba =
-            Math.exp(-Math.pow(sinT / 0.115, 2)) *
-            smoothstep(-0.28, 0.06, t) *
-            smoothstep(1.02, 0.72, t)
-          pz -= spec.abDepth * 0.78 * lineaAlba * frontFacing * reliefFade
-
-          // 2. Twin "11" Lines (Linea Semilunaris) + sculpted Rectus Abdominis bands!
-          const edgeX = 0.37 + 0.045 * clamp(t, -0.5, 0.85)
-          const elevenLine =
-            Math.exp(-Math.pow((absX - edgeX) / 0.092, 2)) *
-            smoothstep(-0.60, -0.18, t) *
-            smoothstep(0.96, 0.66, t)
-          const rectusBand =
-            smoothstep(0.045, 0.14, absX) *
-            (1 - smoothstep(edgeX - 0.09, edgeX + 0.01, absX)) *
-            smoothstep(-0.56, -0.12, t) *
-            smoothstep(0.94, 0.64, t)
-          pz += (rectusBand * spec.abDepth * 0.62 - elevenLine * spec.abDepth * 1.05) * frontFacing * reliefFade
-
-          // 3. Optional 6-Pack Horizontal Intersections (muscular, faintest hint on athletic)
-          if (spec.sixPack > 0) {
-            const packLines =
-              Math.exp(-Math.pow((t - 0.56) / 0.072, 2)) +
-              Math.exp(-Math.pow((t - 0.22) / 0.072, 2)) +
-              0.72 * Math.exp(-Math.pow((t + 0.06) / 0.075, 2))
-            pz -= packLines * rectusBand * spec.sixPack * frontFacing * reliefFade
-          }
-        }
-
-        // 4. Lower Pelvic V-Line / Iliac Crest (iconic diagonal athletic hip lines!)
-        if (spec.vLine > 0 && t < -0.15 && absX > 0.18 && absX < 0.82) {
-          const vTargetT = -0.34 - (0.68 - absX) * 1.38
-          const vDist = t - vTargetT
-          const vWindow = smoothstep(0.18, 0.30, absX) * smoothstep(0.82, 0.66, absX) * smoothstep(-0.16, -0.36, t)
-          const hipRidge = Math.exp(-Math.pow((vDist - 0.075) / 0.075, 2)) * 0.52
-          const vCrease = Math.exp(-Math.pow(vDist / 0.062, 2)) * 0.88
-          pz += (hipRidge - vCrease) * spec.vLine * vWindow * frontFacing * reliefFade
-        }
-
-        // 5. Soft / Fat natural lower paunch, subtle overhang fold & love handles
-        if (spec.paunch > 0) {
-          const paunchBell = Math.exp(-Math.pow((t + 0.28) / 0.44, 2)) * Math.pow(Math.max(0, cosT), 1.35)
-          pz += spec.paunch * paunchBell
-          if (spec.paunch > 0.09) {
-            // Subtle lower abdominal overhang fold on fat build
-            const foldCrease = Math.exp(-Math.pow((t + 0.74) / 0.075, 2)) * Math.pow(Math.max(0, cosT), 1.2)
-            pz -= foldCrease * 0.026
-            py -= paunchBell * 0.032
-          }
-        }
-      }
-
-      if (spec.loveHandle > 0) {
-        const sideMask = Math.pow(absX, 2.2) * Math.exp(-Math.pow((t + 0.12) / 0.46, 2))
-        px += Math.sign(sinT) * spec.loveHandle * sideMask
-      }
-
-      baseMidriffZ[idx] = pz
-
-      // ── Seamless Abdominal Belly Inflation (emerges out of the midriff while ribs/hips/back stay grounded!) ──
-      const vBell = smoothstep(0.95, 0.38, t) * smoothstep(-0.96, -0.42, t)
-      const hBell = smoothstep(-0.22, 0.72, cosT)
-      const swellMask = vBell * hBell
-      swellMasks[idx] = swellMask
-
-      if (swellMask > 0.002 && (hasPrey || fluidLin > 0.01)) {
-        // 1. Fluid/gas dome swell (lower-heavy for liquid/slurry, rounder higher for gas)
-        const gravY = Math.exp(-Math.pow((t + 0.22 - gasLin * 0.14) / 0.56, 2))
-        const fluidZ = fluidLin * (0.36 + liqLin * 0.08) * gravY * Math.pow(Math.max(0, cosT), 0.75)
-        const fluidX = fluidLin * 0.13 * vBell * Math.max(0, cosT + 0.35)
-        const fluidSagY = -liqLin * 0.085 * vBell * Math.max(0, cosT)
-
-        let targetX = px + Math.sign(sinT) * fluidX * (0.35 + 0.65 * absX)
-        let targetY = py + fluidSagY
-        let targetZ = pz + fluidZ * hBell
-
-        if (hasPrey) {
-          // 2. Snug rounded belly dome fitted to the mannequin's actual 3D bounds (NO fake side-balloons!)
-          const domeHalfX = Math.max(localRx, mHalfX * 1.14 + fluidLin * 0.16)
-          const domeFrontZ = Math.max(targetZ, mMaxZ * 0.88 + fluidLin * 0.14)
-          const domeRadY = Math.max(0.28, mHalfY * 1.06 + fluidLin * 0.14)
-          const dyNorm = (py - mOrigin[1]) / domeRadY
-          const domeV = clamp(1 - dyNorm * dyNorm, 0, 1)
-          const domeProfile = Math.sqrt(domeV)
-
-          const domeZ = mOrigin[2] + (domeFrontZ - mOrigin[2]) * Math.pow(Math.max(0, cosT), 0.72) * domeProfile
-          const domeX = sinT * (localRx + (domeHalfX - localRx) * domeProfile * Math.max(0, cosT + 0.25))
-
-          // Blend smoothly from torso frame into snug prey dome
-          const domeBlend = clamp(swellMask * 1.25, 0, 1)
-          targetX = targetX + (domeX - targetX) * domeBlend
-          targetZ = smax(targetZ, targetZ + (domeZ - targetZ) * domeBlend, 0.06)
-
-          // 3. Outward mannequin contour push (knees, head, butt, bust, hands push cleanly through taut skin!)
-          if (tightness > 0.06 && cosT > -0.1) {
-            const rel: V3 = [targetX - mOrigin[0], targetY - mOrigin[1], targetZ - mOrigin[2]]
-            const rBase = vLen(rel)
-            if (rBase > 1e-4) {
-              const dir: V3 = [rel[0] / rBase, rel[1] / rBase, rel[2] / rBase]
-              const rHit = findMannequinHitRadius(mOrigin, dir, parts, skinPad, 0.048)
-              if (rHit > 0) {
-                const rPush = smax(rBase, rHit, 0.085)
-                const rFinal = rBase + (rPush - rBase) * tightness * smoothstep(-0.1, 0.55, cosT) * clamp(vBell * 1.3, 0, 1)
-                targetX = mOrigin[0] + dir[0] * rFinal
-                targetY = mOrigin[1] + dir[1] * rFinal
-                targetZ = mOrigin[2] + dir[2] * rFinal
-              }
-            }
-          }
-        }
-
-        px = targetX
-        py = targetY
-        pz = targetZ
-      }
-
-      verts[idx] = [px, py, pz]
+    if (buildMorph) {
+      px += buildMorph[i3]
+      py += buildMorph[i3 + 1]
+      pz += buildMorph[i3 + 2]
     }
+    if (Math.abs(hipWeight) > 0.01) {
+      px += hipDelta[i3] * hipWeight
+      py += hipDelta[i3 + 1] * hipWeight
+      pz += hipDelta[i3 + 2] * hipWeight
+    }
+    baseFlatZ[i] = pz
+
+    // Apply MakeHuman's real anatomical pregnant expansion + subtle heavy-slurry gravity sag
+    if (pregWeight > 0.005) {
+      px += pregDelta[i3] * pregWeight
+      py += pregDelta[i3 + 1] * pregWeight
+      pz += pregDelta[i3 + 2] * pregWeight
+    }
+
+    const yNorm = (asset.basis[i3 + 1] - MIDRIFF_MIN_Y) / ySpan
+    const frontFactor = smoothstep(-0.04, 0.22, pz)
+    const vFactor = smoothstep(0.04, 0.24, yNorm) * smoothstep(0.96, 0.78, yNorm)
+    const mask = frontFactor * vFactor * (asset.isBoundary[i] ? 0 : 1)
+    bellyMask[i] = mask
+
+    if (liqLin > 0.05 && mask > 0.01) {
+      py -= liqLin * 0.055 * mask
+    }
+
+    // 2. Outward 3D mannequin contour push over front belly wall (never shrinks/vacuum-wraps!)
+    if (hasPrey && tightness > 0.06 && mask > 0.03) {
+      const rel: V3 = [px - mOrigin[0], py - mOrigin[1], pz - mOrigin[2]]
+      const rBase = vLen(rel)
+      if (rBase > 1e-4) {
+        const dir: V3 = [rel[0] / rBase, rel[1] / rBase, rel[2] / rBase]
+        const rHit = findMannequinHitRadius(mOrigin, dir, parts, skinPad, 0.046)
+        if (rHit > 0) {
+          const rPush = smax(rBase, rHit, 0.078)
+          const rFinal = rBase + (rPush - rBase) * tightness * mask
+          px = mOrigin[0] + dir[0] * rFinal
+          py = mOrigin[1] + dir[1] * rFinal
+          pz = mOrigin[2] + dir[2] * rFinal
+        }
+      }
+    }
+
+    verts[i] = [px, py, pz]
   }
 
-  // 2. Thick-skin elastic cloth relaxation ONLY over the inflated belly zone (preserves crisp flat-belly abs!)
-  if (hasPrey || fluidLin > 0.08) {
-    const relaxPasses = hasPrey ? Math.round(9 + (1 - tightness) * 6) : 3
+  // 3. Constrained 1-ring elastic cloth relaxation ONLY when solid prey pushes the belly out
+  //    (zero smoothing when flat/empty so MakeHuman's sculpted navel, abs, and hips stay 100% razor-sharp!)
+  if (hasPrey) {
+    const relaxPasses = Math.round(6 + (1 - tightness) * 5)
     const tmp: V3[] = new Array(vCount)
     for (let pass = 0; pass < relaxPasses; pass++) {
-      for (let iv = 0; iv < rows; iv++) {
-        for (let iu = 0; iu < cols; iu++) {
-          const idx = iv * cols + iu
-          const w = swellMasks[idx]
-          if (iv === 0 || iv === rows - 1 || w < 0.02) {
-            tmp[idx] = verts[idx]
-            continue
-          }
-          const iuL = iu === 0 ? segU - 1 : iu - 1
-          const iuR = iu === segU ? 1 : iu + 1
-          const a = verts[iv * cols + iuL]
-          const b = verts[iv * cols + iuR]
-          const c = verts[(iv - 1) * cols + iu]
-          const d = verts[(iv + 1) * cols + iu]
-          const cur = verts[idx]
-          const avg: V3 = [
-            (a[0] + b[0] + c[0] + d[0]) * 0.25,
-            (a[1] + b[1] + c[1] + d[1]) * 0.25,
-            (a[2] + b[2] + c[2] + d[2]) * 0.25,
-          ]
-          const blend = 0.44 * w
-          let nx = cur[0] + (avg[0] - cur[0]) * blend
-          let ny = cur[1] + (avg[1] - cur[1]) * blend
-          let nz = cur[2] + (avg[2] - cur[2]) * blend
-
-          if (hasPrey && tightness > 0.14 && w > 0.15) {
-            const dist = evalMannequinDist([nx, ny, nz], parts, 0.048)
-            if (dist < skinPad) {
-              const g = evalMannequinGrad([nx, ny, nz], parts, 0.048)
-              const push = (skinPad - dist) * clamp(tightness * 0.92, 0, 1) * w
-              nx += g[0] * push
-              ny += g[1] * push
-              nz += g[2] * push
-            }
-          }
-          tmp[idx] = [nx, ny, nz]
+      for (let i = 0; i < vCount; i++) {
+        const w = bellyMask[i]
+        const nbrs = asset.neighbors[i]
+        if (w < 0.04 || asset.isBoundary[i] || nbrs.length === 0) {
+          tmp[i] = verts[i]
+          continue
         }
+        let ax = 0, ay = 0, az = 0
+        for (let k = 0; k < nbrs.length; k++) {
+          const nv = verts[nbrs[k]]
+          ax += nv[0]
+          ay += nv[1]
+          az += nv[2]
+        }
+        const invN = 1 / nbrs.length
+        ax *= invN
+        ay *= invN
+        az *= invN
+        const cur = verts[i]
+        const blend = 0.36 * w
+        let nx = cur[0] + (ax - cur[0]) * blend
+        let ny = cur[1] + (ay - cur[1]) * blend
+        let nz = cur[2] + (az - cur[2]) * blend
+
+        if (tightness > 0.14 && w > 0.16) {
+          const dist = evalMannequinDist([nx, ny, nz], parts, 0.046)
+          if (dist < skinPad) {
+            const g = evalMannequinGrad([nx, ny, nz], parts, 0.046)
+            const push = (skinPad - dist) * clamp(tightness * 0.92, 0, 1) * w
+            nx += g[0] * push
+            ny += g[1] * push
+            nz += g[2] * push
+          }
+        }
+        tmp[i] = [nx, ny, nz]
       }
       for (let i = 0; i < vCount; i++) verts[i] = tmp[i]
     }
   }
 
-  // 3. Crisp anatomical navel (applied AFTER cloth relaxation so it stays clean & sharp like Image 2!)
-  const navY = -0.14 - liqLin * 0.06
-  const navRx = spec.wideNavel ? 0.028 : 0.017
-  const navRy = spec.wideNavel ? 0.022 : 0.036
-  for (let i = 0; i < vCount; i++) {
-    const pt = verts[i]
-    if (pt[2] > 0.06) {
-      const nx = pt[0] / navRx
-      const ny = (pt[1] - navY) / navRy
-      const r2 = nx * nx + ny * ny
-      if (r2 < 2.2) {
-        const dimple = Math.exp(-r2 * 2.5)
-        // Subtle upper navel hood ridge just above the dimple (gives real photo-like navel shadow!)
-        const hoodY = (pt[1] - (navY + navRy * 0.85)) / (navRy * 0.55)
-        const hood = Math.exp(-(nx * nx * 0.8 + hoodY * hoodY) * 2.0) * 0.0045
-        const popOut = vol.totalFrac > 1.05
-        pt[2] += (popOut ? dimple * 0.009 : -dimple * 0.016) + hood
-        navelAO[i] = popOut ? 1.0 : clamp(1.0 - dimple * 0.42, 0.58, 1.0)
-      }
-    }
-  }
-
-  // 4. Outward CCW triangle indices + smooth vertex normals + valley AO + stretch
-  const indices = new Uint16Array(segU * segV * 6)
-  let ptr = 0
-  for (let iv = 0; iv < segV; iv++) {
-    for (let iu = 0; iu < segU; iu++) {
-      const a = iv * cols + iu
-      const b = a + 1
-      const c = (iv + 1) * cols + iu
-      const d = c + 1
-      indices[ptr++] = a
-      indices[ptr++] = c
-      indices[ptr++] = b
-      indices[ptr++] = b
-      indices[ptr++] = c
-      indices[ptr++] = d
-    }
-  }
-
+  // 4. Pack positions, smooth vertex normals, concave valley AO & peak stretch
   const positions = new Float32Array(vCount * 3)
   const normals = new Float32Array(vCount * 3)
   const ao = new Float32Array(vCount)
@@ -838,10 +662,11 @@ function buildMidriffBellyMesh(
     positions[i * 3] = verts[i][0]
     positions[i * 3 + 1] = verts[i][1]
     positions[i * 3 + 2] = verts[i][2]
-    const outZ = Math.max(0, verts[i][2] - baseMidriffZ[i])
-    stretch[i] = clamp(outZ * 3.2, 0, 1) * swellMasks[i]
+    const outZ = Math.max(0, verts[i][2] - baseFlatZ[i])
+    stretch[i] = clamp(outZ * 2.8, 0, 1) * bellyMask[i]
   }
 
+  const indices = asset.indices
   for (let i = 0; i < indices.length; i += 3) {
     const ia = indices[i]
     const ib = indices[i + 1]
@@ -856,43 +681,31 @@ function buildMidriffBellyMesh(
     }
   }
 
-  // Stitch seam normals cleanly at iu = 0 / iu = segU
-  for (let iv = 0; iv < rows; iv++) {
-    const i0 = iv * cols
-    const i1 = iv * cols + segU
-    for (let c = 0; c < 3; c++) {
-      const sum = normals[i0 * 3 + c] + normals[i1 * 3 + c]
-      normals[i0 * 3 + c] = sum
-      normals[i1 * 3 + c] = sum
-    }
-  }
+  for (let i = 0; i < vCount; i++) {
+    const n = vNorm([normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]])
+    normals[i * 3] = n[0]
+    normals[i * 3 + 1] = n[1]
+    normals[i * 3 + 2] = n[2]
 
-  for (let iv = 0; iv < rows; iv++) {
-    for (let iu = 0; iu < cols; iu++) {
-      const idx = iv * cols + iu
-      const n = vNorm([normals[idx * 3], normals[idx * 3 + 1], normals[idx * 3 + 2]])
-      normals[idx * 3] = n[0]
-      normals[idx * 3 + 1] = n[1]
-      normals[idx * 3 + 2] = n[2]
-
-      if (iv > 0 && iv < rows - 1) {
-        const iuL = iu === 0 ? segU - 1 : iu - 1
-        const iuR = iu === segU ? 1 : iu + 1
-        const avg: V3 = [
-          (verts[iv * cols + iuL][0] + verts[iv * cols + iuR][0] + verts[(iv - 1) * cols + iu][0] + verts[(iv + 1) * cols + iu][0]) * 0.25,
-          (verts[iv * cols + iuL][1] + verts[iv * cols + iuR][1] + verts[(iv - 1) * cols + iu][1] + verts[(iv + 1) * cols + iu][1]) * 0.25,
-          (verts[iv * cols + iuL][2] + verts[iv * cols + iuR][2] + verts[(iv - 1) * cols + iu][2] + verts[(iv + 1) * cols + iu][2]) * 0.25,
-        ]
-        const lap = vSub(avg, verts[idx])
-        const concavity = Math.max(0, vDot(lap, n))
-        ao[idx] = clamp(1.0 - concavity * 42.0, 0.50, 1.0) * navelAO[idx]
-      } else {
-        ao[idx] = navelAO[idx]
+    const nbrs = asset.neighbors[i]
+    if (!asset.isBoundary[i] && nbrs.length > 0) {
+      let ax = 0, ay = 0, az = 0
+      for (let k = 0; k < nbrs.length; k++) {
+        const nv = verts[nbrs[k]]
+        ax += nv[0]
+        ay += nv[1]
+        az += nv[2]
       }
+      const invN = 1 / nbrs.length
+      const lap: V3 = [ax * invN - verts[i][0], ay * invN - verts[i][1], az * invN - verts[i][2]]
+      const concavity = Math.max(0, vDot(lap, n))
+      ao[i] = clamp(1.0 - concavity * 48.0, 0.44, 1.0)
+    } else {
+      ao[i] = 1.0
     }
   }
 
-  return { positions, normals, ao, stretch, edgeFade, indices }
+  return { positions, normals, ao, stretch, edgeFade: asset.edgeFade, indices }
 }
 
 /** Builds a smooth, outward-wound (CCW) 3D capsule mesh for the posed mannequin(s) inside X-Ray mode. */
@@ -995,13 +808,13 @@ varying float vEdgeFade;
 
 void main() {
   vec3 p = aPos;
-  float frontMask = smoothstep(-0.05, 0.35, p.z) * aEdgeFade;
-  float breath = sin(uTime * 1.9) * 0.008;
-  float jig = uJiggle * sin(uTime * 15.0) * 0.036;
+  float frontMask = smoothstep(-0.02, 0.35, p.z) * aEdgeFade;
+  float breath = sin(uTime * 1.9) * 0.007;
+  float jig = uJiggle * sin(uTime * 15.0) * 0.032;
   p.z += breath * frontMask;
   p.y -= jig * frontMask;
   if (uStruggle > 0.05) {
-    p += aNorm * sin(uTime * 4.2 + p.y * 8.0 + p.x * 6.0) * 0.0055 * uStruggle * frontMask;
+    p += aNorm * sin(uTime * 4.2 + p.y * 8.0 + p.x * 6.0) * 0.005 * uStruggle * frontMask;
   }
 
   float c = cos(uYaw), s = sin(uYaw);
@@ -1014,10 +827,10 @@ void main() {
   vStretch = aStretch;
   vEdgeFade = aEdgeFade;
 
-  float camZ = 2.42;
+  float camZ = 2.55;
   float nearP = 0.5;
   float farP = 6.0;
-  float fovScale = 1.95;
+  float fovScale = 2.15;
   float depth = camZ - rp.z;
   float clipZ = (depth * (farP + nearP) - 2.0 * farP * nearP) / (farP - nearP);
   gl_Position = vec4((rp.x * fovScale) / uAspect, rp.y * fovScale, clipZ, depth);
@@ -1049,15 +862,14 @@ void main() {
   if (uPassMode > 1.5 && uPassMode < 2.5) n = -n;
   vec3 v = vec3(0.0, 0.0, 1.0);
 
-  // Raking high side-top sculptural key light + warm back-rim light
-  // makes athletic 11-lines, V-line, navel, and stretched prey bulges pop in crisp 3D relief!
-  vec3 lKey = normalize(vec3(-0.80, 0.58, 0.28));
+  // Studio raking key light (high upper-left) + warm terminator SSS + opposite rim light
+  vec3 lKey = normalize(vec3(-0.76, 0.62, 0.34));
   vec3 lRim = normalize(vec3(0.84, -0.18, -0.22));
   vec3 lBounce = normalize(vec3(0.25, -0.85, 0.35));
 
   float nDotL = dot(n, lKey);
   float diff = clamp(nDotL, 0.0, 1.0);
-  float wrapDiff = clamp((nDotL + 0.24) / 1.24, 0.0, 1.0);
+  float wrapDiff = clamp((nDotL + 0.28) / 1.28, 0.0, 1.0);
   float rimDiff = pow(clamp(dot(n, lRim), 0.0, 1.0), 1.6);
   float bounceDiff = clamp(dot(n, lBounce), 0.0, 1.0);
   float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
@@ -1075,28 +887,28 @@ void main() {
     return;
   }
 
-  vec3 valleyTint = mix(uSkinDark * vec3(0.82, 0.66, 0.64), vec3(1.0), vAo);
+  vec3 valleyTint = mix(uSkinDark * vec3(0.80, 0.62, 0.60), vec3(1.0), vAo);
   vec3 deepShadow = uSkinDark * vec3(0.78, 0.68, 0.68);
-  vec3 skin = mix(deepShadow, uSkinMid, smoothstep(0.0, 0.52, wrapDiff));
-  skin = mix(skin, uSkinLight, smoothstep(0.36, 0.98, diff) * 0.90);
+  vec3 skin = mix(deepShadow, uSkinMid, smoothstep(0.0, 0.50, wrapDiff));
+  skin = mix(skin, uSkinLight, smoothstep(0.36, 0.98, diff) * 0.88);
   float sssBand = exp(-nDotL * nDotL * 7.2) * 0.24;
-  skin = mix(skin, uSkinLight * 1.06, vStretch * 0.22);
+  skin = mix(skin, uSkinLight * 1.05, vStretch * 0.18);
   vec3 shaded = skin * valleyTint + vec3(0.92, 0.32, 0.24) * sssBand * vAo;
-  shaded += uSkinMid * rimDiff * 0.22 * vAo;
+  shaded += uSkinMid * rimDiff * 0.20 * vAo;
   shaded += uSkinDark * bounceDiff * 0.14;
 
   vec3 halfV = normalize(lKey + v);
-  float spec = pow(clamp(dot(n, halfV), 0.0, 1.0), 26.0);
-  shaded += vec3(1.0, 0.96, 0.92) * spec * (0.06 + clamp(uFill, 0.0, 1.2) * 0.06 + vStretch * 0.08);
-  shaded += uSkinLight * fresnel * 0.09;
+  float spec = pow(clamp(dot(n, halfV), 0.0, 1.0), 28.0);
+  shaded += vec3(1.0, 0.96, 0.92) * spec * (0.05 + clamp(uFill, 0.0, 1.2) * 0.05 + vStretch * 0.07);
+  shaded += uSkinLight * fresnel * 0.08;
 
   if (uFill > 1.0) {
-    shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.28;
+    shaded += vec3(0.92, 0.22, 0.34) * fresnel * 0.26;
   }
 
   if (uPassMode > 1.5) {
-    float wave = sin(vWorldPos.x * 10.0 + uTime * 3.0) * 0.016 + cos(vWorldPos.z * 8.0 - uTime * 2.2) * 0.012;
-    float liqY = mix(-0.48, 0.42, clamp(uAcid * 0.38 + clamp(uFill, 0.0, 1.1) * 0.48, 0.08, 0.90)) + wave;
+    float wave = sin(vWorldPos.x * 10.0 + uTime * 3.0) * 0.014 + cos(vWorldPos.z * 8.0 - uTime * 2.2) * 0.010;
+    float liqY = mix(-0.44, 0.38, clamp(uAcid * 0.38 + clamp(uFill, 0.0, 1.1) * 0.48, 0.08, 0.90)) + wave;
     vec3 acidCol = mix(vec3(0.16, 0.84, 0.56), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
     bool isBack = uPassMode < 2.5;
     if (vWorldPos.y < liqY && (uFill > 0.02 || uAcid > 0.3)) {
@@ -1110,7 +922,6 @@ void main() {
     return;
   }
 
-  // Smooth studio crop fade at top underbust and bottom hip edges
   gl_FragColor = vec4(mix(bgCol, shaded, vEdgeFade), 1.0);
 }
 `
@@ -1171,11 +982,10 @@ let savedYaw = 0
 let lastMode: BellyViewMode = 'front'
 
 /**
- * WebGL 3D Anatomical Midriff + Volume-True Stretched Belly & Posed Mannequin Renderer:
- * - Renders a real sculpted human midriff (petite, average, athletic, muscular, soft, fat)
- *   with hourglass waist, flaring hips, lumbar arch, linea alba, 11-lines, V-line, and navel.
- * - As stomach contents or posed prey accumulate, the front belly swells seamlessly out of
- *   the midriff while draping over the volume-scaled 3D mannequin(s).
+ * WebGL Real Sculpted MakeHuman/MPFB2 Midriff + Volume-True Posed Mannequin Belly Renderer:
+ * Uses an actual CC0 MakeHuman anatomical midriff mesh with 7 morph targets (`petite`, `athletic`,
+ * `muscular`, `soft`, `fat`, `hipsWide`, `pregnant`), blended seamlessly with our posed 3D prey
+ * mannequin(s) and 1-ring elastic cloth wrap.
  */
 export function renderWebglBelly(
   state: BioState,
@@ -1236,8 +1046,7 @@ export function renderWebglBelly(
 
   const resolvedBuild = resolveBellyBuild(state.character)
   const predHeight = clamp(state.character.heightCm || 165, 60, 300)
-  const predHipRatio = clamp((state.character.hipSize || 92) / predHeight / 0.557, 0.8, 1.4)
-  const spec = MIDRIFF_SPECS[resolvedBuild]
+  const predHipRatio = clamp((state.character.hipSize || 92) / predHeight / 0.557, 0.78, 1.45)
 
   const stomachPrey = state.items.filter((i) => i.organ === 'stomach' && i.type === 'Prey')
   const activePrey = stomachPrey
@@ -1257,7 +1066,7 @@ export function renderWebglBelly(
   let weightedProgSum = 0
   let maxStruggle = 0
 
-  const scales = activePrey.map((e) => clamp(Math.cbrt(e.remL / refL) * 0.96, 0.36, 1.24))
+  const scales = activePrey.map((e) => clamp(Math.cbrt(e.remL / refL) * 0.84, 0.34, 1.12))
   const avgScale = scales.length ? scales.reduce((a, b) => a + b, 0) / scales.length : 1
 
   activePrey.forEach((entry, idx) => {
@@ -1270,16 +1079,16 @@ export function renderWebglBelly(
       maxStruggle = Math.max(maxStruggle, clamp(0.25 + item.struggleRate / 18, 0.2, 1))
     }
 
-    // Seat prey cleanly inside the front abdominal cavity (in front of pred's spine, pushing belly forward!)
-    const baseZ = spec.frontDepth * 0.65 + sc * 0.16
-    const depthY = -0.05 + ((item.depthPct ?? 50) - 50) / 280
+    // Seat prey cleanly inside the real MakeHuman abdominal cavity (front belly starts around z ≈ +0.34)
+    const baseZ = 0.26 + sc * 0.19
+    const depthY = -0.05 + ((item.depthPct ?? 50) - 50) / 300
     let offset: V3 = [0, depthY, baseZ]
     if (activePrey.length === 2) {
-      const spreadX = 0.18 * avgScale
+      const spreadX = 0.17 * avgScale
       offset = [idx === 0 ? -spreadX : spreadX, depthY, baseZ + (idx === 0 ? 0.03 : -0.02)]
     } else if (activePrey.length >= 3) {
-      const spreadX = 0.21 * avgScale
-      if (idx === 0) offset = [0, depthY + 0.09 * avgScale, baseZ + 0.06]
+      const spreadX = 0.20 * avgScale
+      if (idx === 0) offset = [0, depthY + 0.08 * avgScale, baseZ + 0.05]
       else if (idx === 1) offset = [-spreadX, depthY - 0.05 * avgScale, baseZ - 0.02]
       else offset = [spreadX, depthY - 0.05 * avgScale, baseZ - 0.02]
     }
@@ -1309,7 +1118,7 @@ export function renderWebglBelly(
     slurryRatio: clamp(t.slurryRatio, 0, 1),
   }
 
-  const bellyMeshData = buildMidriffBellyMesh(volBreakdown, mannequinParts, resolvedBuild, predHipRatio)
+  const bellyMeshData = buildRealMidriffMesh(volBreakdown, mannequinParts, resolvedBuild, predHipRatio)
   const bellyGl = uploadMesh(gl, bellyMeshData)
   if (!bellyGl) return null
 
