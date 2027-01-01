@@ -2,7 +2,14 @@ import basePrompt from '../prompts/base.txt'
 import toolsPrompt from '../prompts/protocol-tools.txt'
 import jsonPrompt from '../prompts/protocol-json.txt'
 import organsPrompt from '../prompts/organs.txt'
-import { formatEuCup, formatPenisSummary, switchActiveActor, usesDirectAbsorption } from '../shared/defaults.ts'
+import {
+  formatEuCup,
+  formatPenisSummary,
+  normalizeGearZone,
+  sortGearItems,
+  switchActiveActor,
+  usesDirectAbsorption,
+} from '../shared/defaults.ts'
 import {
   computeBellyTelemetry,
   computeColonTelemetry,
@@ -10,7 +17,7 @@ import {
   getSubmergedParts,
   POSTURE_LABEL,
 } from '../shared/telemetry.ts'
-import type { BioSettings, BioState, Organ, OrganItem } from '../shared/schema'
+import type { ActorSlot, BioSettings, BioState, Organ, OrganItem } from '../shared/schema'
 
 function formatItem(state: BioState, item: OrganItem, includeAppearance: boolean): string {
   if (item.type === 'Object') {
@@ -28,7 +35,6 @@ function formatItem(state: BioState, item: OrganItem, includeAppearance: boolean
       ? ` gear:[${item.gear.map((g) => `${g.name}(${g.material}${g.zone === 'internal' ? '/int' : ''} ${g.integrity}%)`).join(', ')}]`
       : ''
 
-  // Ultra-compact once dead
   if (item.lifeState === 'dead') {
     return `[${item.id} "${item.name}" ${item.volume.toFixed(1)}L dead ${Math.round(item.progress)}%${gearStr}]`
   }
@@ -52,6 +58,10 @@ function formatItem(state: BioState, item: OrganItem, includeAppearance: boolean
 
   const profileBits: string[] = []
   if (item.heightCm) profileBits.push(`${item.heightCm}cm`)
+  if (typeof item.breastSize === 'number' && item.breastSize > 0) {
+    profileBits.push(`bust:${formatEuCup(item.breastSize, item.bustShape ?? 'auto').cup}`)
+  }
+  if (typeof item.hipSize === 'number') profileBits.push(`hips:${item.hipSize}cm`)
   if (item.build) profileBits.push(item.build)
   if (includeAppearance && item.appearance) profileBits.push(item.appearance)
   if (profileBits.length) parts.push(`desc:${profileBits.join(' ')}`)
@@ -71,54 +81,95 @@ function formatOrganList(state: BioState, organ: Organ, includeAppearance: boole
 }
 
 /**
- * Builds a lean, tactile prompt snapshot (~250–450 tokens).
- * Only enabled organs, live prey details, and queued actions are included.
+ * Formats a complete, self-contained state block for any in-scene character
+ * (identical detail whether they are the currently selected UI pill or not!).
  */
-export function buildCompactPrompt(state: BioState, settings: BioSettings): string {
+function formatActorBlock(state: BioState, slot: ActorSlot, settings: BioSettings): string[] {
+  const lines: string[] = []
+  const c = state.character
   const t = computeBellyTelemetry(state)
-  const lines: string[] = [basePrompt.trim()]
-
-  const charName = state.character.name || 'Character'
-  const bodyType = state.character.bodyType ?? 'humanoid'
-  const isDual = (state.character.stomachCount ?? 1) === 2
+  const charName = c.name || (slot.role === 'player' ? 'Player' : slot.id)
+  const idTag = slot.role === 'npc' ? ` id:${slot.id}` : ''
+  const bodyType = c.bodyType ?? 'humanoid'
+  const isDual = (c.stomachCount ?? 1) === 2
   const directAbsorb = usesDirectAbsorption(state)
-  const speciesStr = state.character.species ? ` ${state.character.species}` : ''
+  const speciesStr = c.species ? `, ${c.species}` : ''
   const archStr = bodyType !== 'humanoid' ? ` [${bodyType}]` : ''
+  const sleepStr = state.sleeping ? ' [SLEEPING]' : ''
+
+  // 1. Identity & Measurements
+  const idBits: string[] = []
+  if (c.gender) idBits.push(c.gender)
+  if (c.pronouns) idBits.push(c.pronouns)
+  if (c.age) idBits.push(`age ${c.age}`)
+  const idMeta = idBits.length > 0 ? ` (${idBits.join(', ')})` : ''
+  const heightStr = c.heightCm ? `${c.heightCm}cm, ` : ''
   const humanMeas =
     bodyType === 'humanoid'
-      ? ` | Bust: ${formatEuCup(state.character.breastSize, state.character.bustShape).full} | Hips: ${state.character.hipSize}cm`
+      ? ` | Bust: ${formatEuCup(c.breastSize, c.bustShape).full} | Hips: ${c.hipSize}cm`
       : ''
-  const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : ''
-  const wornStr =
-    Array.isArray(state.character.wornGear) && state.character.wornGear.length > 0
-      ? ` | Wearing: ${state.character.wornGear.map((g) => `${g.name}(${g.material})`).join(', ')}`
-      : ''
-  const sleepStateStr = state.sleeping ? ' [SLEEPING]' : ''
+  const penisStr = c.hasPenis ? ` | Penis: ${formatPenisSummary(c)}` : ''
+
   lines.push(
-    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr}${wornStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
+    `[${charName}${speciesStr}${idTag}${archStr}]${idMeta}${sleepStr} | ${heightStr}${c.weightKg.toFixed(1)}kg${humanMeas}${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
+
+  // 2. Character Appearance (only populated fields; toggleable in Settings)
+  if (settings.includeCharacterAppearance !== false) {
+    const appBits: string[] = []
+    if (c.skinTone) appBits.push(`skin:${c.skinTone}`)
+    if (c.hair) appBits.push(`hair:${c.hair}`)
+    if (c.eyes) appBits.push(`eyes:${c.eyes}`)
+    if (c.build) appBits.push(`build:${c.build}`)
+    if (c.features) appBits.push(`features:${c.features}`)
+    if (appBits.length > 0) {
+      lines.push(`  Appearance: ${appBits.join(' | ')}`)
+    }
+  }
+
+  // 3. Structured Clothing & Gear
+  const worn = Array.isArray(c.wornGear) ? sortGearItems(c.wornGear, 'body') : []
+  if (worn.length > 0) {
+    lines.push(
+      `  Wearing: ${worn.map((g) => `${g.name}(${g.material}/${normalizeGearZone(g.zone)})`).join(', ')}`,
+    )
+  } else if (c.outfit) {
+    lines.push(`  Wearing: ${c.outfit}`)
+  }
+
+  // 4. Stomach / Chamber Telemetry
   const chamberLabel = bodyType === 'plant' ? 'Pitcher Pod' : bodyType === 'slime' ? 'Gel Body' : 'Stomach'
+  const stomachItems = state.items.filter((i) => i.organ === 'stomach')
+  const stomachEmpty =
+    stomachItems.length === 0 && t.totalBellyL <= 0.05 && state.indigestion < 1 && !state.suppressing
+
   if (isDual) {
     const ch0 = computeBellyTelemetry(state, 0)
     const ch1 = computeBellyTelemetry(state, 1)
-    const n0 = state.character.stomachNames?.[0] || 'Upper Stomach'
-    const n1 = state.character.stomachNames?.[1] || 'Lower Stomach'
+    const n0 = c.stomachNames?.[0] || 'Upper Stomach'
+    const n1 = c.stomachNames?.[1] || 'Lower Stomach'
     lines.push(
-      `${n0}: ${ch0.totalBellyL}/${ch0.capacityL}L (${Math.round(ch0.fillPct)}%, acid:${Math.round(state.acid)}%) | ${n1}: ${ch1.totalBellyL}/${ch1.capacityL}L (${Math.round(ch1.fillPct)}%, acid:${Math.round(state.acid2 ?? 35)}%) | Temp: ${t.tempC}°C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}%`,
+      `  ${n0}: ${ch0.totalBellyL}/${ch0.capacityL}L (${Math.round(ch0.fillPct)}%, acid:${Math.round(state.acid)}%) | ${n1}: ${ch1.totalBellyL}/${ch1.capacityL}L (${Math.round(ch1.fillPct)}%, acid:${Math.round(state.acid2 ?? 35)}%) | Temp: ${t.tempC}°C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}%`,
     )
+  } else if (stomachEmpty) {
+    lines.push(`  ${chamberLabel}: empty (0.0/${t.capacityL}L) | Acid: ${Math.round(state.acid)}%`)
   } else {
     lines.push(
-      `${chamberLabel}: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}°C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,
+      `  ${chamberLabel}: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}°C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? 'yes' : 'no'}`,
     )
   }
-  lines.push(
-    `${chamberLabel} Feel: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`,
-  )
-  lines.push(`${chamberLabel} items: ${formatOrganList(state, 'stomach', settings.includePreyAppearance)}`)
 
+  if (!stomachEmpty || isDual) {
+    lines.push(
+      `  ${chamberLabel} Feel: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`,
+    )
+    lines.push(`  ${chamberLabel} items: ${formatOrganList(state, 'stomach', settings.includePreyAppearance)}`)
+  }
+
+  // 5. Lower GI (only when active, so empty characters cost 0 extra tokens)
   const smallGearStr =
     state.smallIntestineGear.length > 0
-      ? ` + transiting: [${state.smallIntestineGear.map((t) => `${t.item.name}(${t.item.integrity}% @${t.transitPct}%)`).join(', ')}]`
+      ? ` + transiting: [${state.smallIntestineGear.map((tg) => `${tg.item.name}(${tg.item.integrity}% @${tg.transitPct}%)`).join(', ')}]`
       : ''
   const colonRemStr =
     state.colonRemains.length > 0
@@ -128,11 +179,20 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     state.colonGear.length > 0
       ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(', ')}]`
       : ''
+  const hasLowerGi =
+    state.smallIntestineL > 0.05 ||
+    state.colonWasteL > 0.05 ||
+    state.smallIntestineGear.length > 0 ||
+    state.colonRemains.length > 0 ||
+    state.colonGear.length > 0 ||
+    state.colonClenching ||
+    state.anatomy.plugged
+
   if (directAbsorb) {
     if (colonRemStr || colonGearStr) {
-      lines.push(`Direct Absorption (no colon): ready to eject${colonRemStr}${colonGearStr}`)
+      lines.push(`  Direct Absorption (no colon): ready to eject${colonRemStr}${colonGearStr}`)
     }
-  } else {
+  } else if (hasLowerGi) {
     let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`
     if (settings.wasteEngine) {
       const ct = computeColonTelemetry(state)
@@ -142,23 +202,25 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
       colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(', ')}]` : ''}`
     }
     lines.push(
-      `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`,
+      `  GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`,
     )
   }
 
-  const extraOrgans: string[] = []
+  // 6. Optional Extra Organs (Womb / Balls)
   if (settings.unbirthEngine) {
-    extraOrgans.push('womb')
-    lines.push(`Womb (cap ${state.wombCapacity}L): ${formatOrganList(state, 'womb', settings.includePreyAppearance)}`)
+    const wombList = formatOrganList(state, 'womb', settings.includePreyAppearance)
+    if (wombList !== 'none') {
+      lines.push(`  Womb (cap ${state.wombCapacity}L): ${wombList}`)
+    }
   }
   if (settings.cockVoreEngine) {
-    extraOrgans.push('balls')
-    lines.push(
-      `Balls (cap ${state.ballsCapacity}L, fluid ${state.ballsFluidL.toFixed(1)}L): ${formatOrganList(state, 'balls', settings.includePreyAppearance)}`,
-    )
+    const ballsList = formatOrganList(state, 'balls', settings.includePreyAppearance)
+    if (ballsList !== 'none' || state.ballsFluidL > 0.05) {
+      lines.push(`  Balls (cap ${state.ballsCapacity}L, fluid ${state.ballsFluidL.toFixed(1)}L): ${ballsList}`)
+    }
   }
 
-  // Compact lines ONLY for enabled & active NSFW modules (0 tokens when off!)
+  // 7. Active NSFW modules (0 tokens when inactive)
   const nsfwBits: string[] = []
   if (settings.arousalEngine && (state.arousal > 0 || state.edgeLock)) {
     nsfwBits.push(
@@ -177,10 +239,10 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     )
   }
   if (nsfwBits.length > 0) {
-    lines.push(nsfwBits.join(' | '))
+    lines.push(`  Body: ${nsfwBits.join(' | ')}`)
   }
 
-  // Involuntary Venting (silent on calm turns; 1 lean line only when high risk or triggered)
+  // 8. Involuntary Venting tells/events (silent on calm turns)
   if (settings.ventEngine) {
     const tells: string[] = []
     if ((state.upperSlipRisk ?? 0) >= 60 && state.upperTell) {
@@ -190,38 +252,32 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
       tells.push(`Lower ${state.lowerSlipRisk}% (${state.lowerTell})`)
     }
     if (tells.length > 0) {
-      lines.push(`Gas Tell: ${tells.join(' | ')}`)
+      lines.push(`  Gas Tell: ${tells.join(' | ')}`)
     }
     if (state.lastVentSummary) {
-      lines.push(`Vent Event: ${state.lastVentSummary}`)
+      lines.push(`  Vent Event: ${state.lastVentSummary}`)
     }
   }
 
-  // Compact lines for other in-scene characters (and full detail in 3rd-person when active slot is off-screen!)
-  const activeSlot = state.actors.find((a) => a.id === state.activeActorId)
-  const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene)
-  if (activeSlot && !activeSlot.inScene && otherNpcs.length > 0) {
-    // Active character (e.g. "You") is off-screen: clear empty active lines & emit crisp blocks for each in-scene character
-    lines.length = 1 // keep basePrompt
-    lines.push(`Time: ${state.time} (3rd-person / active player slot is off-screen)`)
-    for (const npc of otherNpcs) {
-      const npcView = switchActiveActor(state, npc.id)
-      const nt = computeBellyTelemetry(npcView)
-      const itemSummary = formatOrganList(npcView, 'stomach', settings.includePreyAppearance)
-      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : ''
-      lines.push(
-        `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% Temp:${nt.tempC}°C | Items: ${itemSummary}${ventNote}`,
-      )
-    }
-  } else if (otherNpcs.length > 0) {
-    const npcLines = otherNpcs.map((npc) => {
-      const npcView = switchActiveActor(state, npc.id)
-      const nt = computeBellyTelemetry(npcView)
-      const itemSummary = formatOrganList(npcView, 'stomach', false)
-      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : ''
-      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% | Items: ${itemSummary}${ventNote}`
-    })
-    lines.push(`Other in-scene characters:\n${npcLines.join('\n')}`)
+  return lines
+}
+
+/**
+ * Builds a complete, lean prompt snapshot for EVERY in-scene character
+ * (independent of which UI pill is currently selected!).
+ */
+export function buildCompactPrompt(state: BioState, settings: BioSettings): string {
+  const lines: string[] = [basePrompt.trim(), `Time: ${state.time}`]
+
+  const inSceneActors = state.actors.filter((a) => a.inScene)
+  const orderedActors =
+    inSceneActors.length > 0
+      ? [...inSceneActors].sort((a, b) => (a.role === 'player' ? -1 : b.role === 'player' ? 1 : 0))
+      : state.actors.filter((a) => a.id === state.activeActorId)
+
+  for (const slot of orderedActors) {
+    const viewState = slot.id === state.activeActorId ? state : switchActiveActor(state, slot.id)
+    lines.push(...formatActorBlock(viewState, slot, settings))
   }
 
   if (state.pendingActions.length > 0) {
@@ -233,6 +289,9 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
     lines.push(`Recent: ${state.recentEvents.slice(-3).join(' | ')}`)
   }
 
+  const extraOrgans: string[] = []
+  if (settings.unbirthEngine) extraOrgans.push('womb')
+  if (settings.cockVoreEngine) extraOrgans.push('balls')
   if (extraOrgans.length > 0) {
     lines.push(organsPrompt.trim().replace('{{ORGANS}}', extraOrgans.join(', ')))
   }

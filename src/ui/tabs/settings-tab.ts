@@ -35,6 +35,9 @@ export function renderSettingsTab(
               ? 'Uses inline `bio_patch` tool calls only.'
               : 'Uses stripped `<bio_patch>{...}</bio_patch>` JSON blocks.',
       }),
+      switchRow('Include character appearance (hair/eyes/build/features)', settings.includeCharacterAppearance !== false, (v) =>
+        onSaveSettings({ ...settings, includeCharacterAppearance: v }),
+      ),
       switchRow('Include prey appearance in prompt', settings.includePreyAppearance, (v) =>
         onSaveSettings({ ...settings, includePreyAppearance: v }),
       ),

@@ -290,6 +290,7 @@ export function createDefaultSettings(): BioSettings {
     emptyingRatePct: 15,
     digestionSpeed: 1.0,
     includePreyAppearance: false,
+    includeCharacterAppearance: true,
     showGfxSandbox: false,
     simpleGiDiagram: false,
     classicBellySvg: false,

@@ -1,4 +1,19 @@
 // src/shared/defaults.ts
+var GEAR_ZONE_META = {
+  head: { label: "Head", icon: "\u{1F3A9}", order: 0 },
+  neck: { label: "Neck", icon: "\u{1F4FF}", order: 1 },
+  back: { label: "Back", icon: "\u{1F392}", order: 2 },
+  outerwear: { label: "Outerwear", icon: "\u{1F9E5}", order: 3 },
+  top: { label: "Top", icon: "\u{1F455}", order: 4 },
+  underwear_top: { label: "Bra / Under-Top", icon: "\u{1F459}", order: 5 },
+  hands: { label: "Hands", icon: "\u{1F9E4}", order: 6 },
+  bottoms: { label: "Bottoms", icon: "\u{1F456}", order: 7 },
+  underwear_bottom: { label: "Underwear", icon: "\u{1FA72}", order: 8 },
+  socks: { label: "Socks / Stockings", icon: "\u{1F9E6}", order: 9 },
+  shoes: { label: "Shoes / Boots", icon: "\u{1F462}", order: 10 },
+  accessory: { label: "Accessory", icon: "\u{1F48D}", order: 11 },
+  internal: { label: "Internal", icon: "\u{1F52E}", order: 12 }
+};
 var ZONE_ALIASES = {
   head: "head",
   hat: "head",
@@ -59,6 +74,37 @@ function normalizeGearZone(raw, fallback = "top") {
   if (!raw) return fallback;
   const key = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   return ZONE_ALIASES[key] ?? fallback;
+}
+var MATERIAL_ORDER = {
+  cloth: 0,
+  leather: 1,
+  plastic: 2,
+  silicone: 3,
+  metal: 4,
+  magic: 5
+};
+function sortGearItems(items, mode) {
+  const copy = [...items];
+  copy.sort((a, b) => {
+    if (mode === "body") {
+      const oa = GEAR_ZONE_META[normalizeGearZone(a.zone)].order;
+      const ob = GEAR_ZONE_META[normalizeGearZone(b.zone)].order;
+      if (oa !== ob) return oa - ob;
+      return a.name.localeCompare(b.name);
+    }
+    if (mode === "material") {
+      const ma = MATERIAL_ORDER[a.material] ?? 9;
+      const mb = MATERIAL_ORDER[b.material] ?? 9;
+      if (ma !== mb) return ma - mb;
+      return GEAR_ZONE_META[normalizeGearZone(a.zone)].order - GEAR_ZONE_META[normalizeGearZone(b.zone)].order;
+    }
+    if (mode === "health") {
+      if (a.integrity !== b.integrity) return a.integrity - b.integrity;
+      return GEAR_ZONE_META[normalizeGearZone(a.zone)].order - GEAR_ZONE_META[normalizeGearZone(b.zone)].order;
+    }
+    return a.name.localeCompare(b.name);
+  });
+  return copy;
 }
 function createDefaultAnatomy() {
   return {
@@ -204,6 +250,7 @@ function createDefaultSettings() {
     emptyingRatePct: 15,
     digestionSpeed: 1,
     includePreyAppearance: false,
+    includeCharacterAppearance: true,
     showGfxSandbox: false,
     simpleGiDiagram: false,
     classicBellySvg: false,
@@ -1862,6 +1909,10 @@ function formatItem(state, item, includeAppearance) {
   ];
   const profileBits = [];
   if (item.heightCm) profileBits.push(`${item.heightCm}cm`);
+  if (typeof item.breastSize === "number" && item.breastSize > 0) {
+    profileBits.push(`bust:${formatEuCup(item.breastSize, item.bustShape ?? "auto").cup}`);
+  }
+  if (typeof item.hipSize === "number") profileBits.push(`hips:${item.hipSize}cm`);
   if (item.build) profileBits.push(item.build);
   if (includeAppearance && item.appearance) profileBits.push(item.appearance);
   if (profileBits.length) parts.push(`desc:${profileBits.join(" ")}`);
@@ -1876,48 +1927,81 @@ function formatOrganList(state, organ, includeAppearance) {
   if (list.length === 0) return "none";
   return list.map((i) => formatItem(state, i, includeAppearance)).join(", ");
 }
-function buildCompactPrompt(state, settings) {
+function formatActorBlock(state, slot, settings) {
+  const lines = [];
+  const c = state.character;
   const t = computeBellyTelemetry(state);
-  const lines = [base_default.trim()];
-  const charName = state.character.name || "Character";
-  const bodyType = state.character.bodyType ?? "humanoid";
-  const isDual = (state.character.stomachCount ?? 1) === 2;
+  const charName = c.name || (slot.role === "player" ? "Player" : slot.id);
+  const idTag = slot.role === "npc" ? ` id:${slot.id}` : "";
+  const bodyType = c.bodyType ?? "humanoid";
+  const isDual = (c.stomachCount ?? 1) === 2;
   const directAbsorb = usesDirectAbsorption(state);
-  const speciesStr = state.character.species ? ` ${state.character.species}` : "";
+  const speciesStr = c.species ? `, ${c.species}` : "";
   const archStr = bodyType !== "humanoid" ? ` [${bodyType}]` : "";
-  const humanMeas = bodyType === "humanoid" ? ` | Bust: ${formatEuCup(state.character.breastSize, state.character.bustShape).full} | Hips: ${state.character.hipSize}cm` : "";
-  const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : "";
-  const wornStr = Array.isArray(state.character.wornGear) && state.character.wornGear.length > 0 ? ` | Wearing: ${state.character.wornGear.map((g) => `${g.name}(${g.material})`).join(", ")}` : "";
-  const sleepStateStr = state.sleeping ? " [SLEEPING]" : "";
+  const sleepStr = state.sleeping ? " [SLEEPING]" : "";
+  const idBits = [];
+  if (c.gender) idBits.push(c.gender);
+  if (c.pronouns) idBits.push(c.pronouns);
+  if (c.age) idBits.push(`age ${c.age}`);
+  const idMeta = idBits.length > 0 ? ` (${idBits.join(", ")})` : "";
+  const heightStr = c.heightCm ? `${c.heightCm}cm, ` : "";
+  const humanMeas = bodyType === "humanoid" ? ` | Bust: ${formatEuCup(c.breastSize, c.bustShape).full} | Hips: ${c.hipSize}cm` : "";
+  const penisStr = c.hasPenis ? ` | Penis: ${formatPenisSummary(c)}` : "";
   lines.push(
-    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr}${wornStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `[${charName}${speciesStr}${idTag}${archStr}]${idMeta}${sleepStr} | ${heightStr}${c.weightKg.toFixed(1)}kg${humanMeas}${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
+  if (settings.includeCharacterAppearance !== false) {
+    const appBits = [];
+    if (c.skinTone) appBits.push(`skin:${c.skinTone}`);
+    if (c.hair) appBits.push(`hair:${c.hair}`);
+    if (c.eyes) appBits.push(`eyes:${c.eyes}`);
+    if (c.build) appBits.push(`build:${c.build}`);
+    if (c.features) appBits.push(`features:${c.features}`);
+    if (appBits.length > 0) {
+      lines.push(`  Appearance: ${appBits.join(" | ")}`);
+    }
+  }
+  const worn = Array.isArray(c.wornGear) ? sortGearItems(c.wornGear, "body") : [];
+  if (worn.length > 0) {
+    lines.push(
+      `  Wearing: ${worn.map((g) => `${g.name}(${g.material}/${normalizeGearZone(g.zone)})`).join(", ")}`
+    );
+  } else if (c.outfit) {
+    lines.push(`  Wearing: ${c.outfit}`);
+  }
   const chamberLabel = bodyType === "plant" ? "Pitcher Pod" : bodyType === "slime" ? "Gel Body" : "Stomach";
+  const stomachItems = state.items.filter((i) => i.organ === "stomach");
+  const stomachEmpty = stomachItems.length === 0 && t.totalBellyL <= 0.05 && state.indigestion < 1 && !state.suppressing;
   if (isDual) {
     const ch0 = computeBellyTelemetry(state, 0);
     const ch1 = computeBellyTelemetry(state, 1);
-    const n0 = state.character.stomachNames?.[0] || "Upper Stomach";
-    const n1 = state.character.stomachNames?.[1] || "Lower Stomach";
+    const n0 = c.stomachNames?.[0] || "Upper Stomach";
+    const n1 = c.stomachNames?.[1] || "Lower Stomach";
     lines.push(
-      `${n0}: ${ch0.totalBellyL}/${ch0.capacityL}L (${Math.round(ch0.fillPct)}%, acid:${Math.round(state.acid)}%) | ${n1}: ${ch1.totalBellyL}/${ch1.capacityL}L (${Math.round(ch1.fillPct)}%, acid:${Math.round(state.acid2 ?? 35)}%) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}%`
+      `  ${n0}: ${ch0.totalBellyL}/${ch0.capacityL}L (${Math.round(ch0.fillPct)}%, acid:${Math.round(state.acid)}%) | ${n1}: ${ch1.totalBellyL}/${ch1.capacityL}L (${Math.round(ch1.fillPct)}%, acid:${Math.round(state.acid2 ?? 35)}%) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}%`
     );
+  } else if (stomachEmpty) {
+    lines.push(`  ${chamberLabel}: empty (0.0/${t.capacityL}L) | Acid: ${Math.round(state.acid)}%`);
   } else {
     lines.push(
-      `${chamberLabel}: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
+      `  ${chamberLabel}: ${t.totalBellyL}/${t.capacityL}L (${Math.round(t.fillPct)}%) [solid:${t.solidL}L slurry:${t.slurryL}L gas:${t.gasL}L air:${t.airL}L O2:${Math.round(state.oxygenPct)}%] | Acid: ${Math.round(state.acid)}% (${state.acidPotency}x) | Temp: ${t.tempC}\xB0C (${t.tempLabel}) | Indigestion: ${Math.round(state.indigestion)}% | Suppressing: ${state.suppressing ? "yes" : "no"}`
     );
   }
-  lines.push(
-    `${chamberLabel} Feel: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
-  );
-  lines.push(`${chamberLabel} items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
-  const smallGearStr = state.smallIntestineGear.length > 0 ? ` + transiting: [${state.smallIntestineGear.map((t2) => `${t2.item.name}(${t2.item.integrity}% @${t2.transitPct}%)`).join(", ")}]` : "";
+  if (!stomachEmpty || isDual) {
+    lines.push(
+      `  ${chamberLabel} Feel: ${t.sizeLabel} | ${t.shape}; ${t.feel}; Sound: ${t.loudnessLabel} (${t.loudnessPct}%)`
+    );
+    lines.push(`  ${chamberLabel} items: ${formatOrganList(state, "stomach", settings.includePreyAppearance)}`);
+  }
+  const smallGearStr = state.smallIntestineGear.length > 0 ? ` + transiting: [${state.smallIntestineGear.map((tg) => `${tg.item.name}(${tg.item.integrity}% @${tg.transitPct}%)`).join(", ")}]` : "";
   const colonRemStr = state.colonRemains.length > 0 ? ` + remains: ${state.colonRemains.map((r) => `${r.name} ${r.volume}L${typeof r.transitPct === "number" ? `@${r.transitPct}%` : ""}`).join(", ")}` : "";
   const colonGearStr = state.colonGear.length > 0 ? ` + items: [${state.colonGear.map((g) => `${g.name}(${g.integrity}%)`).join(", ")}]` : "";
+  const hasLowerGi = state.smallIntestineL > 0.05 || state.colonWasteL > 0.05 || state.smallIntestineGear.length > 0 || state.colonRemains.length > 0 || state.colonGear.length > 0 || state.colonClenching || state.anatomy.plugged;
   if (directAbsorb) {
     if (colonRemStr || colonGearStr) {
-      lines.push(`Direct Absorption (no colon): ready to eject${colonRemStr}${colonGearStr}`);
+      lines.push(`  Direct Absorption (no colon): ready to eject${colonRemStr}${colonGearStr}`);
     }
-  } else {
+  } else if (hasLowerGi) {
     let colonDetail = `Colon ${state.colonWasteL.toFixed(1)}L waste`;
     if (settings.wasteEngine) {
       const ct = computeColonTelemetry(state);
@@ -1927,19 +2011,20 @@ function buildCompactPrompt(state, settings) {
       colonDetail = `Colon ${ct.totalL.toFixed(1)}/${ct.capacityL.toFixed(1)}L (${Math.round(ct.fillPct)}% ${ct.urgencyLabel}, ${ct.consistencyLabel})${flags.length ? ` [${flags.join(", ")}]` : ""}`;
     }
     lines.push(
-      `GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`
+      `  GI Flow: SmallInt ${state.smallIntestineL.toFixed(1)}L absorbing${smallGearStr} | ${colonDetail}${colonRemStr}${colonGearStr}`
     );
   }
-  const extraOrgans = [];
   if (settings.unbirthEngine) {
-    extraOrgans.push("womb");
-    lines.push(`Womb (cap ${state.wombCapacity}L): ${formatOrganList(state, "womb", settings.includePreyAppearance)}`);
+    const wombList = formatOrganList(state, "womb", settings.includePreyAppearance);
+    if (wombList !== "none") {
+      lines.push(`  Womb (cap ${state.wombCapacity}L): ${wombList}`);
+    }
   }
   if (settings.cockVoreEngine) {
-    extraOrgans.push("balls");
-    lines.push(
-      `Balls (cap ${state.ballsCapacity}L, fluid ${state.ballsFluidL.toFixed(1)}L): ${formatOrganList(state, "balls", settings.includePreyAppearance)}`
-    );
+    const ballsList = formatOrganList(state, "balls", settings.includePreyAppearance);
+    if (ballsList !== "none" || state.ballsFluidL > 0.05) {
+      lines.push(`  Balls (cap ${state.ballsCapacity}L, fluid ${state.ballsFluidL.toFixed(1)}L): ${ballsList}`);
+    }
   }
   const nsfwBits = [];
   if (settings.arousalEngine && (state.arousal > 0 || state.edgeLock)) {
@@ -1959,7 +2044,7 @@ function buildCompactPrompt(state, settings) {
     );
   }
   if (nsfwBits.length > 0) {
-    lines.push(nsfwBits.join(" | "));
+    lines.push(`  Body: ${nsfwBits.join(" | ")}`);
   }
   if (settings.ventEngine) {
     const tells = [];
@@ -1970,36 +2055,21 @@ function buildCompactPrompt(state, settings) {
       tells.push(`Lower ${state.lowerSlipRisk}% (${state.lowerTell})`);
     }
     if (tells.length > 0) {
-      lines.push(`Gas Tell: ${tells.join(" | ")}`);
+      lines.push(`  Gas Tell: ${tells.join(" | ")}`);
     }
     if (state.lastVentSummary) {
-      lines.push(`Vent Event: ${state.lastVentSummary}`);
+      lines.push(`  Vent Event: ${state.lastVentSummary}`);
     }
   }
-  const activeSlot = state.actors.find((a) => a.id === state.activeActorId);
-  const otherNpcs = state.actors.filter((a) => a.id !== state.activeActorId && a.inScene);
-  if (activeSlot && !activeSlot.inScene && otherNpcs.length > 0) {
-    lines.length = 1;
-    lines.push(`Time: ${state.time} (3rd-person / active player slot is off-screen)`);
-    for (const npc of otherNpcs) {
-      const npcView = switchActiveActor(state, npc.id);
-      const nt = computeBellyTelemetry(npcView);
-      const itemSummary = formatOrganList(npcView, "stomach", settings.includePreyAppearance);
-      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : "";
-      lines.push(
-        `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% Temp:${nt.tempC}\xB0C | Items: ${itemSummary}${ventNote}`
-      );
-    }
-  } else if (otherNpcs.length > 0) {
-    const npcLines = otherNpcs.map((npc) => {
-      const npcView = switchActiveActor(state, npc.id);
-      const nt = computeBellyTelemetry(npcView);
-      const itemSummary = formatOrganList(npcView, "stomach", false);
-      const ventNote = npcView.lastVentSummary ? ` | Vent: ${npcView.lastVentSummary}` : "";
-      return `- ${npc.character.name || npc.id} (id:${npc.id}): ${nt.sizeLabel} ${nt.totalBellyL}/${nt.capacityL}L | Acid:${Math.round(npcView.acid)}% Ind:${Math.round(npcView.indigestion)}% | Items: ${itemSummary}${ventNote}`;
-    });
-    lines.push(`Other in-scene characters:
-${npcLines.join("\n")}`);
+  return lines;
+}
+function buildCompactPrompt(state, settings) {
+  const lines = [base_default.trim(), `Time: ${state.time}`];
+  const inSceneActors = state.actors.filter((a) => a.inScene);
+  const orderedActors = inSceneActors.length > 0 ? [...inSceneActors].sort((a, b) => a.role === "player" ? -1 : b.role === "player" ? 1 : 0) : state.actors.filter((a) => a.id === state.activeActorId);
+  for (const slot of orderedActors) {
+    const viewState = slot.id === state.activeActorId ? state : switchActiveActor(state, slot.id);
+    lines.push(...formatActorBlock(viewState, slot, settings));
   }
   if (state.pendingActions.length > 0) {
     const acts = state.pendingActions.map((a) => `${a.actorName} -> ${a.label}`).join(" | ");
@@ -2008,6 +2078,9 @@ ${npcLines.join("\n")}`);
   if (state.recentEvents.length > 0) {
     lines.push(`Recent: ${state.recentEvents.slice(-3).join(" | ")}`);
   }
+  const extraOrgans = [];
+  if (settings.unbirthEngine) extraOrgans.push("womb");
+  if (settings.cockVoreEngine) extraOrgans.push("balls");
   if (extraOrgans.length > 0) {
     lines.push(organs_default.trim().replace("{{ORGANS}}", extraOrgans.join(", ")));
   }

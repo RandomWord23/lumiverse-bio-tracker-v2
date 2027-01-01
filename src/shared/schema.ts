@@ -381,6 +381,8 @@ export interface BioSettings {
   digestionSpeed: number
   /** Whether to include static prey appearance text in prompt snapshot. */
   includePreyAppearance: boolean
+  /** Whether to include character appearance traits (hair, eyes, build, features, skin) in prompt. */
+  includeCharacterAppearance: boolean
   /** Whether to show the temporary GFX Preview Sandbox card on the Belly tab. */
   showGfxSandbox: boolean
   /** When true, uses the classic 3-box Lower GI flow diagram instead of the organic intestines SVG. */
