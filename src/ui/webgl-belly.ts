@@ -509,7 +509,7 @@ function buildRealMidriffMesh(
   const tightness = hasPrey
     ? clamp(1 - vol.preyProg * 0.84, 0.14, 1) * clamp(1 - vol.slurryRatio * 0.68, 0.22, 1)
     : 0
-  const skinPad = 0.038 + (1 - tightness) * 0.03
+  const skinPad = 0.048 + (1 - tightness) * 0.032
 
   const fluidLin = vol.nonPreyFrac > 0.002 ? Math.cbrt(vol.nonPreyFrac) : 0
   const liqLin = vol.liquidFrac > 0.002 ? Math.cbrt(vol.liquidFrac) : 0
@@ -522,10 +522,9 @@ function buildRealMidriffMesh(
   const pregDelta = asset.morphs.pregnant
   const hipWeight = clamp((predHipRatio - 1.0) * 1.35, -0.35, 1.35)
 
-  // Real MakeHuman pregnant morph smoothly expands the abdomen from 0% flat -> full rounded belly!
-  // For pure solid prey, keep base pregWeight snug so the mannequin contours drive the shape cleanly!
+  // Real MakeHuman pregnant morph distributes belly stretch smoothly across the entire abdomen!
   const pregWeight = hasPrey
-    ? clamp(0.45 + totalLin * 0.85 + fluidLin * 0.45, 0.35, 1.85)
+    ? clamp(0.65 + totalLin * 0.95 + fluidLin * 0.35, 0.55, 1.90)
     : clamp(totalLin * 1.35, 0, 1.95)
 
   // Measure mannequin center if prey is present
@@ -577,24 +576,24 @@ function buildRealMidriffMesh(
     }
 
     const yNorm = (asset.basis[i3 + 1] - MIDRIFF_MIN_Y) / ySpan
-    const frontFactor = smoothstep(-0.04, 0.22, pz)
-    const vFactor = smoothstep(0.04, 0.24, yNorm) * smoothstep(0.96, 0.78, yNorm)
+    const frontFactor = smoothstep(-0.02, 0.24, pz)
+    const vFactor = smoothstep(0.06, 0.22, yNorm) * smoothstep(0.95, 0.78, yNorm)
     const mask = frontFactor * vFactor * (asset.isBoundary[i] ? 0 : 1)
     bellyMask[i] = mask
 
     if (liqLin > 0.05 && mask > 0.01) {
-      py -= liqLin * 0.055 * mask
+      py -= liqLin * 0.048 * mask
     }
 
-    // 2. Outward 3D mannequin contour push over front belly wall (never shrinks/vacuum-wraps!)
+    // 2. Smooth outward 3D mannequin contour push over front belly wall (silky contours, zero spiky facets!)
     if (hasPrey && tightness > 0.06 && mask > 0.03) {
       const rel: V3 = [px - mOrigin[0], py - mOrigin[1], pz - mOrigin[2]]
       const rBase = vLen(rel)
       if (rBase > 1e-4) {
         const dir: V3 = [rel[0] / rBase, rel[1] / rBase, rel[2] / rBase]
-        const rHit = findMannequinHitRadius(mOrigin, dir, parts, skinPad, 0.046)
+        const rHit = findMannequinHitRadius(mOrigin, dir, parts, skinPad, 0.055)
         if (rHit > 0) {
-          const rPush = smax(rBase, rHit, 0.078)
+          const rPush = smax(rBase, rHit, 0.115)
           const rFinal = rBase + (rPush - rBase) * tightness * mask
           px = mOrigin[0] + dir[0] * rFinal
           py = mOrigin[1] + dir[1] * rFinal
@@ -609,7 +608,7 @@ function buildRealMidriffMesh(
   // 3. Constrained 1-ring elastic cloth relaxation ONLY when solid prey pushes the belly out
   //    (zero smoothing when flat/empty so MakeHuman's sculpted navel, abs, and hips stay 100% razor-sharp!)
   if (hasPrey) {
-    const relaxPasses = Math.round(6 + (1 - tightness) * 5)
+    const relaxPasses = Math.round(9 + (1 - tightness) * 6)
     const tmp: V3[] = new Array(vCount)
     for (let pass = 0; pass < relaxPasses; pass++) {
       for (let i = 0; i < vCount; i++) {
@@ -631,16 +630,16 @@ function buildRealMidriffMesh(
         ay *= invN
         az *= invN
         const cur = verts[i]
-        const blend = 0.36 * w
+        const blend = 0.42 * w
         let nx = cur[0] + (ax - cur[0]) * blend
         let ny = cur[1] + (ay - cur[1]) * blend
         let nz = cur[2] + (az - cur[2]) * blend
 
         if (tightness > 0.14 && w > 0.16) {
-          const dist = evalMannequinDist([nx, ny, nz], parts, 0.046)
+          const dist = evalMannequinDist([nx, ny, nz], parts, 0.055)
           if (dist < skinPad) {
-            const g = evalMannequinGrad([nx, ny, nz], parts, 0.046)
-            const push = (skinPad - dist) * clamp(tightness * 0.92, 0, 1) * w
+            const g = evalMannequinGrad([nx, ny, nz], parts, 0.055)
+            const push = (skinPad - dist) * clamp(tightness * 0.88, 0, 1) * w
             nx += g[0] * push
             ny += g[1] * push
             nz += g[2] * push
@@ -908,13 +907,16 @@ void main() {
 
   if (uPassMode > 1.5) {
     float wave = sin(vWorldPos.x * 10.0 + uTime * 3.0) * 0.014 + cos(vWorldPos.z * 8.0 - uTime * 2.2) * 0.010;
-    float liqY = mix(-0.44, 0.38, clamp(uAcid * 0.38 + clamp(uFill, 0.0, 1.1) * 0.48, 0.08, 0.90)) + wave;
+    float liqY = mix(-0.36, 0.32, clamp(uAcid * 0.36 + clamp(uFill, 0.0, 1.1) * 0.48, 0.08, 0.88)) + wave;
+    float cavityMask = smoothstep(-0.14, 0.14, vWorldPos.z);
     vec3 acidCol = mix(vec3(0.16, 0.84, 0.56), vec3(0.86, 0.62, 0.24), clamp(uSlurry, 0.0, 1.0));
     bool isBack = uPassMode < 2.5;
-    if (vWorldPos.y < liqY && (uFill > 0.02 || uAcid > 0.3)) {
+    if (vWorldPos.y < liqY && cavityMask > 0.05 && (uFill > 0.02 || uAcid > 0.3)) {
       float surf = exp(-abs(vWorldPos.y - liqY) * 28.0);
       vec3 liq = mix(acidCol, shaded, fresnel * 0.35) + vec3(0.68, 0.98, 0.84) * surf * 0.42;
-      gl_FragColor = vec4(liq, (isBack ? 0.18 : (0.32 + fresnel * 0.28)) * vEdgeFade);
+      float baseA = isBack ? 0.07 : (0.09 + fresnel * 0.48);
+      float liqA = isBack ? 0.20 : (0.34 + fresnel * 0.28);
+      gl_FragColor = vec4(mix(shaded, liq, cavityMask), mix(baseA, liqA, cavityMask) * vEdgeFade);
     } else {
       vec3 rimCol = mix(shaded, uSkinLight, 0.35);
       gl_FragColor = vec4(rimCol, (isBack ? 0.07 : (0.09 + fresnel * 0.48)) * vEdgeFade);
@@ -1066,7 +1068,7 @@ export function renderWebglBelly(
   let weightedProgSum = 0
   let maxStruggle = 0
 
-  const scales = activePrey.map((e) => clamp(Math.cbrt(e.remL / refL) * 0.84, 0.34, 1.12))
+  const scales = activePrey.map((e) => clamp(Math.cbrt(e.remL / refL) * 0.68, 0.32, 0.84))
   const avgScale = scales.length ? scales.reduce((a, b) => a + b, 0) / scales.length : 1
 
   activePrey.forEach((entry, idx) => {
@@ -1079,18 +1081,19 @@ export function renderWebglBelly(
       maxStruggle = Math.max(maxStruggle, clamp(0.25 + item.struggleRate / 18, 0.2, 1))
     }
 
-    // Seat prey cleanly inside the real MakeHuman abdominal cavity (front belly starts around z ≈ +0.34)
-    const baseZ = 0.26 + sc * 0.19
-    const depthY = -0.05 + ((item.depthPct ?? 50) - 50) / 300
+    // Seat prey safely inside the anatomical MakeHuman abdominal cavity (never poking out the bottom crop!)
+    const baseZ = 0.14 + sc * 0.17
+    const maxShiftY = Math.max(0.02, 0.34 - sc * 0.34)
+    const depthY = clamp(-0.01 + ((item.depthPct ?? 50) - 50) / 360, -maxShiftY, maxShiftY)
     let offset: V3 = [0, depthY, baseZ]
     if (activePrey.length === 2) {
-      const spreadX = 0.17 * avgScale
+      const spreadX = 0.15 * avgScale
       offset = [idx === 0 ? -spreadX : spreadX, depthY, baseZ + (idx === 0 ? 0.03 : -0.02)]
     } else if (activePrey.length >= 3) {
-      const spreadX = 0.20 * avgScale
-      if (idx === 0) offset = [0, depthY + 0.08 * avgScale, baseZ + 0.05]
-      else if (idx === 1) offset = [-spreadX, depthY - 0.05 * avgScale, baseZ - 0.02]
-      else offset = [spreadX, depthY - 0.05 * avgScale, baseZ - 0.02]
+      const spreadX = 0.18 * avgScale
+      if (idx === 0) offset = [0, clamp(depthY + 0.07 * avgScale, -maxShiftY, maxShiftY), baseZ + 0.04]
+      else if (idx === 1) offset = [-spreadX, clamp(depthY - 0.04 * avgScale, -maxShiftY, maxShiftY), baseZ - 0.02]
+      else offset = [spreadX, clamp(depthY - 0.04 * avgScale, -maxShiftY, maxShiftY), baseZ - 0.02]
     }
 
     const profile = buildPreyBodyProfile(item)
