@@ -1,8 +1,10 @@
-import { gearConditionLabel } from '../../shared/defaults.ts'
+import { formatBallsSize, formatEuCup, gearConditionLabel } from '../../shared/defaults.ts'
+import { SKIN_TONE_PRESETS } from '../../shared/skin-tones.ts'
 import { computeItemEtaHours, computeMuffleLabel, POSTURE_LABEL } from '../../shared/telemetry.ts'
 import type {
   BioSettings,
   BioState,
+  BustShape,
   ConsumableEffect,
   DigestedPreyEntry,
   EntryOrientation,
@@ -13,9 +15,10 @@ import type {
   OrganItem,
   PreyActionKind,
   PreyPosture,
+  SkinTonePreset,
   Willingness,
 } from '../../shared/schema'
-import { h, progressBar, segmentedControl, switchRow } from '../components'
+import { h, progressBar, segmentedControl, statTileInput, switchRow } from '../components'
 import { renderPreySilhouetteGfx } from '../gfx'
 
 const TYPE_ICON: Record<ItemType, string> = {
@@ -153,6 +156,26 @@ function renderPreyDetails(
     }
     box.append(posTags)
 
+    // Compact Body Measurements strip (auto-inherited from NPC or set manually; drives 3D mannequin!)
+    const bodyBits: string[] = []
+    if (item.heightCm) bodyBits.push(`${item.heightCm}cm`)
+    bodyBits.push(`${item.initialVolume.toFixed(0)}kg`)
+    if (typeof item.breastSize === 'number') {
+      const cup = formatEuCup(item.breastSize, item.bustShape ?? 'auto')
+      bodyBits.push(`Bust ${cup.cup}`)
+    }
+    if (typeof item.hipSize === 'number') bodyBits.push(`Hips ${item.hipSize}cm`)
+    if (item.hasPenis) {
+      bodyBits.push(`🍆 ${item.penisLengthCm ?? 15}cm · ${formatBallsSize(item.ballsSize ?? 2)}`)
+    }
+    if (bodyBits.length > 1) {
+      box.append(
+        h('div', { className: 'bt2-feel-tags' }, [
+          h('span', { className: 'bt2-feel-tag', text: `📐 ${bodyBits.join(' · ')}` }),
+        ]),
+      )
+    }
+
     const infoLines: HTMLElement[] = []
     if (item.build) {
       infoLines.push(
@@ -283,6 +306,60 @@ function renderPreyDetails(
         updateItem({ appearance: v || undefined }),
       ),
     )
+
+    // Body Proportions editor (live-drives the 3D Belly & X-Ray mannequin!)
+    const skinOpts = Object.keys(SKIN_TONE_PRESETS) as Exclude<SkinTonePreset, 'custom'>[]
+    const curCup = formatEuCup(item.breastSize ?? 0, item.bustShape ?? 'auto')
+    const propBox = h('div', { className: 'bt2-gear-list' }, [
+      h('span', { className: 'bt2-card-title', text: '📐 Body Proportions (3D Mannequin)' }),
+      h('div', { className: 'bt2-grid-2' }, [
+        statTileInput('Height (cm)', item.heightCm ?? 165, 1, (v) => updateItem({ heightCm: Math.max(20, v) })),
+        statTileInput('Hips (cm)', item.hipSize ?? 92, 1, (v) => updateItem({ hipSize: Math.max(30, v) })),
+        statTileInput(`Bust (${curCup.cup})`, item.breastSize ?? 0, 0.5, (v) =>
+          updateItem({ breastSize: Math.max(0, v) }),
+        ),
+        makeSelect<Exclude<SkinTonePreset, 'custom'>>(
+          'Skin Tone',
+          skinOpts,
+          (item.skinTone && item.skinTone !== 'custom' ? item.skinTone : 'light') as Exclude<SkinTonePreset, 'custom'>,
+          (skinTone) => updateItem({ skinTone }),
+        ),
+      ]),
+      h('div', { className: 'bt2-mini-field' }, [
+        h('span', { text: 'Bust Shape' }),
+        segmentedControl<BustShape>(
+          [
+            { value: 'auto', label: 'Auto' },
+            { value: 'perky', label: 'Perky' },
+            { value: 'natural', label: 'Natural' },
+            { value: 'heavy', label: 'Heavy' },
+            { value: 'pendulous', label: 'Pendulous' },
+          ],
+          item.bustShape ?? 'auto',
+          (bustShape) => updateItem({ bustShape }),
+        ),
+      ]),
+      switchRow('Has Penis & Balls', Boolean(item.hasPenis), (hasPenis) =>
+        updateItem({
+          hasPenis,
+          penisLengthCm: item.penisLengthCm ?? 15,
+          ballsSize: item.ballsSize ?? 2,
+        }),
+      ),
+    ])
+    if (item.hasPenis) {
+      propBox.append(
+        h('div', { className: 'bt2-grid-2' }, [
+          statTileInput('Length (cm)', item.penisLengthCm ?? 15, 1, (v) =>
+            updateItem({ penisLengthCm: Math.max(1, v) }),
+          ),
+          statTileInput(`Balls (${formatBallsSize(item.ballsSize ?? 2)})`, item.ballsSize ?? 2, 1, (v) =>
+            updateItem({ ballsSize: Math.max(1, v) }),
+          ),
+        ]),
+      )
+    }
+    box.append(propBox)
 
     // Editable Gear list + Add Gear form
     const gearSection = h('div', { className: 'bt2-gear-list' })
@@ -581,15 +658,28 @@ export function renderContentsTab(
     const addBtn = h('button', { className: 'bt2-btn primary full', text: `Add to ${selectedOrgan}` })
     addBtn.addEventListener('click', () => {
       const name = nameIn.value.trim()
-      const volume = Number(volIn.value)
-      if (!name || !Number.isFinite(volume) || volume <= 0) return
+      const rawVol = Number(volIn.value)
+      if (!name) return
       const tp = typeSel.value as ItemType
+      const linkedNpc =
+        tp === 'Prey'
+          ? state.actors.find(
+              (a) => a.id !== state.activeActorId && a.character.name.toLowerCase() === name.toLowerCase(),
+            )
+          : undefined
+      const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : linkedNpc?.character.weightKg ?? 55
       addFormOpen = false
       const newId = `i${state.nextItemId}`
+      let nextId = state.nextItemId + 1
+      const inheritedGear =
+        linkedNpc?.character.wornGear?.map((g) => ({ ...g, id: `g${nextId++}` })) ?? []
       if (tp === 'Prey') expandedItems.add(newId)
       onSaveState({
         ...state,
-        nextItemId: state.nextItemId + 1,
+        nextItemId: nextId,
+        actors: linkedNpc
+          ? state.actors.map((a) => (a.id === linkedNpc.id ? { ...a, inScene: false } : a))
+          : state.actors,
         items: [
           ...state.items,
           {
@@ -617,7 +707,17 @@ export function renderContentsTab(
             arousal: 0,
             orgasmCount: 0,
             swallowedTime: state.time,
-            gear: [],
+            gear: inheritedGear,
+            heightCm: linkedNpc?.character.heightCm,
+            breastSize: linkedNpc?.character.breastSize,
+            bustShape: linkedNpc?.character.bustShape,
+            hipSize: linkedNpc?.character.hipSize,
+            skinTone: linkedNpc?.character.skinTone,
+            skinCustomHex: linkedNpc?.character.skinCustomHex,
+            hasPenis: linkedNpc?.character.hasPenis,
+            penisLengthCm: linkedNpc?.character.penisLengthCm,
+            ballsSize: linkedNpc?.character.ballsSize,
+            build: linkedNpc?.character.build || undefined,
             material: tp === 'Object' ? (matSel.value as GearMaterial) : undefined,
             zone: tp === 'Object' ? 'accessory' : undefined,
             zones: { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },

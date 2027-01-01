@@ -30,6 +30,7 @@ function createDefaultCharacter(name = "") {
     build: "",
     features: "",
     outfit: "",
+    wornGear: [],
     heightCm: 165,
     weightKg: 60,
     breastSize: 2,
@@ -103,7 +104,10 @@ function createDefaultActor(id, role, name = "") {
 function cloneActor(a) {
   return {
     ...a,
-    character: { ...a.character },
+    character: {
+      ...a.character,
+      wornGear: Array.isArray(a.character.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : []
+    },
     items: a.items.map((item) => ({
       ...item,
       zones: { ...item.zones },
@@ -142,6 +146,7 @@ function createDefaultSettings() {
     showGfxSandbox: false,
     simpleGiDiagram: false,
     classicBellySvg: false,
+    autoAdvanceMinutes: 0,
     toasts: {
       digestion: true,
       struggle: true,
@@ -171,7 +176,10 @@ function createDefaultState() {
 }
 function extractActorFields(a) {
   return {
-    character: { ...a.character },
+    character: {
+      ...a.character,
+      wornGear: Array.isArray(a.character.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : []
+    },
     activity: a.activity,
     capacityRatio: a.capacityRatio,
     acid: a.acid,
@@ -344,7 +352,10 @@ function gearConditionLabel(item) {
 function cloneState(state) {
   return {
     ...state,
-    character: { ...state.character },
+    character: {
+      ...state.character,
+      wornGear: Array.isArray(state.character.wornGear) ? state.character.wornGear.map((g) => ({ ...g })) : []
+    },
     actors: state.actors.map(cloneActor),
     items: state.items.map((item) => ({
       ...item,
@@ -4166,6 +4177,24 @@ function renderGiFlowGfx(state, simple = false, mode = "xray") {
 }
 
 // src/ui/webgl-belly.ts
+function buildPreyBodyProfile(item) {
+  const heightCm = clamp(item.heightCm ?? 165, 60, 300);
+  const weightKg = clamp(item.initialVolume || item.volume || 58, 5, 600);
+  const hipCm = clamp(item.hipSize ?? 92, 40, 260);
+  const hipRatio = hipCm / heightCm;
+  const hipMult = clamp(hipRatio / 0.557, 0.78, 1.52);
+  const bmi = weightKg / (heightCm / 100 * (heightCm / 100));
+  const plushMult = clamp(Math.sqrt(bmi / 21.5), 0.84, 1.32);
+  return {
+    breastSize: clamp(item.breastSize ?? 0, 0, 40),
+    bustShape: item.bustShape ?? "auto",
+    hipMult,
+    plushMult,
+    hasPenis: Boolean(item.hasPenis),
+    penisLengthCm: clamp(item.penisLengthCm ?? 15, 4, 80),
+    ballsSize: clamp(item.ballsSize ?? 2, 1, 18)
+  };
+}
 var vAdd = (u, v) => [u[0] + v[0], u[1] + v[1], u[2] + v[2]];
 var vSub = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
 var vScale = (u, s) => [u[0] * s, u[1] * s, u[2] * s];
@@ -4202,9 +4231,18 @@ function smin(a, b, k) {
 function smax(a, b, k) {
   return -smin(-a, -b, k);
 }
-function buildPosedMannequin(posture, scale, offset) {
+function buildPosedMannequin(posture, scale, offset, profile) {
   const p = posture ?? "curled";
   const parts = [];
+  const hm = profile.hipMult;
+  const pm = profile.plushMult;
+  const waistR = 0.112 * pm;
+  const chestR = 0.142 * pm;
+  const pelvR = 0.142 * clamp(0.6 + hm * 0.4, 0.85, 1.35) * pm;
+  const buttR = 0.115 * hm * clamp(0.75 + pm * 0.25, 0.88, 1.25);
+  const buttX = 0.105 * clamp(0.65 + hm * 0.35, 0.88, 1.35);
+  const thighR = 0.108 * clamp(0.55 + hm * 0.45, 0.85, 1.38) * pm;
+  const armR = 0.064 * pm;
   const add = (a, b, ra, rb = ra) => {
     parts.push({
       a: [a[0] * scale + offset[0], a[1] * scale + offset[1], a[2] * scale + offset[2]],
@@ -4217,6 +4255,38 @@ function buildPosedMannequin(posture, scale, offset) {
     add([-a[0], a[1], a[2]], [-b[0], b[1], b[2]], ra, rb);
     add([a[0], a[1], a[2]], [b[0], b[1], b[2]], ra, rb);
   };
+  const addBust = (chestCenter, faceSignZ, upSignY) => {
+    if (profile.breastSize <= 0.35) return;
+    const bs = profile.breastSize;
+    const bRad = clamp(0.044 + Math.pow(bs, 0.64) * 0.032, 0.046, 0.175);
+    const shape = profile.bustShape === "auto" ? bs >= 9 ? "pendulous" : bs >= 6 ? "heavy" : bs >= 3 ? "natural" : "perky" : profile.bustShape;
+    const droop = shape === "perky" ? 0.012 : shape === "natural" ? -0.018 : shape === "heavy" ? -0.042 : -0.068;
+    const bx = clamp(0.078 + bRad * 0.36, 0.085, 0.16);
+    const baseY = chestCenter[1] + upSignY * 0.015;
+    const tipY = baseY + upSignY * (droop - bRad * 0.18);
+    const baseZ = chestCenter[2] + faceSignZ * (chestR * 0.72);
+    const tipZ = baseZ + faceSignZ * (bRad * (shape === "perky" ? 0.95 : 0.82));
+    addMirror([bx * 0.9, baseY, baseZ], [bx, tipY, tipZ], bRad * 0.82, bRad);
+  };
+  const addGroin = (pelvisCenter, faceSignZ, upSignY) => {
+    if (!profile.hasPenis) return;
+    const ballR = clamp(0.024 + Math.pow(profile.ballsSize, 0.58) * 0.016, 0.026, 0.115);
+    const shaftLen = clamp(profile.penisLengthCm / 165 * 0.72, 0.05, 0.28);
+    const shaftR = clamp(0.022 + shaftLen * 0.12, 0.022, 0.058);
+    const baseZ = pelvisCenter[2] + faceSignZ * (pelvR * 0.78);
+    addMirror(
+      [ballR * 0.58, pelvisCenter[1] - upSignY * (0.045 + ballR * 0.35), baseZ + faceSignZ * (ballR * 0.4)],
+      [ballR * 0.62, pelvisCenter[1] - upSignY * (0.055 + ballR * 0.45), baseZ + faceSignZ * (ballR * 0.55)],
+      ballR * 0.92,
+      ballR
+    );
+    add(
+      [0, pelvisCenter[1] - upSignY * 0.01, baseZ + faceSignZ * 0.02],
+      [0, pelvisCenter[1] + upSignY * (shaftLen * 0.72), baseZ + faceSignZ * (shaftLen * 0.65)],
+      shaftR,
+      shaftR * 0.9
+    );
+  };
   if (p === "inverted") {
     const headTop2 = [0, -0.32, 0.11];
     const chin2 = [0, -0.22, 0.17];
@@ -4226,23 +4296,25 @@ function buildPosedMannequin(posture, scale, offset) {
     const pelvis2 = [0, 0.3, -0.02];
     add(headTop2, [0, -0.3, 0.06], 0.135, 0.13);
     add(headTop2, chin2, 0.1, 0.075);
-    add(neck2, chest2, 0.065, 0.135);
-    add(chest2, waist2, 0.145, 0.112);
-    add(waist2, pelvis2, 0.112, 0.145);
-    addMirror([0.11, 0.33, -0.04], [0.1, 0.35, -0.01], 0.115);
-    addMirror([0.15, -0.11, -0.05], [0.15, -0.11, -0.05], 0.082);
-    const hip2 = [0.11, 0.29, 0.04];
+    add(neck2, chest2, 0.065, chestR * 0.95);
+    add(chest2, waist2, chestR, waistR);
+    add(waist2, pelvis2, waistR, pelvR);
+    addMirror([buttX, 0.33, -0.04], [buttX * 0.95, 0.35, -0.01], buttR);
+    addMirror([0.15 * pm, -0.11, -0.05], [0.15 * pm, -0.11, -0.05], 0.082 * pm);
+    addBust(chest2, 1, -1);
+    addGroin(pelvis2, 1, -1);
+    const hip2 = [buttX, 0.29, 0.04];
     const knee2 = [0.15, -0.03, 0.34];
     const ankle2 = [0.1, 0.26, 0.19];
     const toe2 = [0.1, 0.33, 0.27];
-    addMirror(hip2, knee2, 0.11, 0.082);
-    addMirror(knee2, ankle2, 0.078, 0.052);
+    addMirror(hip2, knee2, thighR, 0.082 * pm);
+    addMirror(knee2, ankle2, 0.078 * pm, 0.052);
     addMirror(ankle2, toe2, 0.052, 0.042);
-    const sh2 = [0.16, -0.11, -0.02];
-    const el2 = [0.22, 0.06, 0.13];
+    const sh2 = [0.16 * pm, -0.11, -0.02];
+    const el2 = [0.22 * pm, 0.06, 0.13];
     const hand2 = [0.12, 0.01, 0.29];
-    addMirror(sh2, el2, 0.064, 0.052);
-    addMirror(el2, hand2, 0.052, 0.044);
+    addMirror(sh2, el2, armR, 0.052 * pm);
+    addMirror(el2, hand2, 0.052 * pm, 0.044);
     return parts;
   }
   if (p === "folded") {
@@ -4254,23 +4326,25 @@ function buildPosedMannequin(posture, scale, offset) {
     const pelvis2 = [0, -0.31, -0.01];
     add(headTop2, [0, 0.3, -0.02], 0.135, 0.13);
     add(headTop2, chin2, 0.1, 0.075);
-    add(neck2, chest2, 0.065, 0.135);
-    add(chest2, waist2, 0.145, 0.112);
-    add(waist2, pelvis2, 0.112, 0.145);
-    addMirror([0.12, -0.34, 0.05], [0.12, -0.34, 0.05], 0.125);
-    addMirror([0.15, 0.11, -0.08], [0.15, 0.11, -0.08], 0.082);
-    const hip2 = [0.12, -0.3, 0.07];
+    add(neck2, chest2, 0.065, chestR * 0.95);
+    add(chest2, waist2, chestR, waistR);
+    add(waist2, pelvis2, waistR, pelvR);
+    addMirror([buttX * 1.1, -0.34, 0.05], [buttX * 1.1, -0.34, 0.05], buttR * 1.08);
+    addMirror([0.15 * pm, 0.11, -0.08], [0.15 * pm, 0.11, -0.08], 0.082 * pm);
+    addBust(chest2, 1, 1);
+    addGroin(pelvis2, 1, 1);
+    const hip2 = [buttX * 1.05, -0.3, 0.07];
     const knee2 = [0.14, 0.01, 0.19];
     const ankle2 = [0.13, 0.31, 0.29];
     const toe2 = [0.12, 0.37, 0.19];
-    addMirror(hip2, knee2, 0.11, 0.082);
-    addMirror(knee2, ankle2, 0.078, 0.052);
+    addMirror(hip2, knee2, thighR, 0.082 * pm);
+    addMirror(knee2, ankle2, 0.078 * pm, 0.052);
     addMirror(ankle2, toe2, 0.052, 0.042);
-    const sh2 = [0.16, 0.1, -0.06];
-    const el2 = [0.22, -0.02, 0.11];
+    const sh2 = [0.16 * pm, 0.1, -0.06];
+    const el2 = [0.22 * pm, -0.02, 0.11];
     const hand2 = [0.14, 0.12, 0.25];
-    addMirror(sh2, el2, 0.064, 0.052);
-    addMirror(el2, hand2, 0.052, 0.044);
+    addMirror(sh2, el2, armR, 0.052 * pm);
+    addMirror(el2, hand2, 0.052 * pm, 0.044);
     return parts;
   }
   if (p === "crouched" || p === "upright") {
@@ -4282,23 +4356,25 @@ function buildPosedMannequin(posture, scale, offset) {
     const pelvis2 = [0, -0.29, -0.04];
     add(headTop2, [0, 0.34, 0.04], 0.135, 0.13);
     add(headTop2, chin2, 0.1, 0.075);
-    add(neck2, chest2, 0.065, 0.135);
-    add(chest2, waist2, 0.145, 0.112);
-    add(waist2, pelvis2, 0.112, 0.145);
-    addMirror([0.11, -0.32, -0.07], [0.11, -0.32, -0.07], 0.115);
-    addMirror([0.15, 0.12, -0.04], [0.15, 0.12, -0.04], 0.082);
-    const hip2 = [0.12, -0.27, 0.02];
+    add(neck2, chest2, 0.065, chestR * 0.95);
+    add(chest2, waist2, chestR, waistR);
+    add(waist2, pelvis2, waistR, pelvR);
+    addMirror([buttX, -0.32, -0.07], [buttX, -0.32, -0.07], buttR);
+    addMirror([0.15 * pm, 0.12, -0.04], [0.15 * pm, 0.12, -0.04], 0.082 * pm);
+    addBust(chest2, 1, 1);
+    addGroin(pelvis2, 1, 1);
+    const hip2 = [buttX * 1.05, -0.27, 0.02];
     const knee2 = [0.23, -0.03, 0.32];
     const ankle2 = [0.14, -0.35, 0.13];
     const toe2 = [0.16, -0.37, 0.24];
-    addMirror(hip2, knee2, 0.11, 0.082);
-    addMirror(knee2, ankle2, 0.078, 0.052);
+    addMirror(hip2, knee2, thighR, 0.082 * pm);
+    addMirror(knee2, ankle2, 0.078 * pm, 0.052);
     addMirror(ankle2, toe2, 0.052, 0.042);
-    const sh2 = [0.17, 0.12, -0.02];
-    const el2 = [0.24, 0.07, 0.15];
+    const sh2 = [0.17 * pm, 0.12, -0.02];
+    const el2 = [0.24 * pm, 0.07, 0.15];
     const hand2 = [0.13, 0.18, 0.31];
-    addMirror(sh2, el2, 0.064, 0.052);
-    addMirror(el2, hand2, 0.052, 0.048);
+    addMirror(sh2, el2, armR, 0.052 * pm);
+    addMirror(el2, hand2, 0.052 * pm, 0.048);
     return parts;
   }
   if (p === "sprawled") {
@@ -4310,23 +4386,25 @@ function buildPosedMannequin(posture, scale, offset) {
     const pelvis2 = [0, -0.26, 0.19];
     add(headTop2, [0, 0.32, 0.12], 0.135, 0.13);
     add(headTop2, faceIn, 0.095, 0.075);
-    add(neck2, chest2, 0.065, 0.135);
-    add(chest2, waist2, 0.145, 0.112);
-    add(waist2, pelvis2, 0.112, 0.145);
-    addMirror([0.16, 0.13, 0.18], [0.14, 0.06, 0.2], 0.088);
-    addMirror([0.12, -0.29, 0.26], [0.11, -0.25, 0.25], 0.125);
-    const hip2 = [0.12, -0.27, 0.13];
+    add(neck2, chest2, 0.065, chestR * 0.95);
+    add(chest2, waist2, chestR, waistR);
+    add(waist2, pelvis2, waistR, pelvR);
+    addMirror([0.16 * pm, 0.13, 0.18], [0.14 * pm, 0.06, 0.2], 0.088 * pm);
+    addMirror([buttX * 1.12, -0.29, 0.26], [buttX * 1.05, -0.25, 0.25], buttR * 1.12);
+    addBust(chest2, -1, 1);
+    addGroin(pelvis2, -1, 1);
+    const hip2 = [buttX * 1.05, -0.27, 0.13];
     const knee2 = [0.2, -0.1, -0.07];
     const ankle2 = [0.15, -0.36, 0.05];
     const toe2 = [0.15, -0.4, -0.05];
-    addMirror(hip2, knee2, 0.108, 0.08);
-    addMirror(knee2, ankle2, 0.075, 0.052);
+    addMirror(hip2, knee2, thighR, 0.08 * pm);
+    addMirror(knee2, ankle2, 0.075 * pm, 0.052);
     addMirror(ankle2, toe2, 0.05, 0.042);
-    const sh2 = [0.17, 0.13, 0.14];
-    const el2 = [0.23, -0.01, 0.04];
+    const sh2 = [0.17 * pm, 0.13, 0.14];
+    const el2 = [0.23 * pm, -0.01, 0.04];
     const hand2 = [0.16, 0.18, -0.05];
-    addMirror(sh2, el2, 0.064, 0.052);
-    addMirror(el2, hand2, 0.052, 0.044);
+    addMirror(sh2, el2, armR, 0.052 * pm);
+    addMirror(el2, hand2, 0.052 * pm, 0.044);
     return parts;
   }
   const headTop = [0, 0.32, 0.11];
@@ -4337,23 +4415,25 @@ function buildPosedMannequin(posture, scale, offset) {
   const pelvis = [0, -0.3, -0.02];
   add(headTop, [0, 0.3, 0.06], 0.135, 0.13);
   add(headTop, chin, 0.1, 0.075);
-  add(neck, chest, 0.065, 0.135);
-  add(chest, waist, 0.145, 0.112);
-  add(waist, pelvis, 0.112, 0.145);
-  addMirror([0.11, -0.33, -0.04], [0.1, -0.35, -0.01], 0.115);
-  addMirror([0.15, 0.11, -0.05], [0.15, 0.11, -0.05], 0.082);
-  const hip = [0.11, -0.29, 0.04];
+  add(neck, chest, 0.065, chestR * 0.95);
+  add(chest, waist, chestR, waistR);
+  add(waist, pelvis, waistR, pelvR);
+  addMirror([buttX, -0.33, -0.04], [buttX * 0.95, -0.35, -0.01], buttR);
+  addMirror([0.15 * pm, 0.11, -0.05], [0.15 * pm, 0.11, -0.05], 0.082 * pm);
+  addBust(chest, 1, 1);
+  addGroin(pelvis, 1, 1);
+  const hip = [buttX, -0.29, 0.04];
   const knee = [0.15, 0.03, 0.34];
   const ankle = [0.1, -0.26, 0.19];
   const toe = [0.1, -0.33, 0.27];
-  addMirror(hip, knee, 0.11, 0.082);
-  addMirror(knee, ankle, 0.078, 0.052);
+  addMirror(hip, knee, thighR, 0.082 * pm);
+  addMirror(knee, ankle, 0.078 * pm, 0.052);
   addMirror(ankle, toe, 0.052, 0.042);
-  const sh = [0.16, 0.11, -0.02];
-  const el = [0.22, -0.06, 0.13];
+  const sh = [0.16 * pm, 0.11, -0.02];
+  const el = [0.22 * pm, -0.06, 0.13];
   const hand = [0.12, -0.01, 0.29];
-  addMirror(sh, el, 0.064, 0.052);
-  addMirror(el, hand, 0.052, 0.044);
+  addMirror(sh, el, armR, 0.052 * pm);
+  addMirror(el, hand, 0.052 * pm, 0.044);
   return parts;
 }
 function evalMannequinDist(p, parts, k = 0.042) {
@@ -4744,6 +4824,7 @@ varying float vStretch;
 uniform vec3 uSkinLight;
 uniform vec3 uSkinMid;
 uniform vec3 uSkinDark;
+uniform vec3 uPreyTint;
 uniform float uFill;
 uniform float uSlurry;
 uniform float uAcid;
@@ -4769,7 +4850,9 @@ void main() {
 
   if (uPassMode > 0.5 && uPassMode < 1.5) {
     float depthShade = clamp(0.76 + vWorldPos.z * 0.52, 0.52, 1.15);
-    vec3 mBase = mix(vec3(0.22, 0.17, 0.28), vec3(0.92, 0.78, 0.84), wrapDiff);
+    vec3 mDark = uPreyTint * vec3(0.32, 0.25, 0.36);
+    vec3 mLight = mix(vec3(0.92, 0.78, 0.84), uPreyTint, 0.55);
+    vec3 mBase = mix(mDark, mLight, wrapDiff);
     mBase += vec3(0.36, 0.28, 0.44) * rimDiff * 0.45;
     mBase += vec3(0.18, 0.14, 0.22) * bounceDiff * 0.22;
     mBase *= depthShade;
@@ -4893,6 +4976,7 @@ function renderWebglBelly(state, t, mode) {
   const locSkinL = u("uSkinLight");
   const locSkinM = u("uSkinMid");
   const locSkinD = u("uSkinDark");
+  const locPreyTint = u("uPreyTint");
   const locFill = u("uFill");
   const locSlurry = u("uSlurry");
   const locAcid = u("uAcid");
@@ -4905,6 +4989,7 @@ function renderWebglBelly(state, t, mode) {
   const refL = Math.max(45, t.capacityL * 0.85);
   const fillFrac = clamp(t.fillPct / 100, 0, 1.45);
   const mannequinParts = [];
+  const mannequinDraws = [];
   let totalPreySolidL = 0;
   let weightedProgSum = 0;
   let maxStruggle = 0;
@@ -4929,7 +5014,14 @@ function renderWebglBelly(state, t, mode) {
       else if (idx === 1) offset = [-spreadX, depthY - 0.06 * avgScale, -0.02];
       else offset = [spreadX, depthY - 0.06 * avgScale, -0.02];
     }
-    mannequinParts.push(...buildPosedMannequin(item.posture, sc, offset));
+    const profile = buildPreyBodyProfile(item);
+    const parts = buildPosedMannequin(item.posture, sc, offset, profile);
+    mannequinParts.push(...parts);
+    const mGl = uploadMesh(gl, buildMannequinMesh(parts));
+    if (mGl) {
+      const pPal = resolveSkinPalette(item.skinTone ?? "light", item.skinCustomHex);
+      mannequinDraws.push({ mesh: mGl, tint: hexToRgb01(pPal[1]) });
+    }
   });
   const preyProg = totalPreySolidL > 0 ? weightedProgSum / totalPreySolidL : 1;
   const nonPreySolidL = Math.max(0, t.solidL - totalPreySolidL);
@@ -4946,7 +5038,6 @@ function renderWebglBelly(state, t, mode) {
   const bellyMeshData = buildShrinkWrappedBellyMesh(volBreakdown, mannequinParts);
   const bellyGl = uploadMesh(gl, bellyMeshData);
   if (!bellyGl) return null;
-  const mannequinGl = mannequinParts.length > 0 ? uploadMesh(gl, buildMannequinMesh(mannequinParts)) : null;
   const palette = resolveSkinPalette(state.character.skinTone ?? "light", state.character.skinCustomHex);
   const skinL = hexToRgb01(palette[0]);
   const skinM = hexToRgb01(palette[1]);
@@ -5116,12 +5207,15 @@ function renderWebglBelly(state, t, mode) {
     gl.uniform1f(locSlurry, clamp(t.slurryRatio, 0, 1));
     gl.uniform1f(locAcid, clamp(state.acid / 100, 0, 1));
     if (curMode === "xray") {
-      if (mannequinGl) {
+      if (mannequinDraws.length > 0) {
         gl.disable(gl.BLEND);
         gl.depthMask(true);
         gl.cullFace(gl.BACK);
         gl.uniform1f(locPass, 1);
-        drawMesh(mannequinGl);
+        for (const md of mannequinDraws) {
+          gl.uniform3f(locPreyTint, md.tint[0], md.tint[1], md.tint[2]);
+          drawMesh(md.mesh);
+        }
       }
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -6238,7 +6332,10 @@ function createPresetFromState(state, label) {
   return {
     id: `preset_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     label: label.trim() || state.character.name || "Unnamed Preset",
-    character: { ...state.character },
+    character: {
+      ...state.character,
+      wornGear: Array.isArray(state.character.wornGear) ? state.character.wornGear.map((g) => ({ ...g })) : []
+    },
     capacityRatio: state.capacityRatio,
     wombCapacity: state.wombCapacity,
     ballsCapacity: state.ballsCapacity
@@ -6247,7 +6344,11 @@ function createPresetFromState(state, label) {
 function applyPresetToState(state, preset) {
   return {
     ...state,
-    character: { ...state.character, ...preset.character },
+    character: {
+      ...state.character,
+      ...preset.character,
+      wornGear: Array.isArray(preset.character.wornGear) ? preset.character.wornGear.map((g) => ({ ...g })) : state.character.wornGear
+    },
     capacityRatio: preset.capacityRatio ?? state.capacityRatio,
     wombCapacity: preset.wombCapacity ?? state.wombCapacity,
     ballsCapacity: preset.ballsCapacity ?? state.ballsCapacity
@@ -6255,7 +6356,17 @@ function applyPresetToState(state, preset) {
 }
 
 // src/ui/tabs/character-tab.ts
+var GEAR_MATERIALS = ["cloth", "leather", "metal", "plastic", "silicone", "magic"];
+var GEAR_ZONES = ["head", "torso", "legs", "accessory", "internal"];
+var ZONE_ICON = {
+  head: "\u{1F3A9}",
+  torso: "\u{1F455}",
+  legs: "\u{1F456}",
+  accessory: "\u{1F48D}",
+  internal: "\u{1F52E}"
+};
 var isEditingChar = false;
+var charGearAddOpen = false;
 function renderCharacterTab(state, settings, onSaveState, onRerender) {
   const wrap = h("div", { className: "bt2-body" });
   const cap = getStomachCapacity(state);
@@ -6308,7 +6419,9 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
     if (c.eyes) infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Eyes" }), c.eyes]));
     if (c.build) infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Build" }), c.build]));
     if (c.features) infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Features" }), c.features]));
-    if (c.outfit) infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Outfit" }), c.outfit]));
+    if (c.outfit && (!c.wornGear || c.wornGear.length === 0)) {
+      infoLines.push(h("div", { className: "bt2-info-line" }, [h("span", { className: "bt2-info-key", text: "Outfit" }), c.outfit]));
+    }
     if (infoLines.length > 0) {
       profileCard.append(h("div", { className: "bt2-info-block" }, infoLines));
     }
@@ -6323,6 +6436,32 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
       );
     }
     wrap.append(profileCard);
+    const worn = Array.isArray(c.wornGear) ? c.wornGear : [];
+    const gearCard = h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-head" }, [
+        h("div", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear (${worn.length})` })
+      ])
+    ]);
+    if (worn.length === 0) {
+      gearCard.append(
+        h("div", {
+          className: "bt2-empty",
+          text: c.outfit ? `Legacy outfit: ${c.outfit}` : "Unclothed / no gear slots equipped."
+        })
+      );
+    } else {
+      const tags = h("div", { className: "bt2-feel-tags" });
+      for (const g of worn) {
+        tags.append(
+          h("span", {
+            className: "bt2-feel-tag",
+            text: `${ZONE_ICON[g.zone] ?? "\u{1F455}"} ${g.name} (${g.material})`
+          })
+        );
+      }
+      gearCard.append(tags);
+    }
+    wrap.append(gearCard);
     const measCard = h("div", { className: "bt2-card" }, [
       h("div", { className: "bt2-card-title", text: "Measurements & Metabolism" }),
       h("div", { className: "bt2-grid-2" }, [
@@ -6447,10 +6586,118 @@ function renderCharacterTab(state, settings, onSaveState, onRerender) {
           textField("Eyes", c.eyes, "e.g. amber", (eyes) => updateChar({ eyes }))
         ]),
         textField("Build", c.build, "e.g. athletic, curvy", (build) => updateChar({ build })),
-        areaField("Features", c.features, "Markings, tail, ears, scars...", (features) => updateChar({ features })),
-        areaField("Outfit", c.outfit, "Current clothing...", (outfit) => updateChar({ outfit }))
+        areaField("Features", c.features, "Markings, tail, ears, scars...", (features) => updateChar({ features }))
       ])
     );
+    const worn = Array.isArray(c.wornGear) ? c.wornGear : [];
+    const addWornItem = (name, zone, material, volume = 0.25) => {
+      const item = {
+        id: `wg${state.nextItemId}`,
+        name: name.trim(),
+        zone,
+        material,
+        integrity: 100,
+        volume
+      };
+      onSaveState({
+        ...state,
+        nextItemId: state.nextItemId + 1,
+        character: { ...state.character, wornGear: [...worn, item] }
+      });
+    };
+    const gearEditHeadBtns = h("div", { className: "bt2-item-meta" });
+    if (worn.length > 0) {
+      const stripBtn = h("button", { className: "bt2-btn danger", text: "Strip All" });
+      stripBtn.addEventListener("click", () => updateChar({ wornGear: [] }));
+      gearEditHeadBtns.append(stripBtn);
+    }
+    const toggleAddGear = h("button", {
+      className: charGearAddOpen ? "bt2-btn primary" : "bt2-btn",
+      text: charGearAddOpen ? "Close" : "+ Equip"
+    });
+    toggleAddGear.addEventListener("click", () => {
+      charGearAddOpen = !charGearAddOpen;
+      onRerender();
+    });
+    gearEditHeadBtns.append(toggleAddGear);
+    const gearEditCard = h("div", { className: "bt2-card" }, [
+      h("div", { className: "bt2-card-head" }, [
+        h("div", { className: "bt2-card-title", text: `\u{1F455} Clothing & Gear Slots (${worn.length})` }),
+        gearEditHeadBtns
+      ]),
+      h("div", {
+        className: "bt2-empty",
+        text: "Transfers automatically to prey gear if this character is swallowed."
+      })
+    ]);
+    const quickRow = h("div", { className: "bt2-feel-tags" });
+    const quickPresets = [
+      { label: "+ Shirt", name: "Shirt", zone: "torso", material: "cloth", vol: 0.3 },
+      { label: "+ Pants", name: "Pants", zone: "legs", material: "cloth", vol: 0.4 },
+      { label: "+ Underwear", name: "Underwear", zone: "legs", material: "cloth", vol: 0.1 },
+      { label: "+ Boots", name: "Boots", zone: "legs", material: "leather", vol: 0.5 },
+      { label: "+ Collar", name: "Collar", zone: "accessory", material: "leather", vol: 0.1 },
+      { label: "+ Plug", name: "Plug", zone: "internal", material: "silicone", vol: 0.15 }
+    ];
+    for (const qp of quickPresets) {
+      const chip = h("button", { className: "bt2-btn", text: qp.label });
+      chip.type = "button";
+      chip.addEventListener("click", () => addWornItem(qp.name, qp.zone, qp.material, qp.vol));
+      quickRow.append(chip);
+    }
+    gearEditCard.append(quickRow);
+    if (charGearAddOpen) {
+      const gName = h("input", { className: "bt2-input full" });
+      gName.placeholder = "Item name (e.g. Hoodie, Skirt, Necklace, Toy)";
+      const gZone = h("select", { className: "bt2-select full" });
+      for (const z of GEAR_ZONES) {
+        const opt = h("option", { text: `${ZONE_ICON[z]} ${z}` });
+        opt.value = z;
+        gZone.append(opt);
+      }
+      gZone.value = "torso";
+      const gMat = h("select", { className: "bt2-select full" });
+      for (const m of GEAR_MATERIALS) {
+        const opt = h("option", { text: m });
+        opt.value = m;
+        gMat.append(opt);
+      }
+      const gAddBtn = h("button", { className: "bt2-btn primary full", text: "Equip Item" });
+      gAddBtn.addEventListener("click", () => {
+        if (!gName.value.trim()) return;
+        charGearAddOpen = false;
+        addWornItem(gName.value.trim(), gZone.value, gMat.value, 0.25);
+      });
+      gearEditCard.append(
+        h("div", { className: "bt2-gear-card" }, [
+          gName,
+          h("div", { className: "bt2-grid-2" }, [gZone, gMat]),
+          gAddBtn
+        ])
+      );
+    }
+    if (worn.length === 0) {
+      gearEditCard.append(h("div", { className: "bt2-empty", text: "No clothing slots equipped." }));
+    } else {
+      for (const g of worn) {
+        const rmBtn = h("button", { className: "bt2-btn icon danger", text: "\xD7", title: "Remove item" });
+        rmBtn.addEventListener("click", () => {
+          updateChar({ wornGear: worn.filter((x) => x.id !== g.id) });
+        });
+        gearEditCard.append(
+          h("div", { className: "bt2-gear-card" }, [
+            h("div", { className: "bt2-gear-head" }, [
+              h("span", { text: `${ZONE_ICON[g.zone] ?? "\u{1F455}"} ${g.name}` }),
+              h("div", { className: "bt2-item-meta" }, [
+                h("span", { className: "bt2-gear-tag", text: `${g.material} \xB7 ${g.zone}` }),
+                rmBtn
+              ])
+            ])
+          ])
+        );
+      }
+    }
+    wrap.append(gearEditCard);
     wrap.append(
       h("div", { className: "bt2-card" }, [
         h("div", { className: "bt2-card-title", text: "Measurements & Growth Profile" }),
@@ -6726,8 +6973,8 @@ var TYPE_ICON = {
   Object: "\u{1F392}",
   Fluid: "\u{1F4A7}"
 };
-var GEAR_MATERIALS = ["cloth", "leather", "metal", "plastic", "silicone", "magic"];
-var GEAR_ZONES = ["head", "torso", "legs", "accessory", "internal"];
+var GEAR_MATERIALS2 = ["cloth", "leather", "metal", "plastic", "silicone", "magic"];
+var GEAR_ZONES2 = ["head", "torso", "legs", "accessory", "internal"];
 var addFormOpen = false;
 var selectedOrgan = "stomach";
 var contentsMode = "live";
@@ -6824,6 +7071,24 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
       posTags.append(h("span", { className: "bt2-feel-tag", text: "\u{1F634} Asleep" }));
     }
     box.append(posTags);
+    const bodyBits = [];
+    if (item.heightCm) bodyBits.push(`${item.heightCm}cm`);
+    bodyBits.push(`${item.initialVolume.toFixed(0)}kg`);
+    if (typeof item.breastSize === "number") {
+      const cup = formatEuCup(item.breastSize, item.bustShape ?? "auto");
+      bodyBits.push(`Bust ${cup.cup}`);
+    }
+    if (typeof item.hipSize === "number") bodyBits.push(`Hips ${item.hipSize}cm`);
+    if (item.hasPenis) {
+      bodyBits.push(`\u{1F346} ${item.penisLengthCm ?? 15}cm \xB7 ${formatBallsSize(item.ballsSize ?? 2)}`);
+    }
+    if (bodyBits.length > 1) {
+      box.append(
+        h("div", { className: "bt2-feel-tags" }, [
+          h("span", { className: "bt2-feel-tag", text: `\u{1F4D0} ${bodyBits.join(" \xB7 ")}` })
+        ])
+      );
+    }
     const infoLines = [];
     if (item.build) {
       infoLines.push(
@@ -6953,6 +7218,69 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
         (v) => updateItem({ appearance: v || void 0 })
       )
     );
+    const skinOpts = Object.keys(SKIN_TONE_PRESETS);
+    const curCup = formatEuCup(item.breastSize ?? 0, item.bustShape ?? "auto");
+    const propBox = h("div", { className: "bt2-gear-list" }, [
+      h("span", { className: "bt2-card-title", text: "\u{1F4D0} Body Proportions (3D Mannequin)" }),
+      h("div", { className: "bt2-grid-2" }, [
+        statTileInput("Height (cm)", item.heightCm ?? 165, 1, (v) => updateItem({ heightCm: Math.max(20, v) })),
+        statTileInput("Hips (cm)", item.hipSize ?? 92, 1, (v) => updateItem({ hipSize: Math.max(30, v) })),
+        statTileInput(
+          `Bust (${curCup.cup})`,
+          item.breastSize ?? 0,
+          0.5,
+          (v) => updateItem({ breastSize: Math.max(0, v) })
+        ),
+        makeSelect(
+          "Skin Tone",
+          skinOpts,
+          item.skinTone && item.skinTone !== "custom" ? item.skinTone : "light",
+          (skinTone) => updateItem({ skinTone })
+        )
+      ]),
+      h("div", { className: "bt2-mini-field" }, [
+        h("span", { text: "Bust Shape" }),
+        segmentedControl(
+          [
+            { value: "auto", label: "Auto" },
+            { value: "perky", label: "Perky" },
+            { value: "natural", label: "Natural" },
+            { value: "heavy", label: "Heavy" },
+            { value: "pendulous", label: "Pendulous" }
+          ],
+          item.bustShape ?? "auto",
+          (bustShape) => updateItem({ bustShape })
+        )
+      ]),
+      switchRow(
+        "Has Penis & Balls",
+        Boolean(item.hasPenis),
+        (hasPenis) => updateItem({
+          hasPenis,
+          penisLengthCm: item.penisLengthCm ?? 15,
+          ballsSize: item.ballsSize ?? 2
+        })
+      )
+    ]);
+    if (item.hasPenis) {
+      propBox.append(
+        h("div", { className: "bt2-grid-2" }, [
+          statTileInput(
+            "Length (cm)",
+            item.penisLengthCm ?? 15,
+            1,
+            (v) => updateItem({ penisLengthCm: Math.max(1, v) })
+          ),
+          statTileInput(
+            `Balls (${formatBallsSize(item.ballsSize ?? 2)})`,
+            item.ballsSize ?? 2,
+            1,
+            (v) => updateItem({ ballsSize: Math.max(1, v) })
+          )
+        ])
+      );
+    }
+    box.append(propBox);
     const gearSection = h("div", { className: "bt2-gear-list" });
     const toggleGearBtn = h("button", {
       className: "bt2-btn",
@@ -6973,13 +7301,13 @@ function renderPreyDetails(item, state, settings, onSaveState, onRerender) {
       const gName = h("input", { className: "bt2-input full" });
       gName.placeholder = "Item name (e.g. Shirt, Ring, Toy)";
       const gMat = h("select", { className: "bt2-select full" });
-      for (const m of GEAR_MATERIALS) {
+      for (const m of GEAR_MATERIALS2) {
         const opt = h("option", { text: m });
         opt.value = m;
         gMat.append(opt);
       }
       const gZone = h("select", { className: "bt2-select full" });
-      for (const z of GEAR_ZONES) {
+      for (const z of GEAR_ZONES2) {
         const opt = h("option", { text: z });
         opt.value = z;
         gZone.append(opt);
@@ -7196,7 +7524,7 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
       effSel.append(opt);
     }
     const matSel = h("select", { className: "bt2-select full" });
-    for (const m of GEAR_MATERIALS) {
+    for (const m of GEAR_MATERIALS2) {
       const opt = h("option", { text: `Material: ${m}` });
       opt.value = m;
       matSel.append(opt);
@@ -7210,15 +7538,22 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
     const addBtn = h("button", { className: "bt2-btn primary full", text: `Add to ${selectedOrgan}` });
     addBtn.addEventListener("click", () => {
       const name = nameIn.value.trim();
-      const volume = Number(volIn.value);
-      if (!name || !Number.isFinite(volume) || volume <= 0) return;
+      const rawVol = Number(volIn.value);
+      if (!name) return;
       const tp = typeSel.value;
+      const linkedNpc = tp === "Prey" ? state.actors.find(
+        (a) => a.id !== state.activeActorId && a.character.name.toLowerCase() === name.toLowerCase()
+      ) : void 0;
+      const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : linkedNpc?.character.weightKg ?? 55;
       addFormOpen = false;
       const newId = `i${state.nextItemId}`;
+      let nextId = state.nextItemId + 1;
+      const inheritedGear = linkedNpc?.character.wornGear?.map((g) => ({ ...g, id: `g${nextId++}` })) ?? [];
       if (tp === "Prey") expandedItems.add(newId);
       onSaveState({
         ...state,
-        nextItemId: state.nextItemId + 1,
+        nextItemId: nextId,
+        actors: linkedNpc ? state.actors.map((a) => a.id === linkedNpc.id ? { ...a, inScene: false } : a) : state.actors,
         items: [
           ...state.items,
           {
@@ -7246,7 +7581,17 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
             arousal: 0,
             orgasmCount: 0,
             swallowedTime: state.time,
-            gear: [],
+            gear: inheritedGear,
+            heightCm: linkedNpc?.character.heightCm,
+            breastSize: linkedNpc?.character.breastSize,
+            bustShape: linkedNpc?.character.bustShape,
+            hipSize: linkedNpc?.character.hipSize,
+            skinTone: linkedNpc?.character.skinTone,
+            skinCustomHex: linkedNpc?.character.skinCustomHex,
+            hasPenis: linkedNpc?.character.hasPenis,
+            penisLengthCm: linkedNpc?.character.penisLengthCm,
+            ballsSize: linkedNpc?.character.ballsSize,
+            build: linkedNpc?.character.build || void 0,
             material: tp === "Object" ? matSel.value : void 0,
             zone: tp === "Object" ? "accessory" : void 0,
             zones: { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
@@ -7357,7 +7702,7 @@ function renderContentsTab(state, settings, onSaveState, onRerender) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `advanceMinutes`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `advanceMinutes` (preferred) or `time`: ALWAYS advance time whenever ANY narrative time passes \u2014 even 1\u201315 minutes for normal dialogue, movement, or struggle (e.g. `advanceMinutes: 2`, `5`, `15`, or `60` for skips). Do NOT wait for 30+ minutes to pass; small ticks drive oxygen, stamina, acid, and digestion! Only omit if literally zero seconds passed.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `advanceMinutes`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `advanceMinutes` (preferred) or `time`: ALWAYS advance time whenever ANY narrative time passes \u2014 even 1\u201315 minutes for normal dialogue, movement, or struggle (e.g. `advanceMinutes: 2`, `5`, `15`, or `60` for skips). Do NOT wait for 30+ minutes to pass; small ticks drive oxygen, stamina, acid, and digestion! Only omit if literally zero seconds passed.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character). Only create NPC slots for named predators, characters with active body/NSFW states to track, or main recurring characters \u2014 NOT background extras or one-off prey (add one-off prey directly via `add`).\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `wornGear`: `[{ name, material, zone }]`, `addGear`, `removeGear`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), heightCm?, breastSize?, bustShape?, hipSize?, skinTone?, hasPenis?, penisLengthCm?, ballsSize?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L; swallowing a tracked NPC auto-inherits their measurements & wornGear!)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, breastSize?, hipSize?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed (including even 1\u201315 minutes of story time passing during dialogue/action!), end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"advanceMinutes":5,"add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nAlways include `advanceMinutes` (e.g. `2`, `5`, `15`, `60`) or `"time":"HH:MM"` whenever any narrative time passes \u2014 do not wait for 30+ minutes. Include only fields that changed this turn. Omit the block only if zero time passed and nothing changed.\n';
@@ -7422,9 +7767,10 @@ function buildCompactPrompt(state, settings) {
   const archStr = bodyType !== "humanoid" ? ` [${bodyType}]` : "";
   const humanMeas = bodyType === "humanoid" ? ` | Bust: ${formatEuCup(state.character.breastSize, state.character.bustShape).full} | Hips: ${state.character.hipSize}cm` : "";
   const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : "";
+  const wornStr = Array.isArray(state.character.wornGear) && state.character.wornGear.length > 0 ? ` | Wearing: ${state.character.wornGear.map((g) => `${g.name}(${g.material})`).join(", ")}` : "";
   const sleepStateStr = state.sleeping ? " [SLEEPING]" : "";
   lines.push(
-    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr}${wornStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
   const chamberLabel = bodyType === "plant" ? "Pitcher Pod" : bodyType === "slime" ? "Gel Body" : "Stomach";
   if (isDual) {
@@ -7580,7 +7926,20 @@ function renderSettingsTab(state, settings, onSaveSettings, onPreviewUi, onReset
         "Include prey appearance in prompt",
         settings.includePreyAppearance,
         (v) => onSaveSettings({ ...settings, includePreyAppearance: v })
-      )
+      ),
+      h("div", { className: "bt2-mini-field" }, [
+        h("span", { text: "Auto-advance time if LLM skips it" }),
+        segmentedControl(
+          [
+            { value: "0", label: "Off" },
+            { value: "2", label: "+2m" },
+            { value: "5", label: "+5m" },
+            { value: "10", label: "+10m" }
+          ],
+          String(settings.autoAdvanceMinutes ?? 0),
+          (v) => onSaveSettings({ ...settings, autoAdvanceMinutes: Number(v) })
+        )
+      ])
     ])
   );
   wrap.append(

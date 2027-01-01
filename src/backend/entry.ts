@@ -2,6 +2,7 @@ import { applyPatch, extractJsonPatches, normalizePatch } from './patch.ts'
 import { buildCompactPrompt } from './prompt-builder.ts'
 import { runTick } from './sim/tick.ts'
 import { bioStore } from './store.ts'
+import { clamp, parseClock } from '../shared/defaults.ts'
 import { computeBellyTelemetry } from '../shared/telemetry.ts'
 import type {
   BioPatch,
@@ -16,6 +17,16 @@ declare const spindle: import('lumiverse-spindle-types').SpindleAPI
 
 /** Tracks whether a tool call already committed state during the current turn. */
 const toolCommittedChat = new Set<string>()
+/** Tracks whether ANY commitTurn already ran for the current LLM generation turn. */
+const turnCommittedChat = new Set<string>()
+
+function advanceClockByMinutes(clock: string, minutes: number): string {
+  const cur = parseClock(clock) ?? 12
+  const totalMins = Math.round(cur * 60 + clamp(minutes, 1, 1440)) % 1440
+  const hh = Math.floor(totalMins / 60)
+  const mm = totalMins % 60
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+}
 
 function emitToasts(settings: BioSettings, events: TickEvent[]): void {
   for (const evt of events) {
@@ -49,7 +60,12 @@ async function commitTurn(
     if (applied.actions.length) patchActions.push(...applied.actions)
   }
 
+  if (!latestTime && settings.autoAdvanceMinutes > 0) {
+    latestTime = advanceClockByMinutes(state.time, settings.autoAdvanceMinutes)
+  }
+
   const result = runTick(state, latestTime, settings, patchActions)
+  turnCommittedChat.add(chatId)
   await bioStore.commitState(chatId, result.state, messageId, swipeIndex)
 
   emitToasts(settings, result.events)
@@ -84,6 +100,35 @@ const CHARACTER_SCHEMA = {
     build: { type: 'string' },
     features: { type: 'string' },
     outfit: { type: 'string' },
+    wornGear: {
+      type: 'array',
+      description: 'Replace structured clothing/equipment slots worn by this character.',
+      items: {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string' },
+          material: { type: 'string', enum: ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'] },
+          zone: { type: 'string', enum: ['head', 'torso', 'legs', 'accessory', 'internal'] },
+          volume: { type: 'number' },
+        },
+      },
+    },
+    addGear: {
+      type: 'array',
+      description: 'Equip additional clothing/gear items without replacing existing slots.',
+      items: {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string' },
+          material: { type: 'string', enum: ['cloth', 'leather', 'metal', 'plastic', 'silicone', 'magic'] },
+          zone: { type: 'string', enum: ['head', 'torso', 'legs', 'accessory', 'internal'] },
+          volume: { type: 'number' },
+        },
+      },
+    },
+    removeGear: { type: 'array', items: { type: 'string' }, description: 'Names/IDs of worn items removed or stripped.' },
     heightCm: { type: 'number' },
     weightKg: { type: 'number' },
     breastSize: { type: 'number', description: 'EU cup scale (0=Flat, 1=A, 2=B, 3=C, 4=D, ...).' },
@@ -173,6 +218,16 @@ const ADD_SCHEMA = {
       posture: { type: 'string', enum: ['curled', 'inverted', 'folded', 'crouched', 'sprawled', 'upright'] },
       depth: { type: 'string', enum: ['bottom', 'middle', 'top'] },
       heightCm: { type: 'number' },
+      breastSize: { type: 'number', description: 'EU cup scale (0=Flat, 1=A, 2=B, 3=C, 4=D, ...).' },
+      bustShape: { type: 'string', enum: ['auto', 'perky', 'natural', 'heavy', 'pendulous'] },
+      hipSize: { type: 'number', description: 'Hip circumference in cm.' },
+      skinTone: {
+        type: 'string',
+        enum: ['fair', 'light', 'warm', 'tan', 'olive', 'brown', 'deep', 'pale', 'leaf', 'crimson', 'tawny', 'obsidian', 'slime'],
+      },
+      hasPenis: { type: 'boolean' },
+      penisLengthCm: { type: 'number' },
+      ballsSize: { type: 'number' },
       build: { type: 'string' },
       appearance: { type: 'string' },
       pose: { type: 'string' },
@@ -196,6 +251,17 @@ const UPDATE_SCHEMA = {
       hold: { type: 'boolean' },
       sleeping: { type: 'boolean' },
       arousal: { type: 'number' },
+      heightCm: { type: 'number' },
+      breastSize: { type: 'number' },
+      bustShape: { type: 'string', enum: ['auto', 'perky', 'natural', 'heavy', 'pendulous'] },
+      hipSize: { type: 'number' },
+      skinTone: {
+        type: 'string',
+        enum: ['fair', 'light', 'warm', 'tan', 'olive', 'brown', 'deep', 'pale', 'leaf', 'crimson', 'tawny', 'obsidian', 'slime'],
+      },
+      hasPenis: { type: 'boolean' },
+      penisLengthCm: { type: 'number' },
+      ballsSize: { type: 'number' },
       pose: { type: 'string' },
       doing: { type: 'string' },
       speech: { type: 'string' },
@@ -350,6 +416,7 @@ spindle.registerInterceptor(async (messages, context) => {
   if (!chatId) return messages
 
   toolCommittedChat.delete(chatId)
+  turnCommittedChat.delete(chatId)
   bioStore.setActiveChatId(chatId)
   const settings = await bioStore.loadSettings()
   const isReplacement = ctx.generationType === 'swipe' || ctx.generationType === 'regenerate'
@@ -410,15 +477,23 @@ spindle.on('GENERATION_ENDED', async (raw) => {
   const payload = raw as { chatId?: string; messageId?: string; error?: unknown }
   if (payload?.error || !payload?.chatId) return
   const alreadyCommitted = toolCommittedChat.has(payload.chatId)
+  const turnRan = turnCommittedChat.has(payload.chatId)
   toolCommittedChat.delete(payload.chatId)
+  turnCommittedChat.delete(payload.chatId)
 
+  const settings = await bioStore.loadSettings()
   const currentState = await bioStore.getState(payload.chatId)
   if (alreadyCommitted && payload.messageId) {
     await bioStore.commitState(payload.chatId, currentState, payload.messageId, 0)
   }
-  if (currentState.pendingActions.length === 0) return
-
-  await commitTurn(payload.chatId, payload.messageId, [])
+  if (currentState.pendingActions.length > 0) {
+    await commitTurn(payload.chatId, payload.messageId, [])
+    return
+  }
+  // Optional auto-advance fallback when the LLM skipped calling bio_patch completely
+  if (!turnRan && settings.autoAdvanceMinutes > 0) {
+    await commitTurn(payload.chatId, payload.messageId, [])
+  }
 })
 
 // ── Swipe navigation / deletion rollback ────────────────────────────────────

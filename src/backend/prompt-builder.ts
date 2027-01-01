@@ -89,9 +89,13 @@ export function buildCompactPrompt(state: BioState, settings: BioSettings): stri
       ? ` | Bust: ${formatEuCup(state.character.breastSize, state.character.bustShape).full} | Hips: ${state.character.hipSize}cm`
       : ''
   const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : ''
+  const wornStr =
+    Array.isArray(state.character.wornGear) && state.character.wornGear.length > 0
+      ? ` | Wearing: ${state.character.wornGear.map((g) => `${g.name}(${g.material})`).join(', ')}`
+      : ''
   const sleepStateStr = state.sleeping ? ' [SLEEPING]' : ''
   lines.push(
-    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
+    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr}${wornStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`,
   )
   const chamberLabel = bodyType === 'plant' ? 'Pitcher Pod' : bodyType === 'slime' ? 'Gel Body' : 'Stomach'
   if (isDual) {

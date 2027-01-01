@@ -370,6 +370,15 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     if (typeof c.build === 'string') out.build = c.build.trim().slice(0, 60)
     if (typeof c.features === 'string') out.features = c.features.trim().slice(0, 120)
     if (typeof c.outfit === 'string') out.outfit = c.outfit.trim().slice(0, 120)
+    if (c.wornGear !== undefined) {
+      out.wornGear = normalizeGearList(c.wornGear)
+    }
+    const cAddGear = normalizeGearList(c.addGear)
+    if (cAddGear.length > 0) out.addGear = cAddGear
+    if (Array.isArray(c.removeGear)) {
+      const rm = c.removeGear.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+      if (rm.length > 0) out.removeGear = rm
+    }
     const ht = parseNum(c.heightCm)
     if (ht !== null) out.heightCm = clamp(ht, 20, 500)
     const wt = parseNum(c.weightKg)
@@ -465,6 +474,19 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
       if (typeof e.hold === 'boolean') item.hold = e.hold
       const ht = parseNum(e.heightCm)
       if (ht !== null) item.heightCm = clamp(ht, 10, 500)
+      const pBs = parseNum(e.breastSize)
+      if (pBs !== null) item.breastSize = clamp(pBs, 0, 50)
+      const pBustRaw = typeof e.bustShape === 'string' ? e.bustShape.trim().toLowerCase() : ''
+      if (VALID_BUST_SHAPE.has(pBustRaw)) item.bustShape = pBustRaw as BustShape
+      const pHs = parseNum(e.hipSize)
+      if (pHs !== null) item.hipSize = clamp(pHs, 20, 500)
+      const pSkinRaw = typeof e.skinTone === 'string' ? e.skinTone.trim().toLowerCase() : ''
+      if (VALID_SKIN.has(pSkinRaw)) item.skinTone = pSkinRaw as SkinTonePreset
+      if (typeof e.hasPenis === 'boolean') item.hasPenis = e.hasPenis
+      const pPl = parseNum(e.penisLengthCm)
+      if (pPl !== null) item.penisLengthCm = clamp(pPl, 1, 100)
+      const pBsz = parseNum(e.ballsSize)
+      if (pBsz !== null) item.ballsSize = clamp(pBsz, 1, 20)
       const build = shortStr(e.build, 60)
       if (build) item.build = build
       const appearance = shortStr(e.appearance, 120)
@@ -518,6 +540,19 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
       const uAr = parseNum(e.arousal)
       if (uAr !== null) upd.arousal = clamp(Math.round(uAr), 0, 100)
       if (typeof e.heightCm === 'number' && Number.isFinite(e.heightCm)) upd.heightCm = clamp(e.heightCm, 10, 500)
+      const uBs = parseNum(e.breastSize)
+      if (uBs !== null) upd.breastSize = clamp(uBs, 0, 50)
+      const uBustRaw = typeof e.bustShape === 'string' ? e.bustShape.trim().toLowerCase() : ''
+      if (VALID_BUST_SHAPE.has(uBustRaw)) upd.bustShape = uBustRaw as BustShape
+      const uHs = parseNum(e.hipSize)
+      if (uHs !== null) upd.hipSize = clamp(uHs, 20, 500)
+      const uSkinRaw = typeof e.skinTone === 'string' ? e.skinTone.trim().toLowerCase() : ''
+      if (VALID_SKIN.has(uSkinRaw)) upd.skinTone = uSkinRaw as SkinTonePreset
+      if (typeof e.hasPenis === 'boolean') upd.hasPenis = e.hasPenis
+      const uPl = parseNum(e.penisLengthCm)
+      if (uPl !== null) upd.penisLengthCm = clamp(uPl, 1, 100)
+      const uBsz = parseNum(e.ballsSize)
+      if (uBsz !== null) upd.ballsSize = clamp(uBsz, 1, 20)
       if (typeof e.build === 'string') upd.build = e.build.trim().slice(0, 60)
       if (typeof e.appearance === 'string') upd.appearance = e.appearance.trim().slice(0, 120)
       if (typeof e.pose === 'string') upd.pose = e.pose.trim().slice(0, 60)
@@ -595,7 +630,39 @@ export function applyPatch(
     next.actors = next.actors.map((a) => (a.id === next.activeActorId ? { ...a, inScene: patch.inScene! } : a))
   }
 
-  if (patch.character) next.character = { ...next.character, ...patch.character }
+  if (patch.character) {
+    const { wornGear: pWorn, addGear: pAddGear, removeGear: pRmGear, ...charRest } = patch.character
+    let wornGear = Array.isArray(next.character.wornGear) ? next.character.wornGear.map((g) => ({ ...g })) : []
+    if (pWorn !== undefined) {
+      wornGear = pWorn.map(
+        (g): GearItem => ({
+          id: `wg${next.nextItemId++}`,
+          name: g.name,
+          material: g.material ?? 'cloth',
+          zone: g.zone ?? 'torso',
+          integrity: g.integrity ?? 100,
+          volume: g.volume ?? 0.25,
+        }),
+      )
+    }
+    if (pAddGear?.length) {
+      for (const g of pAddGear) {
+        wornGear.push({
+          id: `wg${next.nextItemId++}`,
+          name: g.name,
+          material: g.material ?? 'cloth',
+          zone: g.zone ?? 'torso',
+          integrity: g.integrity ?? 100,
+          volume: g.volume ?? 0.25,
+        })
+      }
+    }
+    if (pRmGear?.length) {
+      const rmSet = new Set(pRmGear.map((s) => s.toLowerCase()))
+      wornGear = wornGear.filter((g) => !rmSet.has(g.id.toLowerCase()) && !rmSet.has(g.name.toLowerCase()))
+    }
+    next.character = { ...next.character, ...charRest, wornGear }
+  }
   if (patch.activity) next.activity = patch.activity
   if (typeof patch.suppressing === 'boolean') next.suppressing = patch.suppressing
   if (typeof patch.colonClenching === 'boolean') next.colonClenching = patch.colonClenching
@@ -698,6 +765,13 @@ export function applyPatch(
         })(),
         hold: upd.hold ?? item.hold,
         heightCm: upd.heightCm ?? item.heightCm,
+        breastSize: upd.breastSize ?? item.breastSize,
+        bustShape: upd.bustShape ?? item.bustShape,
+        hipSize: upd.hipSize ?? item.hipSize,
+        skinTone: upd.skinTone ?? item.skinTone,
+        hasPenis: upd.hasPenis ?? item.hasPenis,
+        penisLengthCm: upd.penisLengthCm ?? item.penisLengthCm,
+        ballsSize: upd.ballsSize ?? item.ballsSize,
         build: upd.build !== undefined ? upd.build : item.build,
         appearance: upd.appearance !== undefined ? upd.appearance : item.appearance,
         pose: upd.pose !== undefined ? upd.pose : item.pose,
@@ -762,6 +836,32 @@ export function applyPatch(
         const gulpedAir = Number((0.2 + Math.random() * 0.8).toFixed(2))
         mixFreshAir(next, gulpedAir)
       }
+      const mergedGearInputs: GearItem[] = []
+      const seenGear = new Set<string>()
+      if (add.gear?.length) {
+        for (const g of add.gear) {
+          seenGear.add(g.name.toLowerCase())
+          mergedGearInputs.push({
+            id: `g${next.nextItemId++}`,
+            name: g.name,
+            material: g.material ?? 'cloth',
+            zone: g.zone ?? 'torso',
+            integrity: g.integrity ?? 100,
+            volume: g.volume ?? 0.25,
+          })
+        }
+      }
+      if (linkedNpc?.character.wornGear?.length) {
+        for (const g of linkedNpc.character.wornGear) {
+          if (seenGear.has(g.name.toLowerCase())) continue
+          seenGear.add(g.name.toLowerCase())
+          mergedGearInputs.push({
+            ...g,
+            id: `g${next.nextItemId++}`,
+          })
+        }
+      }
+
       next.items.push({
         id,
         organ: add.organ,
@@ -795,16 +895,7 @@ export function applyPatch(
         orgasmCount: 0,
         lastWords: add.speech,
         swallowedTime: resolvedTime ?? next.time,
-        gear: (add.gear ?? []).map(
-          (g): GearItem => ({
-            id: `g${next.nextItemId++}`,
-            name: g.name,
-            material: g.material ?? 'cloth',
-            zone: g.zone ?? 'torso',
-            integrity: g.integrity ?? 100,
-            volume: g.volume ?? 0.25,
-          }),
-        ),
+        gear: mergedGearInputs,
         material: add.material,
         zone: add.zone,
         zones: { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
@@ -812,6 +903,14 @@ export function applyPatch(
         struggleRate: 0,
         addedAt: clockNow,
         heightCm: add.heightCm ?? linkedNpc?.character.heightCm,
+        breastSize: add.breastSize ?? linkedNpc?.character.breastSize,
+        bustShape: add.bustShape ?? linkedNpc?.character.bustShape,
+        hipSize: add.hipSize ?? linkedNpc?.character.hipSize,
+        skinTone: add.skinTone ?? linkedNpc?.character.skinTone,
+        skinCustomHex: linkedNpc?.character.skinCustomHex,
+        hasPenis: add.hasPenis ?? linkedNpc?.character.hasPenis,
+        penisLengthCm: add.penisLengthCm ?? linkedNpc?.character.penisLengthCm,
+        ballsSize: add.ballsSize ?? linkedNpc?.character.ballsSize,
         build: add.build ?? (linkedNpc?.character.build || undefined),
         appearance: add.appearance ?? (linkedAppearance || undefined),
         pose: add.pose,

@@ -105,7 +105,10 @@ export interface CharacterStats {
   eyes: string
   build: string
   features: string
+  /** Legacy free-text outfit summary (kept for backwards compatibility). */
   outfit: string
+  /** Structured clothing & equipment slots (auto-transferred to prey gear[] when swallowed!). */
+  wornGear: GearItem[]
   heightCm: number
   weightKg: number
   breastSize: number
@@ -265,6 +268,14 @@ export interface OrganItem {
 
   // ── Descriptive & live RP fields ──
   heightCm?: number
+  breastSize?: number
+  bustShape?: BustShape
+  hipSize?: number
+  skinTone?: SkinTonePreset
+  skinCustomHex?: string
+  hasPenis?: boolean
+  penisLengthCm?: number
+  ballsSize?: number
   build?: string
   appearance?: string
   pose?: string
@@ -357,6 +368,8 @@ export interface BioSettings {
   simpleGiDiagram: boolean
   /** When true, uses the classic 2D SVG belly instead of the interactive WebGL 3D belly. */
   classicBellySvg: boolean
+  /** Optional fallback minutes to auto-advance per turn when the LLM omits time/advanceMinutes (0 = off). */
+  autoAdvanceMinutes: number
   toasts: {
     digestion: boolean
     struggle: boolean
@@ -531,6 +544,13 @@ export interface PatchAddItem {
   remainsFraction?: number
   hold?: boolean
   heightCm?: number
+  breastSize?: number
+  bustShape?: BustShape
+  hipSize?: number
+  skinTone?: SkinTonePreset
+  hasPenis?: boolean
+  penisLengthCm?: number
+  ballsSize?: number
   build?: string
   appearance?: string
   pose?: string
@@ -559,6 +579,13 @@ export interface PatchUpdateItem {
   sleeping?: boolean
   arousal?: number
   heightCm?: number
+  breastSize?: number
+  bustShape?: BustShape
+  hipSize?: number
+  skinTone?: SkinTonePreset
+  hasPenis?: boolean
+  penisLengthCm?: number
+  ballsSize?: number
   build?: string
   appearance?: string
   pose?: string
@@ -602,7 +629,11 @@ export interface BioPatch {
   /** Relative time advance in minutes (alternative to exact HH:MM clock). */
   advanceMinutes?: number
   activity?: ActivityLevel
-  character?: Partial<CharacterStats>
+  character?: Partial<Omit<CharacterStats, 'wornGear'>> & {
+    wornGear?: PatchGearInput[]
+    addGear?: PatchGearInput[]
+    removeGear?: string[]
+  }
   body?: PatchBodyInput
   suppressing?: boolean
   sleeping?: boolean

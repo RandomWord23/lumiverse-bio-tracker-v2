@@ -41,6 +41,7 @@ export function createDefaultCharacter(name = ''): CharacterStats {
     build: '',
     features: '',
     outfit: '',
+    wornGear: [],
     heightCm: 165,
     weightKg: 60,
     breastSize: 2,
@@ -116,7 +117,10 @@ export function createDefaultActor(id: string, role: 'player' | 'npc', name = ''
 export function cloneActor(a: ActorSlot): ActorSlot {
   return {
     ...a,
-    character: { ...a.character },
+    character: {
+      ...a.character,
+      wornGear: Array.isArray(a.character.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : [],
+    },
     items: a.items.map((item) => ({
       ...item,
       zones: { ...item.zones },
@@ -156,6 +160,7 @@ export function createDefaultSettings(): BioSettings {
     showGfxSandbox: false,
     simpleGiDiagram: false,
     classicBellySvg: false,
+    autoAdvanceMinutes: 0,
     toasts: {
       digestion: true,
       struggle: true,
@@ -187,7 +192,10 @@ export function createDefaultState(): BioState {
 
 function extractActorFields(a: ActorSlot) {
   return {
-    character: { ...a.character },
+    character: {
+      ...a.character,
+      wornGear: Array.isArray(a.character.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : [],
+    },
     activity: a.activity,
     capacityRatio: a.capacityRatio,
     acid: a.acid,
@@ -420,6 +428,7 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
   const character: CharacterStats = {
     ...createDefaultCharacter(),
     ...rawChar,
+    wornGear: Array.isArray(rawChar.wornGear) ? rawChar.wornGear.map((g) => ({ ...g })) : [],
     // Migrate legacy string ballsSize if present
     ballsSize: typeof rawChar.ballsSize === 'number' ? rawChar.ballsSize : 2,
   }
@@ -437,7 +446,11 @@ export function hydrateState(raw: Partial<BioState> | undefined): BioState {
     actors = raw.actors.map((a) => ({
       ...createDefaultActor(a.id || 'player', a.role === 'npc' ? 'npc' : 'player'),
       ...a,
-      character: { ...createDefaultCharacter(), ...(a.character ?? {}) },
+      character: {
+        ...createDefaultCharacter(),
+        ...(a.character ?? {}),
+        wornGear: Array.isArray(a.character?.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : [],
+      },
       items: hydrateItems(a.items),
       smallIntestineGear: Array.isArray(a.smallIntestineGear)
         ? a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } }))
@@ -538,7 +551,10 @@ export function gearConditionLabel(item: GearItem): string {
 export function cloneState(state: BioState): BioState {
   return {
     ...state,
-    character: { ...state.character },
+    character: {
+      ...state.character,
+      wornGear: Array.isArray(state.character.wornGear) ? state.character.wornGear.map((g) => ({ ...g })) : [],
+    },
     actors: state.actors.map(cloneActor),
     items: state.items.map((item) => ({
       ...item,

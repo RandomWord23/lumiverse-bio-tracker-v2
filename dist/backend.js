@@ -30,6 +30,7 @@ function createDefaultCharacter(name = "") {
     build: "",
     features: "",
     outfit: "",
+    wornGear: [],
     heightCm: 165,
     weightKg: 60,
     breastSize: 2,
@@ -103,7 +104,10 @@ function createDefaultActor(id, role, name = "") {
 function cloneActor(a) {
   return {
     ...a,
-    character: { ...a.character },
+    character: {
+      ...a.character,
+      wornGear: Array.isArray(a.character.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : []
+    },
     items: a.items.map((item) => ({
       ...item,
       zones: { ...item.zones },
@@ -142,6 +146,7 @@ function createDefaultSettings() {
     showGfxSandbox: false,
     simpleGiDiagram: false,
     classicBellySvg: false,
+    autoAdvanceMinutes: 0,
     toasts: {
       digestion: true,
       struggle: true,
@@ -171,7 +176,10 @@ function createDefaultState() {
 }
 function extractActorFields(a) {
   return {
-    character: { ...a.character },
+    character: {
+      ...a.character,
+      wornGear: Array.isArray(a.character.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : []
+    },
     activity: a.activity,
     capacityRatio: a.capacityRatio,
     acid: a.acid,
@@ -363,6 +371,7 @@ function hydrateState(raw) {
   const character = {
     ...createDefaultCharacter(),
     ...rawChar,
+    wornGear: Array.isArray(rawChar.wornGear) ? rawChar.wornGear.map((g) => ({ ...g })) : [],
     // Migrate legacy string ballsSize if present
     ballsSize: typeof rawChar.ballsSize === "number" ? rawChar.ballsSize : 2
   };
@@ -376,7 +385,11 @@ function hydrateState(raw) {
     actors = raw.actors.map((a) => ({
       ...createDefaultActor(a.id || "player", a.role === "npc" ? "npc" : "player"),
       ...a,
-      character: { ...createDefaultCharacter(), ...a.character ?? {} },
+      character: {
+        ...createDefaultCharacter(),
+        ...a.character ?? {},
+        wornGear: Array.isArray(a.character?.wornGear) ? a.character.wornGear.map((g) => ({ ...g })) : []
+      },
       items: hydrateItems(a.items),
       smallIntestineGear: Array.isArray(a.smallIntestineGear) ? a.smallIntestineGear.map((t) => ({ transitPct: t.transitPct ?? 0, item: { ...t.item } })) : [],
       colonRemains: Array.isArray(a.colonRemains) ? a.colonRemains.map((r) => ({ ...r })) : [],
@@ -460,7 +473,10 @@ function hydrateState(raw) {
 function cloneState(state) {
   return {
     ...state,
-    character: { ...state.character },
+    character: {
+      ...state.character,
+      wornGear: Array.isArray(state.character.wornGear) ? state.character.wornGear.map((g) => ({ ...g })) : []
+    },
     actors: state.actors.map(cloneActor),
     items: state.items.map((item) => ({
       ...item,
@@ -873,6 +889,15 @@ function normalizePatch(raw) {
     if (typeof c.build === "string") out.build = c.build.trim().slice(0, 60);
     if (typeof c.features === "string") out.features = c.features.trim().slice(0, 120);
     if (typeof c.outfit === "string") out.outfit = c.outfit.trim().slice(0, 120);
+    if (c.wornGear !== void 0) {
+      out.wornGear = normalizeGearList(c.wornGear);
+    }
+    const cAddGear = normalizeGearList(c.addGear);
+    if (cAddGear.length > 0) out.addGear = cAddGear;
+    if (Array.isArray(c.removeGear)) {
+      const rm = c.removeGear.filter((x) => typeof x === "string" && x.trim().length > 0);
+      if (rm.length > 0) out.removeGear = rm;
+    }
     const ht = parseNum(c.heightCm);
     if (ht !== null) out.heightCm = clamp(ht, 20, 500);
     const wt = parseNum(c.weightKg);
@@ -964,6 +989,19 @@ function normalizePatch(raw) {
       if (typeof e.hold === "boolean") item.hold = e.hold;
       const ht = parseNum(e.heightCm);
       if (ht !== null) item.heightCm = clamp(ht, 10, 500);
+      const pBs = parseNum(e.breastSize);
+      if (pBs !== null) item.breastSize = clamp(pBs, 0, 50);
+      const pBustRaw = typeof e.bustShape === "string" ? e.bustShape.trim().toLowerCase() : "";
+      if (VALID_BUST_SHAPE.has(pBustRaw)) item.bustShape = pBustRaw;
+      const pHs = parseNum(e.hipSize);
+      if (pHs !== null) item.hipSize = clamp(pHs, 20, 500);
+      const pSkinRaw = typeof e.skinTone === "string" ? e.skinTone.trim().toLowerCase() : "";
+      if (VALID_SKIN.has(pSkinRaw)) item.skinTone = pSkinRaw;
+      if (typeof e.hasPenis === "boolean") item.hasPenis = e.hasPenis;
+      const pPl = parseNum(e.penisLengthCm);
+      if (pPl !== null) item.penisLengthCm = clamp(pPl, 1, 100);
+      const pBsz = parseNum(e.ballsSize);
+      if (pBsz !== null) item.ballsSize = clamp(pBsz, 1, 20);
       const build = shortStr(e.build, 60);
       if (build) item.build = build;
       const appearance = shortStr(e.appearance, 120);
@@ -1016,6 +1054,19 @@ function normalizePatch(raw) {
       const uAr = parseNum(e.arousal);
       if (uAr !== null) upd.arousal = clamp(Math.round(uAr), 0, 100);
       if (typeof e.heightCm === "number" && Number.isFinite(e.heightCm)) upd.heightCm = clamp(e.heightCm, 10, 500);
+      const uBs = parseNum(e.breastSize);
+      if (uBs !== null) upd.breastSize = clamp(uBs, 0, 50);
+      const uBustRaw = typeof e.bustShape === "string" ? e.bustShape.trim().toLowerCase() : "";
+      if (VALID_BUST_SHAPE.has(uBustRaw)) upd.bustShape = uBustRaw;
+      const uHs = parseNum(e.hipSize);
+      if (uHs !== null) upd.hipSize = clamp(uHs, 20, 500);
+      const uSkinRaw = typeof e.skinTone === "string" ? e.skinTone.trim().toLowerCase() : "";
+      if (VALID_SKIN.has(uSkinRaw)) upd.skinTone = uSkinRaw;
+      if (typeof e.hasPenis === "boolean") upd.hasPenis = e.hasPenis;
+      const uPl = parseNum(e.penisLengthCm);
+      if (uPl !== null) upd.penisLengthCm = clamp(uPl, 1, 100);
+      const uBsz = parseNum(e.ballsSize);
+      if (uBsz !== null) upd.ballsSize = clamp(uBsz, 1, 20);
       if (typeof e.build === "string") upd.build = e.build.trim().slice(0, 60);
       if (typeof e.appearance === "string") upd.appearance = e.appearance.trim().slice(0, 120);
       if (typeof e.pose === "string") upd.pose = e.pose.trim().slice(0, 60);
@@ -1074,7 +1125,39 @@ function applyPatch(base, patch) {
   if (typeof patch.inScene === "boolean") {
     next.actors = next.actors.map((a) => a.id === next.activeActorId ? { ...a, inScene: patch.inScene } : a);
   }
-  if (patch.character) next.character = { ...next.character, ...patch.character };
+  if (patch.character) {
+    const { wornGear: pWorn, addGear: pAddGear, removeGear: pRmGear, ...charRest } = patch.character;
+    let wornGear = Array.isArray(next.character.wornGear) ? next.character.wornGear.map((g) => ({ ...g })) : [];
+    if (pWorn !== void 0) {
+      wornGear = pWorn.map(
+        (g) => ({
+          id: `wg${next.nextItemId++}`,
+          name: g.name,
+          material: g.material ?? "cloth",
+          zone: g.zone ?? "torso",
+          integrity: g.integrity ?? 100,
+          volume: g.volume ?? 0.25
+        })
+      );
+    }
+    if (pAddGear?.length) {
+      for (const g of pAddGear) {
+        wornGear.push({
+          id: `wg${next.nextItemId++}`,
+          name: g.name,
+          material: g.material ?? "cloth",
+          zone: g.zone ?? "torso",
+          integrity: g.integrity ?? 100,
+          volume: g.volume ?? 0.25
+        });
+      }
+    }
+    if (pRmGear?.length) {
+      const rmSet = new Set(pRmGear.map((s) => s.toLowerCase()));
+      wornGear = wornGear.filter((g) => !rmSet.has(g.id.toLowerCase()) && !rmSet.has(g.name.toLowerCase()));
+    }
+    next.character = { ...next.character, ...charRest, wornGear };
+  }
   if (patch.activity) next.activity = patch.activity;
   if (typeof patch.suppressing === "boolean") next.suppressing = patch.suppressing;
   if (typeof patch.colonClenching === "boolean") next.colonClenching = patch.colonClenching;
@@ -1171,6 +1254,13 @@ function applyPatch(base, patch) {
         })(),
         hold: upd.hold ?? item.hold,
         heightCm: upd.heightCm ?? item.heightCm,
+        breastSize: upd.breastSize ?? item.breastSize,
+        bustShape: upd.bustShape ?? item.bustShape,
+        hipSize: upd.hipSize ?? item.hipSize,
+        skinTone: upd.skinTone ?? item.skinTone,
+        hasPenis: upd.hasPenis ?? item.hasPenis,
+        penisLengthCm: upd.penisLengthCm ?? item.penisLengthCm,
+        ballsSize: upd.ballsSize ?? item.ballsSize,
         build: upd.build !== void 0 ? upd.build : item.build,
         appearance: upd.appearance !== void 0 ? upd.appearance : item.appearance,
         pose: upd.pose !== void 0 ? upd.pose : item.pose,
@@ -1219,6 +1309,31 @@ function applyPatch(base, patch) {
         const gulpedAir = Number((0.2 + Math.random() * 0.8).toFixed(2));
         mixFreshAir(next, gulpedAir);
       }
+      const mergedGearInputs = [];
+      const seenGear = /* @__PURE__ */ new Set();
+      if (add.gear?.length) {
+        for (const g of add.gear) {
+          seenGear.add(g.name.toLowerCase());
+          mergedGearInputs.push({
+            id: `g${next.nextItemId++}`,
+            name: g.name,
+            material: g.material ?? "cloth",
+            zone: g.zone ?? "torso",
+            integrity: g.integrity ?? 100,
+            volume: g.volume ?? 0.25
+          });
+        }
+      }
+      if (linkedNpc?.character.wornGear?.length) {
+        for (const g of linkedNpc.character.wornGear) {
+          if (seenGear.has(g.name.toLowerCase())) continue;
+          seenGear.add(g.name.toLowerCase());
+          mergedGearInputs.push({
+            ...g,
+            id: `g${next.nextItemId++}`
+          });
+        }
+      }
       next.items.push({
         id,
         organ: add.organ,
@@ -1246,16 +1361,7 @@ function applyPatch(base, patch) {
         orgasmCount: 0,
         lastWords: add.speech,
         swallowedTime: resolvedTime ?? next.time,
-        gear: (add.gear ?? []).map(
-          (g) => ({
-            id: `g${next.nextItemId++}`,
-            name: g.name,
-            material: g.material ?? "cloth",
-            zone: g.zone ?? "torso",
-            integrity: g.integrity ?? 100,
-            volume: g.volume ?? 0.25
-          })
-        ),
+        gear: mergedGearInputs,
         material: add.material,
         zone: add.zone,
         zones: { head: 100, torso: 100, arms: 100, pelvis: 100, legs: 100, feet: 100 },
@@ -1263,6 +1369,14 @@ function applyPatch(base, patch) {
         struggleRate: 0,
         addedAt: clockNow,
         heightCm: add.heightCm ?? linkedNpc?.character.heightCm,
+        breastSize: add.breastSize ?? linkedNpc?.character.breastSize,
+        bustShape: add.bustShape ?? linkedNpc?.character.bustShape,
+        hipSize: add.hipSize ?? linkedNpc?.character.hipSize,
+        skinTone: add.skinTone ?? linkedNpc?.character.skinTone,
+        skinCustomHex: linkedNpc?.character.skinCustomHex,
+        hasPenis: add.hasPenis ?? linkedNpc?.character.hasPenis,
+        penisLengthCm: add.penisLengthCm ?? linkedNpc?.character.penisLengthCm,
+        ballsSize: add.ballsSize ?? linkedNpc?.character.ballsSize,
         build: add.build ?? (linkedNpc?.character.build || void 0),
         appearance: add.appearance ?? (linkedAppearance || void 0),
         pose: add.pose,
@@ -1301,7 +1415,7 @@ function applyPatch(base, patch) {
 var base_default = "[Bio-Tracker] Backend owns all math (acid, digestion %, struggle, absorption, growth). Report ONLY what changed this turn\u2014never rewrite the whole state.\n";
 
 // src/prompts/protocol-tools.txt
-var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `advanceMinutes`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `advanceMinutes` (preferred) or `time`: ALWAYS advance time whenever ANY narrative time passes \u2014 even 1\u201315 minutes for normal dialogue, movement, or struggle (e.g. `advanceMinutes: 2`, `5`, `15`, or `60` for skips). Do NOT wait for 30+ minutes to pass; small ticks drive oxygen, stamina, acid, and digestion! Only omit if literally zero seconds passed.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character)\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `outfit`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
+var protocol_tools_default = 'Update state by calling `bio_patch` AT MOST ONCE per turn \u2014 combine ALL changes (`actor`, `actors`, `inScene`, `advanceMinutes`, `time`, `activity`, `character`, `add`, `update`, `actions`, `remove`, `suppressing`, `sleeping`) into a single call, then immediately write your reply. Never call `bio_patch` multiple times in one turn.\n- `advanceMinutes` (preferred) or `time`: ALWAYS advance time whenever ANY narrative time passes \u2014 even 1\u201315 minutes for normal dialogue, movement, or struggle (e.g. `advanceMinutes: 2`, `5`, `15`, or `60` for skips). Do NOT wait for 30+ minutes to pass; small ticks drive oxygen, stamina, acid, and digestion! Only omit if literally zero seconds passed.\n- `actor`: optional character id or name to target a single NPC (auto-creates the NPC if new; omit for active character). Only create NPC slots for named predators, characters with active body/NSFW states to track, or main recurring characters \u2014 NOT background extras or one-off prey (add one-off prey directly via `add`).\n- `actors`: array of per-character patch objects `[ { actor: "NameA", inScene: true, character?, add?, update?, actions?, ... }, { actor: "NameB", ... } ]` \u2014 USE THIS whenever 2+ characters/preds are created or updated in the same turn!\n- `inScene`: true/false to mark a character present or off-screen\n- `character`: update character sheet fields (`name`, `species`, `gender`, `pronouns`, `age`, `skinTone`, `hair`, `eyes`, `build`, `features`, `wornGear`: `[{ name, material, zone }]`, `addGear`, `removeGear`, `heightCm`, `weightKg`, `breastSize`, `bustShape`, `hipSize`, `hasPenis`, `penisType`, `penisLengthCm`, `penisGirthCm`, `penisState`, `ballsSize`)\n- `body`: update Body/Anatomy states (`arousal`, `edgeLock`, `pregnant`, `inflateGasL`, `inflateLiquidL`, `anatomy: { plugged, pussyState, mouthState, assCream, ... }`)\n- `activity`: "resting"|"normal"|"active"|"strenuous"\n- `add`: new items `{ organ, chamber? (0|1), name, type ("Prey"|"Food"|"Drink"|"Object"), weightKg|volume, effect?, material?, zone?, gear?: [{ name, material, zone }], willingness?, entry?, posture? ("curled"|"inverted"|"folded"|"crouched"|"sprawled"|"upright"), heightCm?, breastSize?, bustShape?, hipSize?, skinTone?, hasPenis?, penisLengthCm?, ballsSize?, build?, appearance? (physical body only), pose?, doing?, speech? }` (1kg\u22481L; swallowing a tracked NPC auto-inherits their measurements & wornGear!)\n- `update`: changed items `{ id (or name), chamber?, willingness?, posture?, pose?, doing?, speech?, hold?, sleeping?, arousal?, breastSize?, hipSize?, addGear?, removeGear? }`\n- `remove`: item IDs or names released/regurgitated\n- `actions`: `[{ kind: "rub"|"squeeze"|"burp"|"swallowAir"|"flex"|"crush"|"expelColon"|"passChamber"|"secreteNectar"|"constrictPod"|"formAirBubble"|"constrictCoils"|"thrash"|"pushUp"|"flip"|"pressOut"|"massage"|"tease"|"masturbate"|"gaspAir"|"settle", targetId? (id or name), volume? }]`\n- `suppressing` / `sleeping` / `colonClenching`: true/false\nDo NOT emit XML or JSON patch tags in your reply when calling the tool.\n';
 
 // src/prompts/protocol-json.txt
 var protocol_json_default = 'If anything changed (including even 1\u201315 minutes of story time passing during dialogue/action!), end your reply with one compact block (stripped from chat automatically):\n<bio_patch>{"advanceMinutes":5,"add":[{"organ":"stomach","name":"...","type":"Prey","weightKg":60,"willingness":"fighting","entry":"head-first","pose":"curled","doing":"pushing"}],"update":[{"id":"i1","pose":"...","doing":"...","speech":"..."}],"actions":[{"kind":"burp"}],"remove":[]}</bio_patch>\nAlways include `advanceMinutes` (e.g. `2`, `5`, `15`, `60`) or `"time":"HH:MM"` whenever any narrative time passes \u2014 do not wait for 30+ minutes. Include only fields that changed this turn. Omit the block only if zero time passed and nothing changed.\n';
@@ -1545,9 +1659,10 @@ function buildCompactPrompt(state, settings) {
   const archStr = bodyType !== "humanoid" ? ` [${bodyType}]` : "";
   const humanMeas = bodyType === "humanoid" ? ` | Bust: ${formatEuCup(state.character.breastSize, state.character.bustShape).full} | Hips: ${state.character.hipSize}cm` : "";
   const penisStr = state.character.hasPenis ? ` | Penis: ${formatPenisSummary(state.character)}` : "";
+  const wornStr = Array.isArray(state.character.wornGear) && state.character.wornGear.length > 0 ? ` | Wearing: ${state.character.wornGear.map((g) => `${g.name}(${g.material})`).join(", ")}` : "";
   const sleepStateStr = state.sleeping ? " [SLEEPING]" : "";
   lines.push(
-    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
+    `State (${charName}${speciesStr}${archStr})${sleepStateStr} | Time: ${state.time} | Weight: ${state.character.weightKg.toFixed(1)}kg${humanMeas}${penisStr}${wornStr} | Activity: ${state.activity} | Mobility: ${t.mobilityPct}% (${t.mobilityLabel})`
   );
   const chamberLabel = bodyType === "plant" ? "Pitcher Pod" : bodyType === "slime" ? "Gel Body" : "Stomach";
   if (isDual) {
@@ -3446,6 +3561,14 @@ var bioStore = new BioStore();
 
 // src/backend/entry.ts
 var toolCommittedChat = /* @__PURE__ */ new Set();
+var turnCommittedChat = /* @__PURE__ */ new Set();
+function advanceClockByMinutes(clock, minutes) {
+  const cur = parseClock(clock) ?? 12;
+  const totalMins = Math.round(cur * 60 + clamp(minutes, 1, 1440)) % 1440;
+  const hh = Math.floor(totalMins / 60);
+  const mm = totalMins % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
 function emitToasts(settings, events) {
   for (const evt of events) {
     if (evt.category === "digestion" && settings.toasts.digestion) {
@@ -3470,7 +3593,11 @@ async function commitTurn(chatId, messageId, patches, swipeIndex = 0) {
     if (applied.newTime) latestTime = applied.newTime;
     if (applied.actions.length) patchActions.push(...applied.actions);
   }
+  if (!latestTime && settings.autoAdvanceMinutes > 0) {
+    latestTime = advanceClockByMinutes(state.time, settings.autoAdvanceMinutes);
+  }
   const result = runTick(state, latestTime, settings, patchActions);
+  turnCommittedChat.add(chatId);
   await bioStore.commitState(chatId, result.state, messageId, swipeIndex);
   emitToasts(settings, result.events);
   if (chatId === bioStore.getActiveChatId()) {
@@ -3502,6 +3629,35 @@ var CHARACTER_SCHEMA = {
     build: { type: "string" },
     features: { type: "string" },
     outfit: { type: "string" },
+    wornGear: {
+      type: "array",
+      description: "Replace structured clothing/equipment slots worn by this character.",
+      items: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string" },
+          material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
+          zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
+          volume: { type: "number" }
+        }
+      }
+    },
+    addGear: {
+      type: "array",
+      description: "Equip additional clothing/gear items without replacing existing slots.",
+      items: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string" },
+          material: { type: "string", enum: ["cloth", "leather", "metal", "plastic", "silicone", "magic"] },
+          zone: { type: "string", enum: ["head", "torso", "legs", "accessory", "internal"] },
+          volume: { type: "number" }
+        }
+      }
+    },
+    removeGear: { type: "array", items: { type: "string" }, description: "Names/IDs of worn items removed or stripped." },
     heightCm: { type: "number" },
     weightKg: { type: "number" },
     breastSize: { type: "number", description: "EU cup scale (0=Flat, 1=A, 2=B, 3=C, 4=D, ...)." },
@@ -3589,6 +3745,16 @@ var ADD_SCHEMA = {
       posture: { type: "string", enum: ["curled", "inverted", "folded", "crouched", "sprawled", "upright"] },
       depth: { type: "string", enum: ["bottom", "middle", "top"] },
       heightCm: { type: "number" },
+      breastSize: { type: "number", description: "EU cup scale (0=Flat, 1=A, 2=B, 3=C, 4=D, ...)." },
+      bustShape: { type: "string", enum: ["auto", "perky", "natural", "heavy", "pendulous"] },
+      hipSize: { type: "number", description: "Hip circumference in cm." },
+      skinTone: {
+        type: "string",
+        enum: ["fair", "light", "warm", "tan", "olive", "brown", "deep", "pale", "leaf", "crimson", "tawny", "obsidian", "slime"]
+      },
+      hasPenis: { type: "boolean" },
+      penisLengthCm: { type: "number" },
+      ballsSize: { type: "number" },
       build: { type: "string" },
       appearance: { type: "string" },
       pose: { type: "string" },
@@ -3611,6 +3777,17 @@ var UPDATE_SCHEMA = {
       hold: { type: "boolean" },
       sleeping: { type: "boolean" },
       arousal: { type: "number" },
+      heightCm: { type: "number" },
+      breastSize: { type: "number" },
+      bustShape: { type: "string", enum: ["auto", "perky", "natural", "heavy", "pendulous"] },
+      hipSize: { type: "number" },
+      skinTone: {
+        type: "string",
+        enum: ["fair", "light", "warm", "tan", "olive", "brown", "deep", "pale", "leaf", "crimson", "tawny", "obsidian", "slime"]
+      },
+      hasPenis: { type: "boolean" },
+      penisLengthCm: { type: "number" },
+      ballsSize: { type: "number" },
       pose: { type: "string" },
       doing: { type: "string" },
       speech: { type: "string" }
@@ -3735,6 +3912,7 @@ spindle.registerInterceptor(async (messages, context) => {
   const chatId = ctx?.chatId;
   if (!chatId) return messages;
   toolCommittedChat.delete(chatId);
+  turnCommittedChat.delete(chatId);
   bioStore.setActiveChatId(chatId);
   const settings = await bioStore.loadSettings();
   const isReplacement = ctx.generationType === "swipe" || ctx.generationType === "regenerate";
@@ -3779,13 +3957,21 @@ spindle.on("GENERATION_ENDED", async (raw) => {
   const payload = raw;
   if (payload?.error || !payload?.chatId) return;
   const alreadyCommitted = toolCommittedChat.has(payload.chatId);
+  const turnRan = turnCommittedChat.has(payload.chatId);
   toolCommittedChat.delete(payload.chatId);
+  turnCommittedChat.delete(payload.chatId);
+  const settings = await bioStore.loadSettings();
   const currentState = await bioStore.getState(payload.chatId);
   if (alreadyCommitted && payload.messageId) {
     await bioStore.commitState(payload.chatId, currentState, payload.messageId, 0);
   }
-  if (currentState.pendingActions.length === 0) return;
-  await commitTurn(payload.chatId, payload.messageId, []);
+  if (currentState.pendingActions.length > 0) {
+    await commitTurn(payload.chatId, payload.messageId, []);
+    return;
+  }
+  if (!turnRan && settings.autoAdvanceMinutes > 0) {
+    await commitTurn(payload.chatId, payload.messageId, []);
+  }
 });
 spindle.on("MESSAGE_SWIPED", async (payload) => {
   const chatId = payload?.chatId;

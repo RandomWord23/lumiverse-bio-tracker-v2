@@ -1,6 +1,6 @@
 import { clamp } from '../shared/defaults.ts'
 import { resolveSkinPalette } from '../shared/skin-tones.ts'
-import type { BellyTelemetry, BioState, PreyPosture } from '../shared/schema'
+import type { BellyTelemetry, BioState, BustShape, OrganItem, PreyPosture } from '../shared/schema'
 import type { BellyViewMode } from './gfx'
 
 type V3 = [number, number, number]
@@ -10,6 +10,35 @@ interface CapsulePart {
   b: V3
   ra: number
   rb: number
+}
+
+interface PreyBodyProfile {
+  breastSize: number
+  bustShape: BustShape
+  hipMult: number
+  plushMult: number
+  hasPenis: boolean
+  penisLengthCm: number
+  ballsSize: number
+}
+
+function buildPreyBodyProfile(item: OrganItem): PreyBodyProfile {
+  const heightCm = clamp(item.heightCm ?? 165, 60, 300)
+  const weightKg = clamp(item.initialVolume || item.volume || 58, 5, 600)
+  const hipCm = clamp(item.hipSize ?? 92, 40, 260)
+  const hipRatio = hipCm / heightCm
+  const hipMult = clamp(hipRatio / 0.557, 0.78, 1.52)
+  const bmi = weightKg / ((heightCm / 100) * (heightCm / 100))
+  const plushMult = clamp(Math.sqrt(bmi / 21.5), 0.84, 1.32)
+  return {
+    breastSize: clamp(item.breastSize ?? 0, 0, 40),
+    bustShape: item.bustShape ?? 'auto',
+    hipMult,
+    plushMult,
+    hasPenis: Boolean(item.hasPenis),
+    penisLengthCm: clamp(item.penisLengthCm ?? 15, 4, 80),
+    ballsSize: clamp(item.ballsSize ?? 2, 1, 18),
+  }
 }
 
 const vAdd = (u: V3, v: V3): V3 => [u[0] + v[0], u[1] + v[1], u[2] + v[2]]
@@ -62,9 +91,20 @@ function buildPosedMannequin(
   posture: PreyPosture | undefined,
   scale: number,
   offset: V3,
+  profile: PreyBodyProfile,
 ): CapsulePart[] {
   const p = posture ?? 'curled'
   const parts: CapsulePart[] = []
+  const hm = profile.hipMult
+  const pm = profile.plushMult
+  const waistR = 0.112 * pm
+  const chestR = 0.142 * pm
+  const pelvR = 0.142 * clamp(0.6 + hm * 0.4, 0.85, 1.35) * pm
+  const buttR = 0.115 * hm * clamp(0.75 + pm * 0.25, 0.88, 1.25)
+  const buttX = 0.105 * clamp(0.65 + hm * 0.35, 0.88, 1.35)
+  const thighR = 0.108 * clamp(0.55 + hm * 0.45, 0.85, 1.38) * pm
+  const armR = 0.064 * pm
+
   const add = (a: V3, b: V3, ra: number, rb = ra) => {
     parts.push({
       a: [a[0] * scale + offset[0], a[1] * scale + offset[1], a[2] * scale + offset[2]],
@@ -78,6 +118,54 @@ function buildPosedMannequin(
     add([a[0], a[1], a[2]], [b[0], b[1], b[2]], ra, rb)
   }
 
+  /** Helper: mounts sculpted paired breasts onto chest in the posture's anatomical facing direction. */
+  const addBust = (chestCenter: V3, faceSignZ: 1 | -1, upSignY: 1 | -1) => {
+    if (profile.breastSize <= 0.35) return
+    const bs = profile.breastSize
+    const bRad = clamp(0.044 + Math.pow(bs, 0.64) * 0.032, 0.046, 0.175)
+    const shape =
+      profile.bustShape === 'auto'
+        ? bs >= 9
+          ? 'pendulous'
+          : bs >= 6
+            ? 'heavy'
+            : bs >= 3
+              ? 'natural'
+              : 'perky'
+        : profile.bustShape
+    const droop =
+      shape === 'perky' ? 0.012 : shape === 'natural' ? -0.018 : shape === 'heavy' ? -0.042 : -0.068
+    const bx = clamp(0.078 + bRad * 0.36, 0.085, 0.16)
+    const baseY = chestCenter[1] + upSignY * 0.015
+    const tipY = baseY + upSignY * (droop - bRad * 0.18)
+    const baseZ = chestCenter[2] + faceSignZ * (chestR * 0.72)
+    const tipZ = baseZ + faceSignZ * (bRad * (shape === 'perky' ? 0.95 : 0.82))
+    addMirror([bx * 0.9, baseY, baseZ], [bx, tipY, tipZ], bRad * 0.82, bRad)
+  }
+
+  /** Helper: mounts optional penis & balls geometry onto the front of the pelvis. */
+  const addGroin = (pelvisCenter: V3, faceSignZ: 1 | -1, upSignY: 1 | -1) => {
+    if (!profile.hasPenis) return
+    const ballR = clamp(0.024 + Math.pow(profile.ballsSize, 0.58) * 0.016, 0.026, 0.115)
+    const shaftLen = clamp((profile.penisLengthCm / 165) * 0.72, 0.05, 0.28)
+    const shaftR = clamp(0.022 + shaftLen * 0.12, 0.022, 0.058)
+    const baseZ = pelvisCenter[2] + faceSignZ * (pelvR * 0.78)
+    // Paired balls tucked below pelvis
+    addMirror(
+      [ballR * 0.58, pelvisCenter[1] - upSignY * (0.045 + ballR * 0.35), baseZ + faceSignZ * (ballR * 0.4)],
+      [ballR * 0.62, pelvisCenter[1] - upSignY * (0.055 + ballR * 0.45), baseZ + faceSignZ * (ballR * 0.55)],
+      ballR * 0.92,
+      ballR,
+    )
+    // Shaft resting upward/forward along lower belly
+    add(
+      [0, pelvisCenter[1] - upSignY * 0.01, baseZ + faceSignZ * 0.02],
+      [0, pelvisCenter[1] + upSignY * (shaftLen * 0.72), baseZ + faceSignZ * (shaftLen * 0.65)],
+      shaftR,
+      shaftR * 0.9,
+    )
+  }
+
   if (p === 'inverted') {
     // Compact head-down fetal: Head tucked South (-Y), Butt North (+Y), facing Forward (+Z)
     const headTop: V3 = [0, -0.32, 0.11]
@@ -89,33 +177,31 @@ function buildPosedMannequin(
 
     add(headTop, [0, -0.30, 0.06], 0.135, 0.13)
     add(headTop, chin, 0.10, 0.075)
-    add(neck, chest, 0.065, 0.135)
-    add(chest, waist, 0.145, 0.112)
-    add(waist, pelvis, 0.112, 0.145)
-    addMirror([0.11, 0.33, -0.04], [0.10, 0.35, -0.01], 0.115)
-    addMirror([0.15, -0.11, -0.05], [0.15, -0.11, -0.05], 0.082)
+    add(neck, chest, 0.065, chestR * 0.95)
+    add(chest, waist, chestR, waistR)
+    add(waist, pelvis, waistR, pelvR)
+    addMirror([buttX, 0.33, -0.04], [buttX * 0.95, 0.35, -0.01], buttR)
+    addMirror([0.15 * pm, -0.11, -0.05], [0.15 * pm, -0.11, -0.05], 0.082 * pm)
+    addBust(chest, 1, -1)
+    addGroin(pelvis, 1, -1)
 
-    const hip: V3 = [0.11, 0.29, 0.04]
+    const hip: V3 = [buttX, 0.29, 0.04]
     const knee: V3 = [0.15, -0.03, 0.34]
     const ankle: V3 = [0.10, 0.26, 0.19]
     const toe: V3 = [0.10, 0.33, 0.27]
-    addMirror(hip, knee, 0.11, 0.082)
-    addMirror(knee, ankle, 0.078, 0.052)
+    addMirror(hip, knee, thighR, 0.082 * pm)
+    addMirror(knee, ankle, 0.078 * pm, 0.052)
     addMirror(ankle, toe, 0.052, 0.042)
 
-    const sh: V3 = [0.16, -0.11, -0.02]
-    const el: V3 = [0.22, 0.06, 0.13]
+    const sh: V3 = [0.16 * pm, -0.11, -0.02]
+    const el: V3 = [0.22 * pm, 0.06, 0.13]
     const hand: V3 = [0.12, 0.01, 0.29]
-    addMirror(sh, el, 0.064, 0.052)
-    addMirror(el, hand, 0.052, 0.044)
+    addMirror(sh, el, armR, 0.052 * pm)
+    addMirror(el, hand, 0.052 * pm, 0.044)
     return parts
   }
 
   if (p === 'folded') {
-    // Anatomically true Jackknife / Pike fold:
-    // Butt heavy at South (-Y), torso leaning forward in back, legs folded UP in front of face
-    // with hamstrings/calves facing outward (+Z), kneecaps/shins facing chest (-Z),
-    // knees flexing naturally outward (+Z), and toes pointing INWARD toward the face (-Z)!
     const headTop: V3 = [0, 0.32, 0.02]
     const chin: V3 = [0, 0.24, 0.09]
     const neck: V3 = [0, 0.22, -0.06]
@@ -125,32 +211,31 @@ function buildPosedMannequin(
 
     add(headTop, [0, 0.30, -0.02], 0.135, 0.13)
     add(headTop, chin, 0.10, 0.075)
-    add(neck, chest, 0.065, 0.135)
-    add(chest, waist, 0.145, 0.112)
-    add(waist, pelvis, 0.112, 0.145)
-    addMirror([0.12, -0.34, 0.05], [0.12, -0.34, 0.05], 0.125) // heavy twin buttocks at bottom
-    addMirror([0.15, 0.11, -0.08], [0.15, 0.11, -0.08], 0.082)
+    add(neck, chest, 0.065, chestR * 0.95)
+    add(chest, waist, chestR, waistR)
+    add(waist, pelvis, waistR, pelvR)
+    addMirror([buttX * 1.1, -0.34, 0.05], [buttX * 1.1, -0.34, 0.05], buttR * 1.08)
+    addMirror([0.15 * pm, 0.11, -0.08], [0.15 * pm, 0.11, -0.08], 0.082 * pm)
+    addBust(chest, 1, 1)
+    addGroin(pelvis, 1, 1)
 
-    // Legs folded up in front of torso (anatomical slight outward knee flex, toes facing head!)
-    const hip: V3 = [0.12, -0.30, 0.07]
-    const knee: V3 = [0.14, 0.01, 0.19]       // thigh pressed close to belly/chest
-    const ankle: V3 = [0.13, 0.31, 0.29]      // shin angled gently outward (+Z) = natural knee flex!
-    const toe: V3 = [0.12, 0.37, 0.19]        // toes point INWARD toward head (-Z)!
-    addMirror(hip, knee, 0.11, 0.082)
-    addMirror(knee, ankle, 0.078, 0.052)
+    const hip: V3 = [buttX * 1.05, -0.30, 0.07]
+    const knee: V3 = [0.14, 0.01, 0.19]
+    const ankle: V3 = [0.13, 0.31, 0.29]
+    const toe: V3 = [0.12, 0.37, 0.19]
+    addMirror(hip, knee, thighR, 0.082 * pm)
+    addMirror(knee, ankle, 0.078 * pm, 0.052)
     addMirror(ankle, toe, 0.052, 0.042)
 
-    // Arms wrapping around the outside of thighs/calves
-    const sh: V3 = [0.16, 0.10, -0.06]
-    const el: V3 = [0.22, -0.02, 0.11]
+    const sh: V3 = [0.16 * pm, 0.10, -0.06]
+    const el: V3 = [0.22 * pm, -0.02, 0.11]
     const hand: V3 = [0.14, 0.12, 0.25]
-    addMirror(sh, el, 0.064, 0.052)
-    addMirror(el, hand, 0.052, 0.044)
+    addMirror(sh, el, armR, 0.052 * pm)
+    addMirror(el, hand, 0.052 * pm, 0.044)
     return parts
   }
 
   if (p === 'crouched' || p === 'upright') {
-    // Deep squat: Head North (+Y), facing Forward (+Z), wide knees & palms pushing front wall
     const headTop: V3 = [0, 0.36, 0.08]
     const chin: V3 = [0, 0.28, 0.14]
     const neck: V3 = [0, 0.23, -0.01]
@@ -160,31 +245,31 @@ function buildPosedMannequin(
 
     add(headTop, [0, 0.34, 0.04], 0.135, 0.13)
     add(headTop, chin, 0.10, 0.075)
-    add(neck, chest, 0.065, 0.135)
-    add(chest, waist, 0.145, 0.112)
-    add(waist, pelvis, 0.112, 0.145)
-    addMirror([0.11, -0.32, -0.07], [0.11, -0.32, -0.07], 0.115)
-    addMirror([0.15, 0.12, -0.04], [0.15, 0.12, -0.04], 0.082)
+    add(neck, chest, 0.065, chestR * 0.95)
+    add(chest, waist, chestR, waistR)
+    add(waist, pelvis, waistR, pelvR)
+    addMirror([buttX, -0.32, -0.07], [buttX, -0.32, -0.07], buttR)
+    addMirror([0.15 * pm, 0.12, -0.04], [0.15 * pm, 0.12, -0.04], 0.082 * pm)
+    addBust(chest, 1, 1)
+    addGroin(pelvis, 1, 1)
 
-    const hip: V3 = [0.12, -0.27, 0.02]
+    const hip: V3 = [buttX * 1.05, -0.27, 0.02]
     const knee: V3 = [0.23, -0.03, 0.32]
     const ankle: V3 = [0.14, -0.35, 0.13]
     const toe: V3 = [0.16, -0.37, 0.24]
-    addMirror(hip, knee, 0.11, 0.082)
-    addMirror(knee, ankle, 0.078, 0.052)
+    addMirror(hip, knee, thighR, 0.082 * pm)
+    addMirror(knee, ankle, 0.078 * pm, 0.052)
     addMirror(ankle, toe, 0.052, 0.042)
 
-    const sh: V3 = [0.17, 0.12, -0.02]
-    const el: V3 = [0.24, 0.07, 0.15]
+    const sh: V3 = [0.17 * pm, 0.12, -0.02]
+    const el: V3 = [0.24 * pm, 0.07, 0.15]
     const hand: V3 = [0.13, 0.18, 0.31]
-    addMirror(sh, el, 0.064, 0.052)
-    addMirror(el, hand, 0.052, 0.048)
+    addMirror(sh, el, armR, 0.052 * pm)
+    addMirror(el, hand, 0.052 * pm, 0.048)
     return parts
   }
 
   if (p === 'sprawled') {
-    // Back-out vertical press: Head North (+Y), facing BACKWARD (-Z) into pred's spine
-    // Curved spine, shoulder blades & twin buttocks press cleanly against the front belly wall (+Z)!
     const headTop: V3 = [0, 0.35, 0.09]
     const faceIn: V3 = [0, 0.28, 0.01]
     const neck: V3 = [0, 0.23, 0.08]
@@ -194,25 +279,28 @@ function buildPosedMannequin(
 
     add(headTop, [0, 0.32, 0.12], 0.135, 0.13)
     add(headTop, faceIn, 0.095, 0.075)
-    add(neck, chest, 0.065, 0.135)
-    add(chest, waist, 0.145, 0.112)
-    add(waist, pelvis, 0.112, 0.145)
-    addMirror([0.16, 0.13, 0.18], [0.14, 0.06, 0.20], 0.088)
-    addMirror([0.12, -0.29, 0.26], [0.11, -0.25, 0.25], 0.125)
+    add(neck, chest, 0.065, chestR * 0.95)
+    add(chest, waist, chestR, waistR)
+    add(waist, pelvis, waistR, pelvR)
+    addMirror([0.16 * pm, 0.13, 0.18], [0.14 * pm, 0.06, 0.20], 0.088 * pm)
+    // Twin rounded buttocks pressing prominently against the front belly wall (+Z)!
+    addMirror([buttX * 1.12, -0.29, 0.26], [buttX * 1.05, -0.25, 0.25], buttR * 1.12)
+    addBust(chest, -1, 1)
+    addGroin(pelvis, -1, 1)
 
-    const hip: V3 = [0.12, -0.27, 0.13]
+    const hip: V3 = [buttX * 1.05, -0.27, 0.13]
     const knee: V3 = [0.20, -0.10, -0.07]
     const ankle: V3 = [0.15, -0.36, 0.05]
     const toe: V3 = [0.15, -0.40, -0.05]
-    addMirror(hip, knee, 0.108, 0.08)
-    addMirror(knee, ankle, 0.075, 0.052)
+    addMirror(hip, knee, thighR, 0.08 * pm)
+    addMirror(knee, ankle, 0.075 * pm, 0.052)
     addMirror(ankle, toe, 0.05, 0.042)
 
-    const sh: V3 = [0.17, 0.13, 0.14]
-    const el: V3 = [0.23, -0.01, 0.04]
+    const sh: V3 = [0.17 * pm, 0.13, 0.14]
+    const el: V3 = [0.23 * pm, -0.01, 0.04]
     const hand: V3 = [0.16, 0.18, -0.05]
-    addMirror(sh, el, 0.064, 0.052)
-    addMirror(el, hand, 0.052, 0.044)
+    addMirror(sh, el, armR, 0.052 * pm)
+    addMirror(el, hand, 0.052 * pm, 0.044)
     return parts
   }
 
@@ -226,25 +314,27 @@ function buildPosedMannequin(
 
   add(headTop, [0, 0.30, 0.06], 0.135, 0.13)
   add(headTop, chin, 0.10, 0.075)
-  add(neck, chest, 0.065, 0.135)
-  add(chest, waist, 0.145, 0.112)
-  add(waist, pelvis, 0.112, 0.145)
-  addMirror([0.11, -0.33, -0.04], [0.10, -0.35, -0.01], 0.115)
-  addMirror([0.15, 0.11, -0.05], [0.15, 0.11, -0.05], 0.082)
+  add(neck, chest, 0.065, chestR * 0.95)
+  add(chest, waist, chestR, waistR)
+  add(waist, pelvis, waistR, pelvR)
+  addMirror([buttX, -0.33, -0.04], [buttX * 0.95, -0.35, -0.01], buttR)
+  addMirror([0.15 * pm, 0.11, -0.05], [0.15 * pm, 0.11, -0.05], 0.082 * pm)
+  addBust(chest, 1, 1)
+  addGroin(pelvis, 1, 1)
 
-  const hip: V3 = [0.11, -0.29, 0.04]
+  const hip: V3 = [buttX, -0.29, 0.04]
   const knee: V3 = [0.15, 0.03, 0.34]
   const ankle: V3 = [0.10, -0.26, 0.19]
   const toe: V3 = [0.10, -0.33, 0.27]
-  addMirror(hip, knee, 0.11, 0.082)
-  addMirror(knee, ankle, 0.078, 0.052)
+  addMirror(hip, knee, thighR, 0.082 * pm)
+  addMirror(knee, ankle, 0.078 * pm, 0.052)
   addMirror(ankle, toe, 0.052, 0.042)
 
-  const sh: V3 = [0.16, 0.11, -0.02]
-  const el: V3 = [0.22, -0.06, 0.13]
+  const sh: V3 = [0.16 * pm, 0.11, -0.02]
+  const el: V3 = [0.22 * pm, -0.06, 0.13]
   const hand: V3 = [0.12, -0.01, 0.29]
-  addMirror(sh, el, 0.064, 0.052)
-  addMirror(el, hand, 0.052, 0.044)
+  addMirror(sh, el, armR, 0.052 * pm)
+  addMirror(el, hand, 0.052 * pm, 0.044)
   return parts
 }
 
@@ -721,6 +811,7 @@ varying float vStretch;
 uniform vec3 uSkinLight;
 uniform vec3 uSkinMid;
 uniform vec3 uSkinDark;
+uniform vec3 uPreyTint;
 uniform float uFill;
 uniform float uSlurry;
 uniform float uAcid;
@@ -746,7 +837,9 @@ void main() {
 
   if (uPassMode > 0.5 && uPassMode < 1.5) {
     float depthShade = clamp(0.76 + vWorldPos.z * 0.52, 0.52, 1.15);
-    vec3 mBase = mix(vec3(0.22, 0.17, 0.28), vec3(0.92, 0.78, 0.84), wrapDiff);
+    vec3 mDark = uPreyTint * vec3(0.32, 0.25, 0.36);
+    vec3 mLight = mix(vec3(0.92, 0.78, 0.84), uPreyTint, 0.55);
+    vec3 mBase = mix(mDark, mLight, wrapDiff);
     mBase += vec3(0.36, 0.28, 0.44) * rimDiff * 0.45;
     mBase += vec3(0.18, 0.14, 0.22) * bounceDiff * 0.22;
     mBase *= depthShade;
@@ -902,6 +995,7 @@ export function renderWebglBelly(
   const locSkinL = u('uSkinLight')
   const locSkinM = u('uSkinMid')
   const locSkinD = u('uSkinDark')
+  const locPreyTint = u('uPreyTint')
   const locFill = u('uFill')
   const locSlurry = u('uSlurry')
   const locAcid = u('uAcid')
@@ -920,6 +1014,7 @@ export function renderWebglBelly(
   const fillFrac = clamp(t.fillPct / 100, 0, 1.45)
 
   const mannequinParts: CapsulePart[] = []
+  const mannequinDraws: { mesh: GlMesh; tint: [number, number, number] }[] = []
   let totalPreySolidL = 0
   let weightedProgSum = 0
   let maxStruggle = 0
@@ -949,7 +1044,14 @@ export function renderWebglBelly(
       else offset = [spreadX, depthY - 0.06 * avgScale, -0.02]
     }
 
-    mannequinParts.push(...buildPosedMannequin(item.posture, sc, offset))
+    const profile = buildPreyBodyProfile(item)
+    const parts = buildPosedMannequin(item.posture, sc, offset, profile)
+    mannequinParts.push(...parts)
+    const mGl = uploadMesh(gl, buildMannequinMesh(parts))
+    if (mGl) {
+      const pPal = resolveSkinPalette(item.skinTone ?? 'light', item.skinCustomHex)
+      mannequinDraws.push({ mesh: mGl, tint: hexToRgb01(pPal[1]) })
+    }
   })
 
   const preyProg = totalPreySolidL > 0 ? weightedProgSum / totalPreySolidL : 1
@@ -969,8 +1071,6 @@ export function renderWebglBelly(
   const bellyMeshData = buildShrinkWrappedBellyMesh(volBreakdown, mannequinParts)
   const bellyGl = uploadMesh(gl, bellyMeshData)
   if (!bellyGl) return null
-
-  const mannequinGl = mannequinParts.length > 0 ? uploadMesh(gl, buildMannequinMesh(mannequinParts)) : null
 
   const palette = resolveSkinPalette(state.character.skinTone ?? 'light', state.character.skinCustomHex)
   const skinL = hexToRgb01(palette[0])
@@ -1164,12 +1264,15 @@ export function renderWebglBelly(
     gl.uniform1f(locAcid, clamp(state.acid / 100, 0, 1))
 
     if (curMode === 'xray') {
-      if (mannequinGl) {
+      if (mannequinDraws.length > 0) {
         gl.disable(gl.BLEND)
         gl.depthMask(true)
         gl.cullFace(gl.BACK)
         gl.uniform1f(locPass, 1.0)
-        drawMesh(mannequinGl)
+        for (const md of mannequinDraws) {
+          gl.uniform3f(locPreyTint, md.tint[0], md.tint[1], md.tint[2])
+          drawMesh(md.mesh)
+        }
       }
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)

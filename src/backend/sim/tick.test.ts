@@ -486,3 +486,38 @@ test('LLM hardening: actors[] action routing, name-based update/remove, duplicat
   assert.equal(released.actors.find((a) => a.character.name === 'Vex')!.items.length, 0)
   assert.equal(released.actors.find((a) => a.character.name === 'Lyra')!.inScene, true)
 })
+
+test('NPC structured wornGear and body measurements auto-inherit into swallowed prey', () => {
+  const base = createDefaultState()
+  const { state: s1 } = applyPatch(base, {
+    actor: 'Mira',
+    character: {
+      name: 'Mira',
+      weightKg: 62,
+      heightCm: 168,
+      breastSize: 6,
+      bustShape: 'heavy',
+      hipSize: 108,
+      skinTone: 'tan',
+      wornGear: [
+        { name: 'Oversized Hoodie', material: 'cloth', zone: 'torso' },
+        { name: 'Silver Choker', material: 'metal', zone: 'accessory' },
+      ],
+    },
+  })
+
+  const { state: swallowed } = applyPatch(s1, {
+    add: [{ organ: 'stomach', name: 'Mira', type: 'Prey' }],
+  })
+  assert.equal(swallowed.items.length, 1)
+  const prey = swallowed.items[0]
+  assert.equal(prey.initialVolume, 62)
+  assert.equal(prey.heightCm, 168)
+  assert.equal(prey.breastSize, 6)
+  assert.equal(prey.bustShape, 'heavy')
+  assert.equal(prey.hipSize, 108)
+  assert.equal(prey.skinTone, 'tan')
+  assert.equal(prey.gear.length, 2)
+  assert.equal(prey.gear[0].name, 'Oversized Hoodie')
+  assert.equal(prey.gear[1].material, 'metal')
+})

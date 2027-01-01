@@ -38,6 +38,19 @@ export function renderSettingsTab(
       switchRow('Include prey appearance in prompt', settings.includePreyAppearance, (v) =>
         onSaveSettings({ ...settings, includePreyAppearance: v }),
       ),
+      h('div', { className: 'bt2-mini-field' }, [
+        h('span', { text: 'Auto-advance time if LLM skips it' }),
+        segmentedControl<'0' | '2' | '5' | '10'>(
+          [
+            { value: '0', label: 'Off' },
+            { value: '2', label: '+2m' },
+            { value: '5', label: '+5m' },
+            { value: '10', label: '+10m' },
+          ],
+          String(settings.autoAdvanceMinutes ?? 0) as '0' | '2' | '5' | '10',
+          (v) => onSaveSettings({ ...settings, autoAdvanceMinutes: Number(v) }),
+        ),
+      ]),
     ]),
   )
 
