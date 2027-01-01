@@ -115,6 +115,11 @@ const CHARACTER_SCHEMA = {
     hair: { type: 'string' },
     eyes: { type: 'string' },
     build: { type: 'string' },
+    bellyBuild: {
+      type: 'string',
+      enum: ['auto', 'petite', 'average', 'athletic', 'muscular', 'soft', 'fat'],
+      description: 'Midriff/flat-belly shape preset for the 3D Belly model (auto infers from build & BMI).',
+    },
     features: { type: 'string' },
     wornGear: {
       type: 'array',

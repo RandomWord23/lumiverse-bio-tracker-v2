@@ -1,6 +1,7 @@
 import type {
   ActorSlot,
   AnatomyState,
+  BellyBuild,
   BioSettings,
   BioState,
   BustShape,
@@ -172,6 +173,7 @@ export function createDefaultCharacter(name = ''): CharacterStats {
     hair: '',
     eyes: '',
     build: '',
+    bellyBuild: 'auto',
     features: '',
     outfit: '',
     wornGear: [],
@@ -191,6 +193,20 @@ export function createDefaultCharacter(name = ''): CharacterStats {
     metabolismMult: 1.0,
     ventAttitude: 'neutral',
   }
+}
+
+export function resolveBellyBuild(c: Pick<CharacterStats, 'bellyBuild' | 'build' | 'features' | 'heightCm' | 'weightKg'>): Exclude<BellyBuild, 'auto'> {
+  if (c.bellyBuild && c.bellyBuild !== 'auto') return c.bellyBuild
+  const desc = `${c.build ?? ''} ${c.features ?? ''}`.toLowerCase()
+  const h = clamp(c.heightCm || 165, 60, 300) / 100
+  const w = clamp(c.weightKg || 60, 5, 5000)
+  const bmi = w / (h * h)
+  if (/\b(muscular|ripped|shredded|buff|six-?pack|6-?pack|bodybuilder|jacked|brawny)\b/.test(desc)) return 'muscular'
+  if (/\b(athletic|toned|fit|sporty|defined|runner|swimmer|abs|lean)\b/.test(desc)) return 'athletic'
+  if (/\b(fat|obese|bbw|ssbbw|rotund|overweight|paunch|potbelly|chonk)\b/.test(desc) || bmi >= 30) return 'fat'
+  if (/\b(soft|chubby|plump|thick|thicc|curvy|pear|voluptuous|pudgy|doughy|plush)\b/.test(desc) || bmi >= 25.5) return 'soft'
+  if (/\b(petite|slim|slender|thin|skinny|waif|lithe|tiny|delicate)\b/.test(desc) || bmi < 19) return 'petite'
+  return 'average'
 }
 
 export function createDefaultActor(id: string, role: 'player' | 'npc', name = ''): ActorSlot {

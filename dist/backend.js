@@ -135,6 +135,7 @@ function createDefaultCharacter(name = "") {
     hair: "",
     eyes: "",
     build: "",
+    bellyBuild: "auto",
     features: "",
     outfit: "",
     wornGear: [],
@@ -737,6 +738,7 @@ var VALID_SKIN = /* @__PURE__ */ new Set([
   "custom"
 ]);
 var VALID_BODY_TYPE = /* @__PURE__ */ new Set(["humanoid", "feral", "serpentine", "plant", "slime"]);
+var VALID_BELLY_BUILD = /* @__PURE__ */ new Set(["auto", "petite", "average", "athletic", "muscular", "soft", "fat"]);
 var VALID_BUST_SHAPE = /* @__PURE__ */ new Set(["auto", "perky", "natural", "heavy", "pendulous"]);
 var VALID_GROWTH = /* @__PURE__ */ new Set(["balanced", "pear", "bust", "all-around"]);
 var VALID_VENT_ATT = /* @__PURE__ */ new Set(["prim", "neutral", "shameless"]);
@@ -1032,6 +1034,8 @@ function normalizePatch(raw) {
     if (typeof c.hair === "string") out.hair = c.hair.trim().slice(0, 60);
     if (typeof c.eyes === "string") out.eyes = c.eyes.trim().slice(0, 40);
     if (typeof c.build === "string") out.build = c.build.trim().slice(0, 60);
+    const bbRaw = typeof c.bellyBuild === "string" ? c.bellyBuild.trim().toLowerCase() : "";
+    if (VALID_BELLY_BUILD.has(bbRaw)) out.bellyBuild = bbRaw;
     if (typeof c.features === "string") out.features = c.features.trim().slice(0, 120);
     if (typeof c.outfit === "string") {
       const outfitStr = c.outfit.trim().slice(0, 180);
@@ -3970,6 +3974,11 @@ var CHARACTER_SCHEMA = {
     hair: { type: "string" },
     eyes: { type: "string" },
     build: { type: "string" },
+    bellyBuild: {
+      type: "string",
+      enum: ["auto", "petite", "average", "athletic", "muscular", "soft", "fat"],
+      description: "Midriff/flat-belly shape preset for the 3D Belly model (auto infers from build & BMI)."
+    },
     features: { type: "string" },
     wornGear: {
       type: "array",

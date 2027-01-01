@@ -18,6 +18,7 @@ import {
 } from '../presets'
 import { computeBellyTelemetry } from '../../shared/telemetry.ts'
 import type {
+  BellyBuild,
   BioSettings,
   BioState,
   BodyType,
@@ -304,6 +305,22 @@ export function renderCharacterTab(
           textField('Eyes', c.eyes, 'e.g. amber', (eyes) => updateChar({ eyes })),
         ]),
         textField('Build', c.build, 'e.g. athletic, curvy', (build) => updateChar({ build })),
+        h('div', { className: 'bt2-mini-field' }, [
+          h('span', { text: 'Midriff / Flat Belly Build (3D Model)' }),
+          segmentedControl<BellyBuild>(
+            [
+              { value: 'auto', label: 'Auto' },
+              { value: 'petite', label: 'Petite' },
+              { value: 'average', label: 'Avg' },
+              { value: 'athletic', label: 'Athletic' },
+              { value: 'muscular', label: 'Muscular' },
+              { value: 'soft', label: 'Soft' },
+              { value: 'fat', label: 'Fat' },
+            ],
+            c.bellyBuild ?? 'auto',
+            (bellyBuild) => updateChar({ bellyBuild }),
+          ),
+        ]),
         areaField('Features', c.features, 'Markings, tail, ears, scars...', (features) => updateChar({ features })),
       ]),
     )

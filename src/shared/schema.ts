@@ -102,6 +102,7 @@ export type SkinTonePreset =
 
 export type GrowthProfile = 'balanced' | 'pear' | 'bust' | 'all-around'
 export type BustShape = 'auto' | 'perky' | 'natural' | 'heavy' | 'pendulous'
+export type BellyBuild = 'auto' | 'petite' | 'average' | 'athletic' | 'muscular' | 'soft' | 'fat'
 export type PenisState = 'soft' | 'half-hard' | 'hard' | 'engorged'
 export type PenisCut = 'uncut' | 'cut'
 export type PenisType = 'human' | 'canine' | 'equine' | 'feline' | 'draconic' | 'demonic' | 'tentacle'
@@ -123,6 +124,8 @@ export interface CharacterStats {
   hair: string
   eyes: string
   build: string
+  /** Flat-belly / midriff body shape preset for the 3D Belly renderer ('auto' infers from build + BMI). */
+  bellyBuild: BellyBuild
   features: string
   /** Legacy free-text outfit summary (kept for backwards compatibility). */
   outfit: string

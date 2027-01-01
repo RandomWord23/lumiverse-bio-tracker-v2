@@ -12,6 +12,7 @@ import {
 import type {
   ActivityLevel,
   AnatomyState,
+  BellyBuild,
   BioPatch,
   BioState,
   BodyType,
@@ -68,6 +69,7 @@ const VALID_SKIN: ReadonlySet<string> = new Set([
   'custom',
 ])
 const VALID_BODY_TYPE: ReadonlySet<string> = new Set(['humanoid', 'feral', 'serpentine', 'plant', 'slime'])
+const VALID_BELLY_BUILD: ReadonlySet<string> = new Set(['auto', 'petite', 'average', 'athletic', 'muscular', 'soft', 'fat'])
 const VALID_BUST_SHAPE: ReadonlySet<string> = new Set(['auto', 'perky', 'natural', 'heavy', 'pendulous'])
 const VALID_GROWTH: ReadonlySet<string> = new Set(['balanced', 'pear', 'bust', 'all-around'])
 const VALID_VENT_ATT: ReadonlySet<string> = new Set(['prim', 'neutral', 'shameless'])
@@ -412,6 +414,8 @@ export function normalizePatch(raw: Record<string, unknown>): BioPatch | null {
     if (typeof c.hair === 'string') out.hair = c.hair.trim().slice(0, 60)
     if (typeof c.eyes === 'string') out.eyes = c.eyes.trim().slice(0, 40)
     if (typeof c.build === 'string') out.build = c.build.trim().slice(0, 60)
+    const bbRaw = typeof c.bellyBuild === 'string' ? c.bellyBuild.trim().toLowerCase() : ''
+    if (VALID_BELLY_BUILD.has(bbRaw)) out.bellyBuild = bbRaw as BellyBuild
     if (typeof c.features === 'string') out.features = c.features.trim().slice(0, 120)
     if (typeof c.outfit === 'string') {
       const outfitStr = c.outfit.trim().slice(0, 180)

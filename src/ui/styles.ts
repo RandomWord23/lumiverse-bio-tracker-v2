@@ -450,6 +450,7 @@ export const bioStyles = `
 /* Segmented Control */
 .bt2-segmented {
   display: flex;
+  flex-wrap: wrap;
   padding: 3px;
   gap: 3px;
   border-radius: 10px;
