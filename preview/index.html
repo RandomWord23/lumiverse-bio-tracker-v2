@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bio-Tracker 3D Belly Workbench</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0c0e15;
+        --card: #151926;
+        --border: rgba(255, 255, 255, 0.1);
+        --accent: #7c6cf0;
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 16px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .readout-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: #0f121d;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        flex-wrap: wrap;
+      }
+      #readout {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        color: #a5b4fc;
+        flex: 1;
+        min-width: 240px;
+      }
+      button,
+      select {
+        background: #1e2438;
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 6px 11px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #27304a;
+      }
+      button.active,
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .views {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      @media (max-width: 900px) {
+        .views {
+          grid-template-columns: 1fr;
+        }
+      }
+      .view-card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 10px;
+      }
+      .view-title {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 6px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .bt2-btn {
+        background: #1e2438;
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 12px;
+      }
+      .bt2-empty {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .controls-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      @media (max-width: 900px) {
+        .controls-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .panel h2 {
+        margin: 0 0 2px;
+        font-size: 12px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 110px 1fr 56px;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+      }
+      .row input[type='range'] {
+        width: 100%;
+        accent-color: var(--accent);
+      }
+      .val {
+        font-family: ui-monospace, monospace;
+        text-align: right;
+        color: #cbd5e1;
+      }
+      .select-row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+        font-size: 12px;
+      }
+      .select-row label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>
+      <span>Bio-Tracker 3D Belly Workbench</span>
+      <span style="font-size: 12px; color: var(--muted); font-weight: 400">
+        Same WebGL renderer as the extension · Drag to rotate · Scroll to zoom
+      </span>
+    </h1>
+
+    <div class="readout-bar">
+      <div id="readout">loading...</div>
+      <button id="btn-face" type="button">Face: Out</button>
+      <button id="btn-ribs" type="button">Ribs: ON</button>
+      <button id="btn-motion" type="button">Motion: STILL</button>
+      <button id="btn-copy" type="button" class="primary">Copy Readout</button>
+      <button id="btn-reset" type="button">Reset</button>
+    </div>
+
+    <div class="readout-bar" style="gap:6px">
+      <span id="size-badge" style="font-size:12px;font-weight:600;color:#e2e8f0;margin-right:6px">Triplets (88%)</span>
+      <button class="preset-btn" data-preset="flat" type="button">Flat (0%)</button>
+      <button class="preset-btn" data-preset="slightly" type="button">Slightly Bloated (8%)</button>
+      <button class="preset-btn" data-preset="bloated" type="button">Bloated (16%)</button>
+      <button class="preset-btn" data-preset="midpreg" type="button">Mid-Pregnancy (28%)</button>
+      <button class="preset-btn" data-preset="fullterm" type="button">Full Term (46%)</button>
+      <button class="preset-btn" data-preset="twins" type="button">Twins (65%)</button>
+      <button class="preset-btn" data-preset="triplets" type="button">Triplets (82%)</button>
+      <button class="preset-btn" data-preset="humansized" type="button">Human-Sized (100%)</button>
+      <button class="preset-btn" data-preset="overstuffed" type="button">Overstuffed (120%)</button>
+      <button class="preset-btn" data-preset="colossal" type="button">Colossal (145%)</button>
+    </div>
+
+    <div class="views">
+      <div class="view-card">
+        <div class="view-title">Front</div>
+        <div id="slot-front"></div>
+      </div>
+      <div class="view-card">
+        <div class="view-title">Side</div>
+        <div id="slot-side"></div>
+      </div>
+      <div class="view-card">
+        <div class="view-title">X-Ray</div>
+        <div id="slot-xray"></div>
+      </div>
+    </div>
+
+    <div class="controls-grid">
+      <div class="panel">
+        <h2>Prey Fit &amp; Calibration</h2>
+        <div class="row"><span>Prey Scale</span><input id="s-scale" type="range" min="0.5" max="1.85" step="0.02" /><span id="v-scale" class="val"></span></div>
+        <div class="row"><span>Forward Z</span><input id="s-z" type="range" min="-0.35" max="0.55" step="0.01" /><span id="v-z" class="val"></span></div>
+        <div class="row"><span>Vertical Y</span><input id="s-y" type="range" min="-0.35" max="0.35" step="0.01" /><span id="v-y" class="val"></span></div>
+        <div class="row"><span>Tilt (Fwd/Back)</span><input id="s-pitch" type="range" min="-60" max="60" step="1" /><span id="v-pitch" class="val"></span></div>
+        <div class="row"><span>Base Bloat</span><input id="s-bloat" type="range" min="0.0" max="1.6" step="0.02" /><span id="v-bloat" class="val"></span></div>
+        <div class="row"><span>Skin Hug</span><input id="s-pad" type="range" min="0.005" max="0.1" step="0.002" /><span id="v-pad" class="val"></span></div>
+      </div>
+
+      <div class="panel">
+        <h2>Mock Stomach Scene</h2>
+        <div class="row"><span>Prey Count</span><input id="m-count" type="range" min="0" max="3" step="1" /><span id="vm-count" class="val"></span></div>
+        <div class="row"><span>Prey Volume</span><input id="m-vol" type="range" min="10" max="90" step="1" /><span id="vm-vol" class="val"></span></div>
+        <div class="row"><span>Slurry (L)</span><input id="m-slurry" type="range" min="0" max="35" step="1" /><span id="vm-slurry" class="val"></span></div>
+        <div class="row"><span>Acid %</span><input id="m-acid" type="range" min="0" max="100" step="1" /><span id="vm-acid" class="val"></span></div>
+        <div class="row"><span>Prey Bust</span><input id="m-bust" type="range" min="0" max="16" step="1" /><span id="vm-bust" class="val"></span></div>
+        <div class="row"><span>Prey Hips</span><input id="m-hip" type="range" min="70" max="140" step="1" /><span id="vm-hip" class="val"></span></div>
+        <div class="select-row">
+          <label>
+            Flat Build
+            <select id="m-build">
+              <option value="petite">Petite</option>
+              <option value="average">Average</option>
+              <option value="athletic">Athletic</option>
+              <option value="muscular">Muscular</option>
+              <option value="soft">Soft</option>
+              <option value="fat">Fat</option>
+            </select>
+          </label>
+          <label>
+            Skin Tone
+            <select id="m-skin">
+              <option value="light">Light</option>
+              <option value="fair">Fair</option>
+              <option value="tan">Tan</option>
+              <option value="brown">Brown</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <script src="./preview.js"></script>
+  </body>
+</html>

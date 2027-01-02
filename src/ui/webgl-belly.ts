@@ -165,8 +165,14 @@ function getMidriffAsset(): DecodedMidriffAsset {
   const edgeFade = new Float32Array(MIDRIFF_VERT_COUNT)
   const ySpan = Math.max(0.01, MIDRIFF_MAX_Y - MIDRIFF_MIN_Y)
   for (let i = 0; i < MIDRIFF_VERT_COUNT; i++) {
-    const yNorm = (basis[i * 3 + 1] - MIDRIFF_MIN_Y) / ySpan
-    edgeFade[i] = smoothstep(0.0, 0.08, yNorm) * smoothstep(1.0, 0.92, yNorm)
+    const x = basis[i * 3]
+    const y = basis[i * 3 + 1]
+    const yNorm = (y - MIDRIFF_MIN_Y) / ySpan
+    const tbFade = smoothstep(0.0, 0.06, yNorm) * smoothstep(1.0, 0.92, yNorm)
+    // Softly feather the upper-chest armhole cuts so they blend seamlessly into the dark background
+    const armZone = smoothstep(0.42, 0.62, y)
+    const armFade = 1.0 - armZone * smoothstep(0.36, 0.47, Math.abs(x))
+    edgeFade[i] = tbFade * armFade
   }
 
   cachedAsset = { basis, indices, morphs, neighbors, isBoundary, edgeFade }
@@ -210,6 +216,7 @@ function buildRealMannequinMesh(
   scale: number,
   offset: V3,
   profile: PreyBodyProfile,
+  basePitchDeg = 0,
 ): MeshData {
   const asset = getMannequinAsset()
   const poseName = resolveMannequinPose(posture)
@@ -261,14 +268,22 @@ function buildRealMannequinMesh(
     }
   }
 
-  // Transform into world cavity space
+  // Transform into world cavity space (with calibrated per-tier/per-pose pitch + live slider offset)
+  const pitchRad = ((basePitchDeg + liveTune.pitchDeg) * Math.PI) / 180
+  const cosP = Math.cos(pitchRad)
+  const sinP = Math.sin(pitchRad)
   const positions = new Float32Array(vCount * 3)
   const verts: V3[] = new Array(vCount)
   for (let i = 0; i < vCount; i++) {
     const i3 = i * 3
-    const px = localPos[i3] * scale + offset[0]
-    const py = localPos[i3 + 1] * scale + offset[1]
-    const pz = localPos[i3 + 2] * scale + offset[2]
+    const lx = localPos[i3]
+    const ly0 = localPos[i3 + 1]
+    const lz0 = localPos[i3 + 2]
+    const ly = ly0 * cosP - lz0 * sinP
+    const lz = ly0 * sinP + lz0 * cosP
+    const px = lx * scale + offset[0]
+    const py = ly * scale + offset[1]
+    const pz = lz * scale + offset[2]
     positions[i3] = px
     positions[i3 + 1] = py
     positions[i3 + 2] = pz
@@ -462,10 +477,11 @@ interface VolumeBreakdown {
  * - Applies MakeHuman's real anatomical `pregnant` morph for natural stomach expansion,
  *   plus outward 3D mannequin contour push & 1-ring elastic cloth relaxation over the front wall!
  */
-interface BellyTune {
+export interface BellyTune {
   scaleMult: number
   zOffset: number
   yOffset: number
+  pitchDeg: number
   bloatMult: number
   skinPad: number
   freezeMotion: boolean
@@ -473,18 +489,70 @@ interface BellyTune {
   poseOverride: 'auto' | MannequinPoseName
 }
 
-const DEFAULT_TUNE: BellyTune = {
+export const DEFAULT_TUNE: BellyTune = {
   scaleMult: 1.0,
   zOffset: 0.0,
   yOffset: 0.0,
+  pitchDeg: 0,
   bloatMult: 1.0,
-  skinPad: 0.044,
+  skinPad: 0.005,
   freezeMotion: false,
   showRibs: false,
   poseOverride: 'auto',
 }
 
+interface TierFit {
+  z: number
+  y: number
+  bloat: number
+  pitchIn: number
+  pitchOut: number
+}
+
+// User-calibrated anchor points across all 9 belly fill tiers (interpolated smoothly by fillPct)
+const FIT_ANCHORS: ({ pct: number } & TierFit)[] = [
+  { pct: 8, z: -0.02, y: 0.02, bloat: 0.4, pitchIn: 32, pitchOut: -20 },
+  { pct: 16, z: 0.02, y: 0.035, bloat: 0.45, pitchIn: 25, pitchOut: -22 },
+  { pct: 28, z: 0.0, y: 0.04, bloat: 0.56, pitchIn: 22, pitchOut: -24 },
+  { pct: 46, z: 0.0, y: 0.04, bloat: 0.58, pitchIn: 25, pitchOut: -26 },
+  { pct: 65, z: 0.0, y: 0.01, bloat: 0.58, pitchIn: 26, pitchOut: -34 },
+  { pct: 82, z: 0.0, y: 0.01, bloat: 0.56, pitchIn: 6, pitchOut: -35 },
+  { pct: 100, z: 0.0, y: -0.05, bloat: 0.56, pitchIn: 21, pitchOut: -34 },
+  { pct: 120, z: 0.0, y: -0.05, bloat: 0.56, pitchIn: 10, pitchOut: -43 },
+  { pct: 145, z: 0.01, y: -0.03, bloat: 0.66, pitchIn: -8, pitchOut: -51 },
+]
+
+function sampleTierFit(fillPct: number): TierFit {
+  const first = FIT_ANCHORS[0]
+  if (fillPct <= first.pct) return first
+  const last = FIT_ANCHORS[FIT_ANCHORS.length - 1]
+  if (fillPct >= last.pct) return last
+  for (let i = 0; i < FIT_ANCHORS.length - 1; i++) {
+    const a = FIT_ANCHORS[i]
+    const b = FIT_ANCHORS[i + 1]
+    if (fillPct >= a.pct && fillPct <= b.pct) {
+      const t = (fillPct - a.pct) / (b.pct - a.pct)
+      return {
+        z: a.z + (b.z - a.z) * t,
+        y: a.y + (b.y - a.y) * t,
+        bloat: a.bloat + (b.bloat - a.bloat) * t,
+        pitchIn: a.pitchIn + (b.pitchIn - a.pitchIn) * t,
+        pitchOut: a.pitchOut + (b.pitchOut - a.pitchOut) * t,
+      }
+    }
+  }
+  return last
+}
+
 const liveTune: BellyTune = { ...DEFAULT_TUNE }
+
+export function getBellyTune(): BellyTune {
+  return { ...liveTune }
+}
+
+export function setBellyTune(patch: Partial<BellyTune>): void {
+  Object.assign(liveTune, patch)
+}
 
 interface BellyMorphWeights {
   fullW: number
@@ -540,7 +608,7 @@ function buildRealMidriffMesh(
   const verts: V3[] = new Array(vCount)
   const baseFlatZ = new Float32Array(vCount)
   const bellyMask = new Float32Array(vCount)
-  const ySpan = Math.max(0.01, MIDRIFF_MAX_Y - MIDRIFF_MIN_Y)
+  const bridgeMask = new Float32Array(vCount)
 
   // 1. Evaluate MakeHuman Basis + Build + Hips + Progressive Teardrop Belly morphs
   for (let i = 0; i < vCount; i++) {
@@ -561,22 +629,31 @@ function buildRealMidriffMesh(
     }
     baseFlatZ[i] = pz
 
+    // Scale lateral (X) expansion down (~0.62) so the belly stays forward-heavy around the prey
+    // instead of ballooning wide into empty flanks!
+    const latScale = 0.62
     if (fullW > 0.005) {
-      px += fullDelta[i3] * fullW
+      px += fullDelta[i3] * fullW * latScale
       py += fullDelta[i3 + 1] * fullW
       pz += fullDelta[i3 + 2] * fullW
     }
     if (hugeW > 0.005) {
-      px += hugeDelta[i3] * hugeW
+      px += hugeDelta[i3] * hugeW * latScale
       py += hugeDelta[i3 + 1] * hugeW
       pz += hugeDelta[i3 + 2] * hugeW
     }
 
-    const yNorm = (asset.basis[i3 + 1] - MIDRIFF_MIN_Y) / ySpan
+    // Keep prey deformation inside the abdominal band, with a wide soft top fade up toward the
+    // under-bust crease so the prey's skull NEVER hits a hard horizontal mask cliff!
+    const yBase = asset.basis[i3 + 1]
+    const abdNorm = (yBase - MIDRIFF_MIN_Y) / Math.max(0.01, 0.54 - MIDRIFF_MIN_Y)
     const frontFactor = smoothstep(-0.08, 0.22, asset.basis[i3 + 2])
-    const vFactor = smoothstep(0.04, 0.18, yNorm) * smoothstep(0.97, 0.80, yNorm)
+    const vFactor = smoothstep(0.04, 0.18, abdNorm) * smoothstep(1.08, 0.60, abdNorm)
     const mask = frontFactor * vFactor * (asset.isBoundary[i] ? 0 : 1)
     bellyMask[i] = mask
+
+    const bVert = smoothstep(0.08, 0.28, yBase) * smoothstep(0.72, 0.48, yBase)
+    bridgeMask[i] = frontFactor * bVert * (asset.isBoundary[i] ? 0 : 1)
 
     if (liqLin > 0.05 && mask > 0.01) {
       py -= liqLin * 0.055 * mask
@@ -590,7 +667,7 @@ function buildRealMidriffMesh(
         const dir: V3 = [rel[0] / rBase, rel[1] / rBase, rel[2] / rBase]
         const rHit = samplePreyEnvelope(preyEnv, dir)
         if (rHit > 0) {
-          const rPush = smax(rBase, rHit, 0.095)
+          const rPush = smax(rBase, rHit, 0.15)
           const rFinal = rBase + (rPush - rBase) * tightness * mask
           px = mOrigin[0] + dir[0] * rFinal
           py = mOrigin[1] + dir[1] * rFinal
@@ -602,14 +679,14 @@ function buildRealMidriffMesh(
     verts[i] = [px, py, pz]
   }
 
-  // 3. Constrained 1-ring elastic cloth relaxation ONLY when solid prey pushes the belly out
+  // 3. Constrained 1-ring elastic cloth relaxation + one-way concave canyon filler
   //    (zero smoothing when flat/empty so MakeHuman's sculpted navel, abs, and hips stay 100% razor-sharp!)
   if (preyEnv) {
-    const relaxPasses = Math.round(8 + (1 - tightness) * 5)
+    const relaxPasses = Math.round(15 + (1 - tightness) * 6)
     const tmp: V3[] = new Array(vCount)
     for (let pass = 0; pass < relaxPasses; pass++) {
       for (let i = 0; i < vCount; i++) {
-        const w = bellyMask[i]
+        const w = Math.max(bellyMask[i], bridgeMask[i] * 0.85)
         const nbrs = asset.neighbors[i]
         if (w < 0.04 || asset.isBoundary[i] || nbrs.length === 0) {
           tmp[i] = verts[i]
@@ -627,12 +704,18 @@ function buildRealMidriffMesh(
         ay *= invN
         az *= invN
         const cur = verts[i]
-        const blend = 0.42 * w
-        let nx = cur[0] + (ax - cur[0]) * blend
-        let ny = cur[1] + (ay - cur[1]) * blend
-        let nz = cur[2] + (az - cur[2]) * blend
+        // Extra drum-taut pull OUTWARD (+Z) across concave valleys in the upper-belly-to-ribs bridge!
+        const isCanyonDip = bridgeMask[i] > 0.05 && az > cur[2]
+        const blendXY = 0.42 * w
+        const blendZ = (isCanyonDip ? 0.72 : 0.42) * w
+        let nx = cur[0] + (ax - cur[0]) * blendXY
+        let ny = cur[1] + (ay - cur[1]) * blendXY
+        let nz = cur[2] + (az - cur[2]) * blendZ
 
-        if (tightness > 0.14 && w > 0.16) {
+        // Allow pure smoothing on the final 4 passes ONLY near the upper ribs (yBase > 0.34)
+        // so the upper curve stays silky smooth while the prey NEVER pokes out the front belly wall!
+        const allowHardClamp = pass < relaxPasses - 4 || asset.basis[i * 3 + 1] <= 0.34
+        if (allowHardClamp && tightness > 0.14 && bellyMask[i] > 0.10) {
           const rx = nx - mOrigin[0]
           const ry = ny - mOrigin[1]
           const rz = nz - mOrigin[2]
@@ -641,7 +724,8 @@ function buildRealMidriffMesh(
             const invR = 1 / rCur
             const rMin = samplePreyEnvelope(preyEnv, [rx * invR, ry * invR, rz * invR])
             if (rCur < rMin) {
-              const push = (rMin - rCur) * clamp(tightness * 0.90, 0, 1) * w
+              const envW = smoothstep(0.10, 0.48, bellyMask[i])
+              const push = (rMin - rCur) * clamp(tightness * 0.85, 0, 1) * envW
               nx += rx * invR * push
               ny += ry * invR * push
               nz += rz * invR * push
@@ -1034,12 +1118,14 @@ export function renderWebglBelly(
   const locShowRibs = u('uShowRibs')
   const locPass = u('uPassMode')
 
-  const resolvedBuild = resolveBellyBuild(state.character)
-  const predHeight = clamp(state.character.heightCm || 165, 60, 300)
-  const predHipRatio = clamp((state.character.hipSize || 92) / predHeight / 0.557, 0.78, 1.45)
+  let curState = state
+  let curTel = t
+  let resolvedBuild = resolveBellyBuild(curState.character)
+  let predHeight = clamp(curState.character.heightCm || 165, 60, 300)
+  let predHipRatio = clamp((curState.character.hipSize || 92) / predHeight / 0.557, 0.78, 1.45)
 
-  const stomachPrey = state.items.filter((i) => i.organ === 'stomach' && i.type === 'Prey')
-  const activePrey = stomachPrey
+  let stomachPrey = curState.items.filter((i) => i.organ === 'stomach' && i.type === 'Prey')
+  let activePrey = stomachPrey
     .map((item) => ({
       item,
       remL: Math.max(0, item.volume * (1 - clamp(item.progress / 100, 0, 1))),
@@ -1047,8 +1133,8 @@ export function renderWebglBelly(
     .filter((entry) => entry.remL >= 0.4)
     .slice(0, 3)
 
-  const refL = Math.max(45, t.capacityL * 0.85)
-  const fillFrac = clamp(t.fillPct / 100, 0, 1.45)
+  let refL = Math.max(45, curTel.capacityL * 0.85)
+  let fillFrac = clamp(curTel.fillPct / 100, 0, 1.45)
 
   let mannequinDraws: { mesh: GlMesh; tint: [number, number, number] }[] = []
   let bellyGl: GlMesh | null = null
@@ -1075,42 +1161,43 @@ export function renderWebglBelly(
     }
 
     const preyProg = totalPreySolidL > 0 ? weightedProgSum / totalPreySolidL : 1
-    const nonPreySolidL = Math.max(0, t.solidL - totalPreySolidL)
-    const liquidPoolL = Math.max(0, t.slurryL + nonPreySolidL)
-    const gasDomeL = Math.max(0, t.gasL + t.airL)
+    const nonPreySolidL = Math.max(0, curTel.solidL - totalPreySolidL)
+    const liquidPoolL = Math.max(0, curTel.slurryL + nonPreySolidL)
+    const gasDomeL = Math.max(0, curTel.gasL + curTel.airL)
     const nonPreyL = liquidPoolL + gasDomeL
 
     const volBreakdown: VolumeBreakdown = {
-      totalFrac: clamp(t.totalBellyL / refL, 0, 1.5),
+      totalFrac: clamp(curTel.totalBellyL / refL, 0, 1.5),
       liquidFrac: clamp(liquidPoolL / refL, 0, 1.45),
       gasFrac: clamp(gasDomeL / refL, 0, 1.2),
       nonPreyFrac: clamp(nonPreyL / refL, 0, 1.5),
       preyProg,
-      slurryRatio: clamp(t.slurryRatio, 0, 1),
+      slurryRatio: clamp(curTel.slurryRatio, 0, 1),
     }
 
-    // Compute cavity center from the actual teardrop expansion so real-sized prey sit cleanly IN FRONT
-    // of the pred's waist inside the hanging belly sac (never shoved into the spine or out the top cut!)
+    // Compute calibrated tier fit across all belly sizes & separate Face Out / Face In pitch curves
     const hasPrey = activePrey.length > 0 && preyProg < 0.96
-    const { fullW, hugeW } = computeTeardropWeights(volBreakdown, hasPrey, liveTune.bloatMult)
+    const tierFit = sampleTierFit(curTel.fillPct)
+    const effectiveBloat = (hasPrey ? tierFit.bloat : 1.0) * liveTune.bloatMult
+    const { fullW, hugeW } = computeTeardropWeights(volBreakdown, hasPrey, effectiveBloat)
 
     const preyPositionArrays: Float32Array[] = []
-    // Scale prey realistically to the expanded teardrop belly (~58L adult ~ 1.14x normalized height!)
+    // Calibrated prey scale (1.14 * 1.08 ≈ 1.231× for a 58L adult mannequin)
     const scales = activePrey.map((e) =>
-      clamp(Math.cbrt(e.remL / 58) * 1.14 * liveTune.scaleMult, 0.28, 2.25),
+      clamp(Math.cbrt(e.remL / 58) * 1.231 * liveTune.scaleMult, 0.28, 2.35),
     )
     const avgScale = scales.length ? scales.reduce((a, b) => a + b, 0) / scales.length : 1
 
-    const cavityZ = 0.20 + fullW * 0.24 + hugeW * 0.62
+    const cavityZ = 0.2 + fullW * 0.24 + hugeW * 0.62
     const cavityY = -0.04 - fullW * 0.05 - hugeW * 0.22
 
     activePrey.forEach((entry, idx) => {
       const { item } = entry
       const sc = scales[idx]
 
-      const baseZ = cavityZ + liveTune.zOffset
+      const baseZ = cavityZ + tierFit.z + liveTune.zOffset
       const depthShift = ((item.depthPct ?? 50) - 50) / 340
-      const depthY = cavityY + clamp(depthShift, -0.14, 0.14) + liveTune.yOffset
+      const depthY = cavityY + tierFit.y + clamp(depthShift, -0.14, 0.14) + liveTune.yOffset
       let offset: V3 = [0, depthY, baseZ]
       if (activePrey.length === 2) {
         const spreadX = 0.22 * avgScale
@@ -1122,8 +1209,10 @@ export function renderWebglBelly(
         else offset = [spreadX, depthY - 0.05 * avgScale, baseZ - 0.03]
       }
 
+      const poseName = resolveMannequinPose(item.posture)
+      const basePitch = poseName === 'sprawled' ? tierFit.pitchIn : tierFit.pitchOut
       const profile = buildPreyBodyProfile(item)
-      const mData = buildRealMannequinMesh(item.posture, sc, offset, profile)
+      const mData = buildRealMannequinMesh(item.posture, sc, offset, profile, basePitch)
       preyPositionArrays.push(mData.positions)
       const mGl = uploadMesh(gl, mData)
       if (mGl) {
@@ -1132,7 +1221,8 @@ export function renderWebglBelly(
       }
     })
 
-    const bellyMeshData = buildRealMidriffMesh(volBreakdown, preyPositionArrays, resolvedBuild, predHipRatio, liveTune)
+    const effectiveTune: BellyTune = { ...liveTune, bloatMult: effectiveBloat }
+    const bellyMeshData = buildRealMidriffMesh(volBreakdown, preyPositionArrays, resolvedBuild, predHipRatio, effectiveTune)
 
     // Auto-center & auto-frame camera smoothly as huge teardrop bellies expand forward & downward!
     let minX = 1e9, maxX = -1e9
@@ -1152,9 +1242,10 @@ export function renderWebglBelly(
     const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ)
     autoZoom = clamp(1.18 / Math.max(1.05, span), 0.58, 1.04)
 
-    // Pool acid/slurry naturally from the ACTUAL bottom of the hanging belly up to the fluid level
-    const liqFrac = clamp((state.acid / 100) * 0.34 + clamp(fillFrac, 0, 1.1) * 0.46, 0.08, 0.86)
-    liqYWorld = minY + (maxY - minY) * (0.14 + liqFrac * 0.62)
+    // Pool acid/slurry naturally from the ACTUAL bottom of the hanging belly up to the costal arch (not up to shoulders!)
+    const abdTopY = Math.min(maxY, 0.52)
+    const liqFrac = clamp((curState.acid / 100) * 0.34 + clamp(fillFrac, 0, 1.1) * 0.46, 0.08, 0.86)
+    liqYWorld = minY + (abdTopY - minY) * (0.14 + liqFrac * 0.68)
 
     bellyGl = uploadMesh(gl, bellyMeshData)
     return bellyGl !== null
@@ -1162,10 +1253,10 @@ export function renderWebglBelly(
 
   if (!rebuildMeshes()) return null
 
-  const palette = resolveSkinPalette(state.character.skinTone ?? 'light', state.character.skinCustomHex)
-  const skinL = hexToRgb01(palette[0])
-  const skinM = hexToRgb01(palette[1])
-  const skinD = hexToRgb01(palette[3])
+  let palette = resolveSkinPalette(curState.character.skinTone ?? 'light', curState.character.skinCustomHex)
+  let skinL = hexToRgb01(palette[0])
+  let skinM = hexToRgb01(palette[1])
+  let skinD = hexToRgb01(palette[3])
 
   let targetYaw = savedYaw
   if (mode !== lastMode) {
@@ -1386,7 +1477,7 @@ export function renderWebglBelly(
       'font-family:monospace;font-size:11px;color:#a5b4fc;background:rgba(0,0,0,0.35);padding:5px 8px;border-radius:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;'
     const readoutText = document.createElement('span')
     const formatTune = () =>
-      `scale=${liveTune.scaleMult.toFixed(2)} z=${liveTune.zOffset >= 0 ? '+' : ''}${liveTune.zOffset.toFixed(2)} y=${liveTune.yOffset >= 0 ? '+' : ''}${liveTune.yOffset.toFixed(2)} bloat=${liveTune.bloatMult.toFixed(2)} pad=${liveTune.skinPad.toFixed(3)}`
+      `scale=${liveTune.scaleMult.toFixed(2)} z=${liveTune.zOffset >= 0 ? '+' : ''}${liveTune.zOffset.toFixed(2)} y=${liveTune.yOffset >= 0 ? '+' : ''}${liveTune.yOffset.toFixed(2)} pitch=${liveTune.pitchDeg >= 0 ? '+' : ''}${Math.round(liveTune.pitchDeg)}° bloat=${liveTune.bloatMult.toFixed(2)} pad=${liveTune.skinPad.toFixed(3)}`
     readoutText.textContent = formatTune()
 
     const motionBtn = document.createElement('button')
@@ -1464,7 +1555,7 @@ export function renderWebglBelly(
     readout.style.alignItems = 'stretch'
     readout.append(readoutText, quickRow)
 
-    type NumericTuneKey = 'scaleMult' | 'zOffset' | 'yOffset' | 'bloatMult' | 'skinPad'
+    type NumericTuneKey = 'scaleMult' | 'zOffset' | 'yOffset' | 'pitchDeg' | 'bloatMult' | 'skinPad'
     const sliderRefs: { input: HTMLInputElement; valEl: HTMLSpanElement; key: NumericTuneKey; fmt: (v: number) => string }[] = []
 
     const addSlider = (
@@ -1504,6 +1595,7 @@ export function renderWebglBelly(
     addSlider('Prey Scale', 'scaleMult', 0.5, 1.85, 0.02, (v) => `${v.toFixed(2)}×`)
     addSlider('Forward Z', 'zOffset', -0.25, 0.55, 0.01, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`)
     addSlider('Vertical Y', 'yOffset', -0.35, 0.35, 0.01, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`)
+    addSlider('Tilt (Fwd)', 'pitchDeg', -60, 60, 1, (v) => `${v >= 0 ? '+' : ''}${Math.round(v)}°`)
     addSlider('Base Bloat', 'bloatMult', 0.0, 1.6, 0.02, (v) => `${v.toFixed(2)}×`)
     addSlider('Skin Hug', 'skinPad', 0.005, 0.1, 0.002, (v) => v.toFixed(3))
     tunerBox.append(readout)
@@ -1599,8 +1691,8 @@ export function renderWebglBelly(
     gl.uniform3f(locSkinM, skinM[0], skinM[1], skinM[2])
     gl.uniform3f(locSkinD, skinD[0], skinD[1], skinD[2])
     gl.uniform1f(locFill, fillFrac)
-    gl.uniform1f(locSlurry, clamp(t.slurryRatio, 0, 1))
-    gl.uniform1f(locAcid, clamp(state.acid / 100, 0, 1))
+    gl.uniform1f(locSlurry, clamp(curTel.slurryRatio, 0, 1))
+    gl.uniform1f(locAcid, clamp(curState.acid / 100, 0, 1))
     gl.uniform1f(locLiqY, liqYWorld)
     gl.uniform1f(locShowRibs, liveTune.showRibs ? 1.0 : 0.0)
 
@@ -1640,5 +1732,41 @@ export function renderWebglBelly(
   }
 
   rafId = requestAnimationFrame(frame)
+
+  viewerUpdaters.set(wrap, (nextState: BioState, nextTel: BellyTelemetry) => {
+    curState = nextState
+    curTel = nextTel
+    resolvedBuild = resolveBellyBuild(curState.character)
+    predHeight = clamp(curState.character.heightCm || 165, 60, 300)
+    predHipRatio = clamp((curState.character.hipSize || 92) / predHeight / 0.557, 0.78, 1.45)
+    stomachPrey = curState.items.filter((i) => i.organ === 'stomach' && i.type === 'Prey')
+    activePrey = stomachPrey
+      .map((item) => ({
+        item,
+        remL: Math.max(0, item.volume * (1 - clamp(item.progress / 100, 0, 1))),
+      }))
+      .filter((entry) => entry.remL >= 0.4)
+      .slice(0, 3)
+    refL = Math.max(45, curTel.capacityL * 0.85)
+    fillFrac = clamp(curTel.fillPct / 100, 0, 1.45)
+    palette = resolveSkinPalette(curState.character.skinTone ?? 'light', curState.character.skinCustomHex)
+    skinL = hexToRgb01(palette[0])
+    skinM = hexToRgb01(palette[1])
+    skinD = hexToRgb01(palette[3])
+    const buildTxt = resolvedBuild.charAt(0).toUpperCase() + resolvedBuild.slice(1)
+    hint.textContent = `3D Midriff (${buildTxt}) · Drag to rotate · Pinch/scroll to zoom`
+    rebuildMeshes()
+  })
+
   return wrap
+}
+
+const viewerUpdaters = new WeakMap<HTMLElement, (state: BioState, t: BellyTelemetry) => void>()
+
+export function updateBellyViewer(el: HTMLElement | null, state: BioState, t: BellyTelemetry): boolean {
+  if (!el) return false
+  const fn = viewerUpdaters.get(el)
+  if (!fn) return false
+  fn(state, t)
+  return true
 }
